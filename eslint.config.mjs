@@ -21,6 +21,30 @@ export default defineConfig(
     },
   },
   {
+    // The layers (docs/architecture.md): the core and the text types know neither Stencil, nor ProseMirror, nor the layers
+    // built on them (the engine adapter, the components).
+    files: ['src/core/**/*.{ts,tsx}', 'src/types/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['@stencil/*'], message: 'The core and the text types do not depend on Stencil.' },
+            { group: ['prosemirror-*'], message: 'Only src/engine/ imports ProseMirror (docs/adr/0001-engine-encapsulation.md).' },
+            { group: ['**/engine', '**/engine/**', '**/components', '**/components/**'], message: 'The core and the text types are below the engine and the components.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The components reach the engine through src/engine/ only.
+    files: ['src/components/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ group: ['prosemirror-*'], message: 'Only src/engine/ imports ProseMirror (docs/adr/0001-engine-encapsulation.md).' }] }],
+    },
+  },
+  {
     // The configuration files, run by Node.
     files: ['*.mjs', '*.mts', 'stencil.config.ts'],
     languageOptions: {

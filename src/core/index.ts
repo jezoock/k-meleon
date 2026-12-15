@@ -1,5 +1,87 @@
-// The core of k-meleon: framework-agnostic TypeScript (documents, text types, rules…), with no Stencil import, so that
-// it can be tested and used without the components. It is empty for now (see docs/roadmap.md).
+// The core of k-meleon: framework-agnostic TypeScript, with no Stencil and no ProseMirror import (docs/architecture.md).
+// For now, the contracts between the editor, the text types and the plugins: types only, and two constants.
 
 /** The version of the core API: raised when the contracts between the editor and the text types change. */
 export const VERSION = '0.0.0';
+
+export { CORE_COMMAND_IDS } from './commands';
+
+export type { AutocompleteTrigger, CreateAutocomplete, DataProvider, Suggestion } from './autocomplete';
+export type {
+  CommandArgs,
+  CommandFn,
+  CommandId,
+  CommandSpec,
+  CoreCommandId,
+  EditOperation,
+  InputRule,
+  KeyBinding,
+  KeyBindings,
+  KeyChord,
+  MatchGroup,
+  StateQuery,
+} from './commands';
+export type { EditorContext, SelectionInfo } from './context';
+export type { Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode, Position } from './document';
+export type {
+  ContentLoss,
+  ConversionReport,
+  EditorApi,
+  EditorErrorCode,
+  EditorErrorDetail,
+  EditorEventMap,
+  EditorMethods,
+  EditorMode,
+  EditorProperties,
+  ModeChangeDetail,
+  SelectionChangeDetail,
+  SetContentOptions,
+  TypeChangeDetail,
+  ValueChangeDetail,
+} from './editor';
+export type { Decoration, Dispose, EditorPlugin, EditorUpdate, PluginContext, Rect } from './plugin';
+export type { RegisterTextType, TextTypeLoader, TextTypeRegistry } from './registry';
+export type { AtomSpec, AttrSpec, BlockSpec, LabelKey, MarkSpec, RenderSpec, TextTypeSchema } from './schema';
+export type {
+  AtomRule,
+  AttrMapping,
+  BlockRule,
+  CommentBlockRule,
+  ContentMode,
+  DelimiterMarkRule,
+  EmbedContent,
+  EscapeRules,
+  FenceBlockRule,
+  MarkRule,
+  PlaceholderPatterns,
+  PrefixBlockRule,
+  Separator,
+  SyntaxDefinition,
+  TagAtomRule,
+  TagBlockRule,
+  TagMarkRule,
+  Template,
+  TemplateAtomRule,
+  TemplateBlockRule,
+  TemplateMarkRule,
+  WhitespacePolicy,
+} from './syntax';
+export type {
+  BlockFlow,
+  ClipboardContent,
+  ClipboardFormat,
+  ClipboardSpec,
+  CodecContext,
+  Highlighter,
+  HighlightToken,
+  IconName,
+  TextCodec,
+  TextType,
+  TextTypeBase,
+  TextTypeBehaviors,
+  TextTypeName,
+  ToolbarButton,
+  ToolbarGroup,
+  ToolbarItem,
+} from './text-type';
+export type { NoAttrs, StandardAtomName, StandardAtoms, StandardBlockName, StandardBlocks, StandardMarkName, StandardMarks } from './vocabulary';

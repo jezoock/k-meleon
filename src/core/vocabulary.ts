@@ -1,0 +1,62 @@
+// The standard vocabulary: node and mark names with a shared meaning. A text type is free to name its nodes, but the
+// ones it shares with this list convert to the other types, get a default rendering in the rich view, and reach the
+// standard commands and toolbar items. Names are camelCase (they appear in content expressions, which take words only).
+
+/** No attribute. */
+export type NoAttrs = Record<never, never>;
+
+/** The standard blocks, by name, with their attributes. */
+export interface StandardBlocks {
+  /** A paragraph: the default textblock. `plain` has nothing else. */
+  paragraph: NoAttrs;
+  /** A heading, level 1 to 6. */
+  heading: { level: 1 | 2 | 3 | 4 | 5 | 6 };
+  /** A quotation, holding blocks. */
+  blockquote: NoAttrs;
+  /** A bulleted list of `listItem`. */
+  bulletList: NoAttrs;
+  /** A numbered list of `listItem`, from `start` (1 by default). */
+  orderedList: { start?: number };
+  /** An item of a list, holding blocks (a paragraph first). */
+  listItem: NoAttrs;
+  /** Preformatted code: raw text, no marks; `language` names its language (`js`), if any. */
+  codeBlock: { language?: string | null };
+  /** A thematic break, a leaf. */
+  horizontalRule: NoAttrs;
+}
+
+/** The standard inline marks, by name, with their attributes. */
+export interface StandardMarks {
+  bold: NoAttrs;
+  italic: NoAttrs;
+  underline: NoAttrs;
+  strike: NoAttrs;
+  /** Inline code: excludes the other marks. */
+  code: NoAttrs;
+  link: { href: string; title?: string | null };
+}
+
+/** The standard inline atoms, by name, with their attributes. */
+export interface StandardAtoms {
+  /** A line break inside a textblock. */
+  hardBreak: NoAttrs;
+  /** An image; `src` is a URL the host application gives. */
+  image: { src: string; alt?: string | null; title?: string | null };
+  /**
+   * A linked entity (V4): a reference to a record of the host application, inserted by autocompletion, that keeps its
+   * id. `kind` says what it refers to (`user`, `tag`), `id` which one, `label` the text shown (`@Léa`). Each text type
+   * writes it in its syntax: `[@Léa](user:42)` in Markdown, `<span data-km-entity="user" data-id="42">@Léa</span>` in
+   * HTML; a type that cannot write it keeps `label` as text.
+   * @experimental
+   */
+  entity: { kind: string; id: string; label: string };
+}
+
+/** A standard block name. */
+export type StandardBlockName = keyof StandardBlocks;
+
+/** A standard mark name. */
+export type StandardMarkName = keyof StandardMarks;
+
+/** A standard atom name. */
+export type StandardAtomName = keyof StandardAtoms;
