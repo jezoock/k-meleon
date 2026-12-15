@@ -21,7 +21,7 @@
 
 ## Consequences
 
-- A value survives a round trip in content, not byte for byte: `__a__` reads as bold and is written `**a**` (see the open questions).
+- A value survives a round trip in content, not byte for byte: `__a__` reads as bold and is written `**a**` (see the decided questions).
 - Storing JSON is possible (`getDocument()`), but the string is the contract of forms.
 - Parsing never fails on content: text that no rule matches becomes text of the default block. A codec that throws emits `kmError` (`parse-failed`) and the value is shown as plain text.
 
@@ -31,8 +31,10 @@
 - **One model per text type**: simpler types, but no conversion and no shared commands or toolbar.
 - **Eager serialization on each change**: simpler, but its cost grows with the document on every keystroke.
 
-## Open questions
+## Decided questions
 
-1. **Round-trip normalization.** Should `value` give back exactly the string it was set to until the user edits? Recommendation: yes. Keep the original string while the document is unchanged, so loading a form does not make it dirty; once edited, the value is written in the canonical form of the syntax (first form of each rule).
-2. **Setting `type` on a live editor.** Recommendation: setting `type` reads the current `value` in the new syntax (so `type` and `value` attributes work in any order, and a Markdown string mistakenly shown as `plain` can be "switched" to Markdown); `convertTo()` converts the content. The contract documents this; the alternative is that setting `type` converts.
-3. **Undo across a view switch.** Recommendation: the source view has its own history while it is open; going back to the rich view applies the whole source edit as one undo step of the rich history.
+Decided by the owner on 2026-12-15, as recommended.
+
+1. **Round-trip normalization.** Should `value` give back exactly the string it was set to until the user edits? Decision: yes. Keep the original string while the document is unchanged, so loading a form does not make it dirty; once edited, the value is written in the canonical form of the syntax (first form of each rule). Implemented in KM-03.
+2. **Setting `type` on a live editor.** Decision: setting `type` reads the current `value` in the new syntax (so `type` and `value` attributes work in any order, and a Markdown string mistakenly shown as `plain` can be "switched" to Markdown); `convertTo()` converts the content. The contract documents this; the alternative was that setting `type` converts.
+3. **Undo across a view switch.** Decision: the source view has its own history while it is open; going back to the rich view applies the whole source edit as one undo step of the rich history.

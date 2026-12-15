@@ -39,6 +39,8 @@ A `SyntaxDefinition` (`src/core/syntax.ts`) is data: rules per node, which one g
 - **Regular expressions per construct**: simple for reading, but not reversible and fragile with nesting.
 - **Reusing markdown-it / remark plugins**: Markdown only; HTML and RTF would need other mechanisms.
 
-## Open questions
+## Decided questions
 
-1. **What is between the comment delimiters of a block-builder document (V3).** Recommendation: the block's HTML, as WordPress Gutenberg does (`<!-- km:heading {"level":2} --><h2>Title</h2><!-- /km:heading -->`), so a saved document displays without k-meleon; a text block of a non-HTML type (Markdown) holds its own source, since its HTML would not read back losslessly. The alternative is to hold every block's source, simpler to read back but not displayable. KM-31 decides with the block model; the `comment` rule supports both (`inner`).
+Decided by the owner on 2026-12-15, as recommended.
+
+1. **What is between the comment delimiters of a block-builder document (V3).** Decision: the block's HTML, as WordPress Gutenberg does (`<!-- km:heading {"level":2} --><h2>Title</h2><!-- /km:heading -->`), so a saved document displays without k-meleon; a text block of a non-HTML type (Markdown) holds its own source, since its HTML would not read back losslessly. The alternative was to hold every block's source, simpler to read back but not displayable. KM-31 settles the details with the block model; the `comment` rule supports both (`inner`).

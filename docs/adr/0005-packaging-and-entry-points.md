@@ -38,6 +38,8 @@ k-meleon is embedded in other applications, from a `<script>` tag to a framework
 - **Types as Stencil components** (`<km-type-markdown>`): would use Stencil's lazy loading, but makes a data object an element, and ties the core to Stencil.
 - **Generated wrappers** (Stencil output targets for React, Vue, Angular): more packages to publish for frameworks that already support custom elements.
 
-## Open questions
+## Decided questions
 
-1. **Built-in types without registration.** Should `<km-editor type="markdown">` work with no `registerTextType()` call? Recommendation: yes in the lazy build (`k-meleon/loader`, the CDN use), where the core pre-registers the built-in types (Markdown, HTML, RTF, later screenplay and code) as lazy loaders, which cost nothing until used; no with the standalone custom elements (`k-meleon/components`), where the application registers what it uses so that its bundler includes only that.
+Decided by the owner on 2026-12-15, as recommended.
+
+1. **Built-in types without registration.** Should `<km-editor type="markdown">` work with no `registerTextType()` call? Decision: yes in the lazy build (`k-meleon/loader`, the CDN use), where the core pre-registers the built-in types (Markdown, HTML, RTF, later screenplay and code) as lazy loaders, which cost nothing until used; no with the standalone custom elements (`k-meleon/components`), where the application registers what it uses so that its bundler includes only that.
