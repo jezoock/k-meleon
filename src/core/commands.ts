@@ -1,0 +1,110 @@
+// Commands, key bindings and input rules. A command is data (a list of edit operations) or a function on an
+// `EditorContext`; either way it never sees the engine (docs/adr/0003-text-type-contract.md).
+
+import type { Attrs, JsonValue, KmNode, Position } from './document';
+import type { EditorContext } from './context';
+import type { LabelKey } from './schema';
+
+/** The id of a command: kebab-case (`bold`, `heading-2`, `bullet-list`). Text types sharing a meaning share the id. */
+export type CommandId = string;
+
+/** The commands of every editor, whatever its text type. */
+export const CORE_COMMAND_IDS = ['undo', 'redo', 'select-all', 'toggle-source'] as const;
+
+/** The id of a command of every editor. */
+export type CoreCommandId = (typeof CORE_COMMAND_IDS)[number];
+
+/** The arguments of a command (`{ href: 'https://…' }` for `link`). In declarative operations, they override `attrs`. */
+export type CommandArgs = Readonly<Record<string, JsonValue>>;
+
+/**
+ * An edit, as data. A list of operations is applied as one transaction: one undo step, all or nothing. Operations act on
+ * the selection unless they say otherwise; `attrs` are merged with the arguments the command is run with.
+ */
+export type EditOperation =
+  /** Replaces the selection with text (marks as typed text gets them). */
+  | { op: 'insertText'; text: string }
+  /** Inserts a node at the selection (a `horizontalRule`, an `image`). */
+  | { op: 'insertNode'; node: KmNode }
+  /** Replaces a range (the selection by default) with text or nodes: an autocompletion inserting an entity. */
+  | { op: 'replace'; from?: Position; to?: Position; content: string | readonly KmNode[] }
+  /** Adds the mark to the selection, or removes it where the whole selection has it. */
+  | { op: 'toggleMark'; mark: string; attrs?: Attrs }
+  | { op: 'addMark'; mark: string; attrs?: Attrs }
+  | { op: 'removeMark'; mark: string }
+  /** Makes the selected textblocks of this type (a heading). */
+  | { op: 'setBlock'; block: string; attrs?: Attrs }
+  /** `setBlock`, or back to the default block where they already are of this type and attributes. */
+  | { op: 'toggleBlock'; block: string; attrs?: Attrs }
+  /** Wraps the selected blocks in a block (a list, a blockquote), or lifts them out of it where they already are. */
+  | { op: 'toggleWrap'; block: string; attrs?: Attrs }
+  /** Lifts the selected blocks out of their parent (Shift-Tab in a list). */
+  | { op: 'lift' }
+  /** Nests the selected list items into the previous one (Tab in a list). */
+  | { op: 'sink' }
+  /** Splits the textblock at the selection; the new block gets `block`, if given (Enter). */
+  | { op: 'splitBlock'; block?: string; attrs?: Attrs }
+  /** Sets attributes of the block at `at` (the selected textblock by default). */
+  | { op: 'setAttrs'; attrs: Attrs; at?: Position }
+  /** Moves the selection; `head` defaults to `anchor`. */
+  | { op: 'select'; anchor: Position; head?: Position };
+
+/** A test of the editor state, as data: a mark at the selection, the selected textblock's type, an ancestor block. */
+export type StateQuery = { mark: string; attrs?: Attrs } | { block: string; attrs?: Attrs } | { within: string; attrs?: Attrs };
+
+/** A command as a function: it applies its edit (through the context) and says whether it could. */
+export type CommandFn = (context: EditorContext, args?: CommandArgs) => boolean;
+
+/** A command of a text type or of a plugin. */
+export interface CommandSpec {
+  id: CommandId;
+  label?: LabelKey;
+  /** What it does: operations (data), or a function. */
+  run: readonly EditOperation[] | CommandFn;
+  /**
+   * Whether it is on at the selection (a pressed toolbar button). Default: for a single `toggleMark`, `toggleBlock` or
+   * `toggleWrap` operation, whether that mark or block is there; else never.
+   */
+  isActive?: StateQuery | ((context: EditorContext) => boolean);
+  /** Whether it can run. Default: whether its operations apply to the current state (a dry run). */
+  isEnabled?: StateQuery | ((context: EditorContext) => boolean);
+}
+
+/**
+ * A key or key combination, in a platform-neutral notation: modifiers `Mod` (Cmd on Apple platforms, Ctrl elsewhere),
+ * `Ctrl`, `Alt`, `Shift`, `Meta`, then a key name as `KeyboardEvent.key` gives it, joined with `-`: `Mod-b`,
+ * `Shift-Enter`, `Mod-Alt-1`, `Tab`.
+ */
+export type KeyChord = string;
+
+/** What a key runs: a command, or a command with arguments. */
+export type KeyBinding = CommandId | { command: CommandId; args?: CommandArgs };
+
+/** Key bindings, by chord. */
+export type KeyBindings = Readonly<Record<KeyChord, KeyBinding>>;
+
+/** A group of the match of an input rule, as an attribute value: its text, as a number, or its length (`###` → 3). */
+export interface MatchGroup {
+  group: number;
+  as?: 'string' | 'number' | 'length';
+}
+
+/**
+ * A conversion while typing, in the rich view. `match` is a regular expression source tested, after each typed character,
+ * against the text of the textblock before the caret; it must match up to the caret (an implicit `$`). The matched text is
+ * replaced by the result. Backspace right after undoes it.
+ */
+export type InputRule = {
+  match: string;
+  /** Matches letters regardless of case (`int. ` as `INT. `). Default `false`. */
+  ignoreCase?: boolean;
+  /** The textblocks it applies in. Default: all. */
+  in?: readonly string[];
+  /** Attributes of the result; values may be groups of the match. */
+  attrs?: Readonly<Record<string, JsonValue | MatchGroup>>;
+} & (
+  | { /** The textblock becomes this block (`# ` → heading). */ setBlock: string }
+  | { /** The textblock is wrapped in this block (`- ` → bullet list). */ wrap: string }
+  | { /** The text of `group` (default 1) is kept, with this mark (`**bold**`). */ mark: string; group?: number }
+  | { /** The match is replaced by this text (`--` → `—`). */ text: string }
+);

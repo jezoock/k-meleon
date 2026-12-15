@@ -1,0 +1,144 @@
+// The public API of `<km-editor>`: its properties, methods and events, as the host application sees them. The component
+// (KM-03, KM-04) implements it; Stencil requires public methods to be asynchronous, hence the promises.
+
+import type { CommandArgs, CommandId } from './commands';
+import type { SelectionInfo } from './context';
+import type { KmDocument } from './document';
+import type { TextTypeName } from './text-type';
+
+/** The view of the editor: the rendered text (`rich`, default) or its source in the syntax of the type (`source`). */
+export type EditorMode = 'rich' | 'source';
+
+/** The properties of `<km-editor>` (and their attributes, in kebab-case). */
+export interface EditorProperties {
+  /** The content, written in the syntax of the active text type (docs/adr/0002-document-model-and-value.md). */
+  value: string;
+  /** The name of the active text type. Default `plain`. */
+  type: TextTypeName;
+  mode: EditorMode;
+  /** The name of the field in a form: the form data gets `value` under it. */
+  name?: string;
+  /** Shown while the editor is empty. */
+  placeholder?: string;
+  /** The user can read, select and copy, but not edit; the value is submitted with the form. */
+  readonly: boolean;
+  /** The user cannot edit nor focus; the value is not submitted. */
+  disabled: boolean;
+  /** The form is invalid while the editor is empty. */
+  required: boolean;
+  /** The accessible name of the editable area, when no `<label>` names the element. */
+  label?: string;
+}
+
+/** Options of `setValue()` and `setDocument()`. */
+export interface SetContentOptions {
+  /** Emit `kmInput` (and `kmChange`), as a user edit would. Default `false`. */
+  emit?: boolean;
+  /** Keep the undo history (the change is one undo step). Default `false`: the history starts again. */
+  addToHistory?: boolean;
+}
+
+/** Content that a conversion or a parse could not keep. */
+export interface ContentLoss {
+  kind: 'block' | 'mark' | 'atom' | 'attr';
+  /** The node, mark or attribute name (`table`, `underline`, `heading.level`). */
+  name: string;
+  /** How many were lost. */
+  count: number;
+  /** What it became, if anything: a block name (`paragraph` for a heading), or `text` (an entity kept as its label). */
+  fallback?: string;
+}
+
+/** What `convertTo()` did, or would do. */
+export interface ConversionReport {
+  from: TextTypeName;
+  to: TextTypeName;
+  /** Whether nothing was lost. */
+  lossless: boolean;
+  losses: readonly ContentLoss[];
+  /** Whether the editor was converted (`false` for a dry run). */
+  applied: boolean;
+}
+
+/** The methods of `<km-editor>`. Each waits for the text type to be loaded. */
+export interface EditorMethods {
+  /** The value, written in the syntax of the active type. */
+  getValue(): Promise<string>;
+  /** Replaces the content with a value in the syntax of the active type. */
+  setValue(value: string, options?: SetContentOptions): Promise<void>;
+  /** The document, as JSON. */
+  getDocument(): Promise<KmDocument>;
+  /** Replaces the content with a document; nodes that the schema of the type does not allow are dropped (a `kmError`). */
+  setDocument(document: KmDocument, options?: SetContentOptions): Promise<void>;
+  /** Runs a command; `false` when it cannot run. */
+  exec(command: CommandId, args?: CommandArgs): Promise<boolean>;
+  /** Whether a command can run now. */
+  canExec(command: CommandId, args?: CommandArgs): Promise<boolean>;
+  undo(): Promise<boolean>;
+  redo(): Promise<boolean>;
+  /** Focuses the editable area (`focus` is a reserved name of elements in Stencil). */
+  setFocus(options?: { at?: 'start' | 'end' }): Promise<void>;
+  /**
+   * Converts the content to another text type (loading it if needed) and makes it the active type. With `dryRun`, only
+   * reports what would be lost. Setting `type` instead reads the current value in the new type's syntax.
+   */
+  convertTo(type: TextTypeName, options?: { dryRun?: boolean }): Promise<ConversionReport>;
+}
+
+/** The whole API of `<km-editor>`. */
+export type EditorApi = EditorProperties & EditorMethods;
+
+/** `kmInput` and `kmChange`: the value after the change (it may be written when read, not before). */
+export interface ValueChangeDetail {
+  readonly value: string;
+}
+
+/** `kmSelectionChange`. */
+export interface SelectionChangeDetail {
+  selection: SelectionInfo;
+}
+
+/** `kmTypeChange`: the new type is loaded and active. `report` is there when the content was converted. */
+export interface TypeChangeDetail {
+  type: TextTypeName;
+  previousType: TextTypeName;
+  report?: ConversionReport;
+}
+
+/** `kmModeChange`. */
+export interface ModeChangeDetail {
+  mode: EditorMode;
+  previousMode: EditorMode;
+}
+
+/** The kinds of `kmError`. */
+export type EditorErrorCode = 'type-unknown' | 'type-load-failed' | 'parse-failed' | 'content-dropped';
+
+/** `kmError`: something failed without an exception the host application could catch (a lazy load, a parse). */
+export interface EditorErrorDetail {
+  code: EditorErrorCode;
+  message: string;
+  type?: TextTypeName;
+  cause?: unknown;
+}
+
+/**
+ * The events of `<km-editor>`, by name: `CustomEvent`s that bubble and cross shadow roots (`composed`).
+ * - `kmInput`: after every change of the content by the user (as `input`).
+ * - `kmChange`: when the user commits a change: the editor loses focus with a value different from the one it had when it
+ *   got focus (as `change`). Changes from code do not emit either, unless `emit` asks for it.
+ * - `kmSelectionChange`: the selection moved, or the marks at the caret changed.
+ * - `kmFocus`, `kmBlur`: the editable area got or lost focus.
+ * - `kmTypeChange`, `kmModeChange`: the text type or the view changed.
+ * - `kmError`: see `EditorErrorDetail`.
+ */
+export interface EditorEventMap {
+  kmInput: CustomEvent<ValueChangeDetail>;
+  kmChange: CustomEvent<ValueChangeDetail>;
+  kmSelectionChange: CustomEvent<SelectionChangeDetail>;
+  kmFocus: CustomEvent<void>;
+  kmBlur: CustomEvent<void>;
+  kmTypeChange: CustomEvent<TypeChangeDetail>;
+  kmModeChange: CustomEvent<ModeChangeDetail>;
+  kmError: CustomEvent<EditorErrorDetail>;
+}

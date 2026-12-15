@@ -1,0 +1,272 @@
+// The declarative syntax of a text type (requirement 6, docs/adr/0004-declarative-syntax.md): rules that say how each
+// block, mark and atom of the schema is written, which one generic engine (KM-10) reads and writes. It is data, so an
+// integrator can describe a syntax without code; a format it cannot describe has a codec (`TextCodec`) instead.
+
+import type { Attrs } from './document';
+
+/**
+ * Literal text with placeholders: `{name}` is the attribute `name` of the node (`<a href="{href}">`, `[{label}]({kind}:{id})`,
+ * `h{level}`). A placeholder is a `{`, a name (a letter, then letters, digits, `_` or `-`) and a `}`: any other brace is
+ * literal, so RTF's `{\b ` needs no escaping. Reserved names: `{n}`, the number of a list item (`{n}. `), and `{code}`, the
+ * character code of a Unicode escape. A value is escaped with the `attribute` escapes of the syntax when written.
+ */
+export type Template = string;
+
+/**
+ * What separates two consecutive items (blocks, list items): a string, written and read as is, or `write` (the string
+ * written) with `read`, a regular expression source that matches every accepted form (`'\\n\\s*\\n'`: one or more blank
+ * lines). With `terminates`, the separator also follows the last item (RTF's `\par`).
+ */
+export type Separator = string | { write: string; read?: string; terminates?: boolean };
+
+/** How the content of a block or mark is read and written: inline content, child blocks, or raw text (no syntax inside). */
+export type ContentMode = 'inline' | 'blocks' | 'raw';
+
+/** Options of every rule. */
+interface RuleBase {
+  /**
+   * The order in which rules are tried, highest first; rules of the same priority are tried in the order of their list.
+   * When writing a node, the first rule (in the same order) that matches its name and `attrs` is used. Default 0.
+   */
+  priority?: number;
+  /** Fixed attributes: the rule only writes nodes that have them, and gives them to the nodes it reads (`{ level: 1 }`). */
+  attrs?: Attrs;
+}
+
+/**
+ * The constraints a value of a placeholder must meet to be read, by attribute: a regular expression source (`{ kind: 'user|tag' }`
+ * so that only those entity kinds are read as entities, and `[text](https://…)` stays a link).
+ */
+export type PlaceholderPatterns = Readonly<Record<string, string>>;
+
+/**
+ * How a node attribute maps to an attribute of a markup tag: the tag attribute name (`'href'`), or a name with a `prefix`
+ * that the value carries in the markup (`{ name: 'class', prefix: 'language-' }` for `<code class="language-js">`).
+ */
+export type AttrMapping = string | { name: string; prefix?: string };
+
+// Blocks
+
+/**
+ * A block written as a line prefix: `# ` (heading), `> ` (blockquote), `- ` and `1. ` (list items). Reading stops at the
+ * end of the line for inline content, or at the first line without `continuation` for block content.
+ */
+export interface PrefixBlockRule extends RuleBase {
+  kind: 'prefix';
+  block: string;
+  /** The prefix written; `{n}` is the number of a list item. */
+  prefix: Template;
+  /** Other prefixes read as the same block (`* `, `+ `). */
+  alternatives?: readonly Template[];
+  /** The first character of `prefix` is written `attrs[attr]` times (`### ` for level 3), and read back as that attribute. */
+  repeat?: { attr: string; min?: number; max?: number };
+  /** Default `'inline'` (one line). `'blocks'`: the block holds blocks, on the lines that follow with `continuation`. */
+  content?: 'inline' | 'blocks';
+  /** What starts the lines that continue the block: `'> '` for a blockquote, two spaces for a list item. */
+  continuation?: string;
+  /**
+   * The container that consecutive blocks of this rule form, which has no syntax of its own: `bulletList` around `- ` items.
+   * `numbering` names the container attribute that holds the first `{n}` (`start` of an ordered list).
+   */
+  container?: { block: string; attrs?: Attrs; separator?: Separator; numbering?: string };
+  /** Also applies while typing in the rich view: `## ` at the start of a paragraph makes a heading. */
+  inputRule?: boolean;
+}
+
+/** A fenced block: a line with the fence and an info string, raw lines, a closing fence (Markdown code blocks). */
+export interface FenceBlockRule extends RuleBase {
+  kind: 'fence';
+  block: string;
+  /** The fence written (` ``` `). */
+  fence: string;
+  /** Other fences read (`~~~`). A block closes with the fence that opened it. */
+  alternatives?: readonly string[];
+  /** The attribute that the info string after the opening fence is read into and written from (`language`). */
+  info?: string;
+  inputRule?: boolean;
+}
+
+/**
+ * A block written as a markup element: `<p>`, `<h{level}>`, `<blockquote>`. Tag rules are read as markup (see
+ * `SyntaxDefinition.markup`): attributes in any order and quoting, unknown attributes dropped.
+ */
+export interface TagBlockRule extends RuleBase {
+  kind: 'tag';
+  block: string;
+  /** The tag name written; it may hold placeholders (`h{level}`). */
+  tag: Template;
+  /** Other tag names read as the same block. */
+  alternatives?: readonly string[];
+  /** Node attributes, by name, and the tag attribute each one maps to. */
+  attrMap?: Readonly<Record<string, AttrMapping>>;
+  /** A child element that the content goes into (`<pre><code>`), with its own attribute mappings. */
+  inner?: { tag: string; attrMap?: Readonly<Record<string, AttrMapping>> };
+  /** Default `'inline'`. */
+  content?: ContentMode;
+}
+
+/** A block between a literal opening and closing text: BBCode `[quote]…[/quote]`, RTF `{\pard …\par}`. */
+export interface TemplateBlockRule extends RuleBase {
+  kind: 'template';
+  block: string;
+  open: Template;
+  close: Template;
+  /** Other forms read as the same block. */
+  alternatives?: readonly { open: Template; close: Template }[];
+  patterns?: PlaceholderPatterns;
+  /** Default `'inline'`. */
+  content?: ContentMode;
+}
+
+/**
+ * The content of a block that is a document of another text type (V3: a block of the block builder holds an editor of any
+ * type): `typeAttr` names its text type, `documentAttr` (a `json` attribute) holds its document, written in that type.
+ * @experimental
+ */
+export interface EmbedContent {
+  typeAttr: string;
+  documentAttr: string;
+}
+
+/**
+ * Block comment delimiters with JSON attributes (V3, as WordPress Gutenberg): `<!-- km:heading {"level":2} -->…<!-- /km:heading -->`,
+ * and `<!-- km:horizontalRule /-->` for a leaf. The attributes of the comment are the node's, all of them (they win over
+ * the inner markup when reading).
+ * @experimental
+ */
+export interface CommentBlockRule extends RuleBase {
+  kind: 'comment';
+  /** The block it applies to, or `'*'` for every block of the schema. */
+  block: string;
+  /** The prefix of the block name in the comment (`km`). */
+  namespace: string;
+  /** Between the delimiters: `'markup'` (default), the block as the other rules write it, or an embedded document. */
+  inner?: 'markup' | { embed: EmbedContent };
+}
+
+/** A rule for a block. */
+export type BlockRule = PrefixBlockRule | FenceBlockRule | TagBlockRule | TemplateBlockRule | CommentBlockRule;
+
+// Marks
+
+/**
+ * A mark written with the same delimiter on both sides: `**bold**`, `` `code` ``. With `flanking: 'markdown'` (default) a
+ * delimiter opens or closes only where CommonMark's flanking rules allow (`2 * 3 * 4` has no emphasis).
+ */
+export interface DelimiterMarkRule extends RuleBase {
+  kind: 'delimiter';
+  mark: string;
+  /** The delimiter written. */
+  delimiter: string;
+  /** Other delimiters read (`__`). */
+  alternatives?: readonly string[];
+  flanking?: 'markdown' | 'none';
+  /** Default `'inline'`; `'raw'`: no syntax inside (inline code). */
+  content?: 'inline' | 'raw';
+  /** Also applies while typing in the rich view: `**bold**` becomes bold when the closing delimiter is typed. */
+  inputRule?: boolean;
+}
+
+/** A mark written as a markup element: `<strong>`, `<a href="…">`. */
+export interface TagMarkRule extends RuleBase {
+  kind: 'tag';
+  mark: string;
+  tag: string;
+  /** Other tag names read (`b` for `strong`). */
+  alternatives?: readonly string[];
+  attrMap?: Readonly<Record<string, AttrMapping>>;
+}
+
+/** A mark between a literal opening and closing text: `[b]…[/b]`, `[…]({href})`, RTF `{\b …}`. */
+export interface TemplateMarkRule extends RuleBase {
+  kind: 'template';
+  mark: string;
+  open: Template;
+  close: Template;
+  alternatives?: readonly { open: Template; close: Template }[];
+  patterns?: PlaceholderPatterns;
+  content?: 'inline' | 'raw';
+}
+
+/** A rule for a mark. */
+export type MarkRule = DelimiterMarkRule | TagMarkRule | TemplateMarkRule;
+
+// Atoms
+
+/** An inline atom written as a template: a hard break (`'\\\n'`), an entity (`[{label}]({kind}:{id})`). */
+export interface TemplateAtomRule extends RuleBase {
+  kind: 'template';
+  atom: string;
+  template: Template;
+  alternatives?: readonly Template[];
+  patterns?: PlaceholderPatterns;
+}
+
+/** An inline atom written as a markup element: `<br>`, `<img src="…">`, `<span data-km-entity="user" data-id="42">@Léa</span>`. */
+export interface TagAtomRule extends RuleBase {
+  kind: 'tag';
+  atom: string;
+  tag: string;
+  attrMap?: Readonly<Record<string, AttrMapping>>;
+  /** The attribute written as the text of the element (`label`). Without it, the element is empty. */
+  text?: string;
+  /** An element without a closing tag (`<br>`). */
+  void?: boolean;
+}
+
+/** A rule for an inline atom. */
+export type AtomRule = TemplateAtomRule | TagAtomRule;
+
+// Escaping and whitespace
+
+/** How text is escaped in one context of a syntax. Reading undoes what writing does. */
+export interface EscapeRules {
+  /**
+   * Characters written after an escape character (Markdown `\*`, RTF `\{`). `when: 'needed'` (default) escapes a character
+   * only where it would otherwise be read as syntax; `'always'` escapes every occurrence.
+   */
+  prefix?: { char: string; chars: string; when?: 'needed' | 'always' };
+  /** Characters written as a sequence (`'<'` → `'&lt;'`). */
+  replace?: Readonly<Record<string, string>>;
+  /**
+   * Characters above a code written as a code: RTF `'\\u{code}?'`, HTML `'&#{code};'`. `units: 'utf16'` writes each UTF-16
+   * code unit (two for a character outside the BMP), `signed` as a signed 16-bit number (RTF); default the code point.
+   */
+  unicode?: { above: number; template: Template; units?: 'codepoint' | 'utf16'; signed?: boolean };
+}
+
+/** The whitespace policy of a syntax. */
+export interface WhitespacePolicy {
+  /** Runs of whitespace in inline content read as one space (HTML). Default `false`. */
+  collapse?: boolean;
+  /** Line ends in the source are not content (RTF: paragraphs are control words). Default `false`. */
+  ignoreNewlines?: boolean;
+  /** A single newline inside a textblock (Markdown soft break) reads as a space, or stays a newline. Default `'newline'`. */
+  softBreak?: 'space' | 'newline';
+  /** The newline written. Reading accepts `\n`, `\r\n` and `\r`. Default `'\n'`. */
+  newline?: '\n' | '\r\n';
+}
+
+/**
+ * The syntax of a text type: how its document is written as a string. Every node name it uses must be in the schema of
+ * the type. Text that no rule matches is text of a `defaultBlock`.
+ */
+export interface SyntaxDefinition {
+  /** The textblock of text that no block rule matches. Default `'paragraph'`. */
+  defaultBlock?: string;
+  /** What separates two top-level blocks: `'\n'` (plain), a blank line (Markdown), `\par` (RTF). Default `'\n'`. */
+  blockSeparator?: Separator;
+  blocks?: readonly BlockRule[];
+  marks?: readonly MarkRule[];
+  atoms?: readonly AtomRule[];
+  /** Text written around the whole document (RTF `{\rtf1 … }`); reading requires it and drops it. */
+  document?: { open: Template; close: Template };
+  /** Escapes in text, in placeholder values (`attribute`), and in raw content (`raw`). */
+  escapes?: { text?: EscapeRules; attribute?: EscapeRules; raw?: EscapeRules };
+  whitespace?: WhitespacePolicy;
+  /**
+   * How tag rules are read: `'html'` (default) with the platform's HTML parser (`DOMParser`): case-insensitive, entities
+   * decoded, malformed markup repaired as browsers do; `'xml'`: well-formed markup only, case-sensitive.
+   */
+  markup?: 'html' | 'xml';
+}

@@ -1,0 +1,139 @@
+// The contract of a text type (docs/adr/0003-text-type-contract.md): what it allows (schema), how it is written (syntax
+// or codec), how it is edited (commands, keys, input rules, behaviours, plugins) and shown (toolbar, rendering,
+// highlighting). Everything but the escape hatches (codec, command functions, highlighter, plugins) is data.
+
+import type { CommandId, CommandSpec, InputRule, KeyBindings } from './commands';
+import type { Attrs, KmDocument } from './document';
+import type { EditorPlugin } from './plugin';
+import type { LabelKey, TextTypeSchema } from './schema';
+import type { SyntaxDefinition } from './syntax';
+
+/** The name of a text type: kebab-case, unique in a registry (`plain`, `markdown`, `screenplay`). */
+export type TextTypeName = string;
+
+/**
+ * The name of an icon of dot-stash's icon set (`$icons` of its SCSS engine: `link`, `pencil`). The editing icons (`bold`,
+ * `italic`, `list`…) arrive with dot-stash 0.4.0 (KM-06); their names are provisional until then.
+ */
+export type IconName = string;
+
+/** A button of a toolbar: a command, with an icon and a label (the label of the command by default). */
+export interface ToolbarButton {
+  command: CommandId;
+  icon?: IconName;
+  label?: LabelKey;
+}
+
+/** A group of buttons: shown side by side (`'group'`, default) or in a drop-down menu (`'menu'`, heading levels). */
+export interface ToolbarGroup {
+  items: readonly ToolbarButton[];
+  label: LabelKey;
+  icon?: IconName;
+  display?: 'group' | 'menu';
+}
+
+/** An item of a toolbar; `'separator'` is a separator. */
+export type ToolbarItem = ToolbarButton | ToolbarGroup | 'separator';
+
+/** A clipboard format: a MIME type (`text/plain`, `text/html`, `text/rtf`). */
+export type ClipboardFormat = string;
+
+/**
+ * What a clipboard format holds: `'source'`, the selection written in this type; `'text'`, its plain text; `'html'`, the
+ * HTML of the rich view; or the name of another text type, the selection written in it (when that type is registered).
+ */
+export type ClipboardContent = 'source' | 'text' | 'html' | TextTypeName;
+
+/** The clipboard formats of a text type. Default: writes `text/plain` (`'text'`) and `text/html`; reads them back. */
+export interface ClipboardSpec {
+  /** The formats written on copy, and their content. */
+  write?: Readonly<Partial<Record<ClipboardFormat, ClipboardContent>>>;
+  /** The formats read on paste, by preference: the first one the clipboard has is used. */
+  read?: readonly { format: ClipboardFormat; as: ClipboardContent }[];
+}
+
+/**
+ * Where Enter and Tab lead from a block (screenplay software): each value is a block name of the schema. Without an
+ * entry, the key does what it does by default (Enter splits into the same block, Tab runs its key binding, if any).
+ */
+export interface BlockFlow {
+  /** Enter at the end of a non-empty block: the type of the new block. */
+  enter?: string;
+  /** Enter in an empty block: the type it becomes. */
+  enterEmpty?: string;
+  /** Tab: the type the block becomes. */
+  tab?: string;
+  /** Shift-Tab: the type the block becomes. */
+  shiftTab?: string;
+}
+
+/** Built-in behaviours a text type turns on, as data. */
+export interface TextTypeBehaviors {
+  /** Enter and Tab transitions, by block name (screenplay elements). */
+  blockFlow?: Readonly<Record<string, BlockFlow>>;
+  /** Blocks whose text is typed and stored in capitals (screenplay scene headings, characters, transitions). */
+  uppercase?: readonly string[];
+  /** Tab and Shift-Tab indent and outdent lines by `unit`; with `auto`, Enter keeps the indentation (code). */
+  indentation?: { unit: string; auto?: boolean };
+}
+
+/** A token of highlighted text: a class on `[from, to)`, offsets in the text of the block. */
+export interface HighlightToken {
+  from: number;
+  to: number;
+  class: string;
+}
+
+/** Syntax highlighting of raw textblocks (code): tokens for the text of a block, recomputed when that block changes. */
+export interface Highlighter {
+  /** The blocks highlighted (`codeBlock`). */
+  blocks: readonly string[];
+  highlight(text: string, block: { type: string; attrs: Attrs }): readonly HighlightToken[];
+}
+
+/** What a codec gets: its type, and the declarative engine for its syntax, to pre- or post-process. */
+export interface CodecContext {
+  textType: TextType;
+  /** Reads and writes with the type's `syntax`, when it has one. */
+  syntax?: { parse(source: string): KmDocument; serialize(document: KmDocument): string };
+  /** Reports content that could not be read or written (it ends up in a conversion report or a `kmError`). */
+  warn(message: string): void;
+}
+
+/**
+ * The escape hatch for a format the declarative syntax cannot describe (RTF header tables, Fountain's context rules): code
+ * that reads and writes it. A direction the codec does not implement uses the `syntax`.
+ */
+export interface TextCodec {
+  parse?(source: string, context: CodecContext): KmDocument;
+  serialize?(document: KmDocument, context: CodecContext): string;
+}
+
+/** The fields of a text type, but its format. */
+export interface TextTypeBase {
+  name: TextTypeName;
+  /** The name shown to users (`Markdown`). */
+  label: string;
+  /** The MIME type of its source (`text/markdown`), for files and the clipboard. */
+  mimeType?: string;
+  schema: TextTypeSchema;
+  commands?: readonly CommandSpec[];
+  keymap?: KeyBindings;
+  inputRules?: readonly InputRule[];
+  toolbar?: readonly ToolbarItem[];
+  clipboard?: ClipboardSpec;
+  behaviors?: TextTypeBehaviors;
+  highlight?: Highlighter;
+  /** Classes on `<km-editor>` while the type is active: the styling hook of the type. Default `km-editor--<name>`. */
+  className?: string;
+  /** The default texts of its label keys, in English; the host application can translate them. */
+  labels?: Readonly<Record<LabelKey, string>>;
+  plugins?: readonly EditorPlugin[];
+}
+
+/**
+ * A text type: a kind of text the editor handles (plain text, Markdown, HTML, RTF, screenplay…). Its format is a `syntax`,
+ * a `codec`, or both (the codec wins where it implements a direction). Every name it uses (in its syntax, commands, key
+ * bindings, toolbar, behaviours) must exist in its schema or among its commands; KM-15 validates it.
+ */
+export type TextType = TextTypeBase & ({ syntax: SyntaxDefinition; codec?: TextCodec } | { syntax?: SyntaxDefinition; codec: Required<TextCodec> });
