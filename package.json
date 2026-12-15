@@ -98,6 +98,13 @@
   },
   "license": "MIT",
   "dependencies": {
-    "dot-stash": "https://github.com/jezoock/dot-stash/releases/download/v0.3.0/dot-stash-0.3.0.tgz"
+    "dot-stash": "https://github.com/jezoock/dot-stash/releases/download/v0.3.0/dot-stash-0.3.0.tgz",
+    "prosemirror-commands": "^1.7.2",
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.25.13",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-transform": "^1.13.0",
+    "prosemirror-view": "^1.44.4"
   }
 }
