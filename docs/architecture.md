@@ -34,7 +34,7 @@ flowchart TB
 | Folder              | Holds                                                                                                                   | May import                            | From  |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----- |
 | `src/core/`         | The contracts (this task), then the registry, the syntax engine, document helpers, conversion. Framework-agnostic code. | no other layer, no framework          | KM-02 |
-| `src/types/<name>/` | One text type per folder, mostly data. Each is its own entry point, `k-meleon/types/<name>`.                            | `src/core/`                           | KM-05 |
+| `src/types/<name>/` | One text type per folder, mostly data. Each is its own entry point, `k-meleon/types/<name>`.                            | `src/core/`                           | KM-03 |
 | `src/engine/`       | The ProseMirror adapter: compiles a text type into a schema, parser rules, key maps and plugins; implements contexts.   | `src/core/`, ProseMirror              | KM-03 |
 | `src/components/`   | The custom elements: form association, events, toolbar, themes (dot-stash).                                             | `src/core/`, `src/engine/`, dot-stash | KM-01 |
 
