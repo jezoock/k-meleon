@@ -128,6 +128,23 @@ describe('km-editor in a browser', () => {
     });
   });
 
+  describe('dropping', () => {
+    it('inserts dropped text with its blank lines, as a paste does', async () => {
+      const editor = await mount<Editor>('<km-editor value="x"></km-editor>');
+      const text = content(editor)?.querySelector('p')?.firstChild as Text;
+      const range = document.createRange();
+      range.setStart(text, 1);
+      const { right, top, height } = range.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', 'a\n\nb');
+
+      content(editor)?.dispatchEvent(new DragEvent('drop', { dataTransfer, clientX: right, clientY: top + height / 2, bubbles: true, cancelable: true }));
+      await nextFrame();
+
+      expect(editor.value).toBe('xa\n\nb');
+    });
+  });
+
   describe('kmInput', () => {
     it('is emitted on each change by the user, with the value after it', async () => {
       const editor = await mount<Editor>('<km-editor value="a"></km-editor>');
