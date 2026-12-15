@@ -1,10 +1,79 @@
-// Structure only: the look comes from the theme of the page (dot-stash).
+// Structure only: the look comes from the theme of the page (dot-stash, KM-08). The rules the editing engine needs
+// (ProseMirror's own stylesheet) are here, on the classes of k-meleon where it has one.
+
 km-editor {
   display: block;
 }
 
 .km-editor__surface {
-  min-height: 1lh;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  position: relative;
 }
+
+// The editable element, created by the engine.
+.km-editor__content {
+  position: relative;
+  min-height: var(--km-editor-min-height, 1lh);
+  overflow-wrap: break-word;
+
+  // Spaces and line ends as typed: `break-spaces` where supported, `pre-wrap` else.
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0;
+
+  pre {
+    white-space: pre-wrap;
+  }
+
+  li {
+    position: relative;
+  }
+
+  // An element of the content that is not editable (an atom) can still be selected as text.
+  [draggable][contenteditable='false'] {
+    user-select: text;
+  }
+}
+
+// One paragraph per line: plain text has no space between paragraphs.
+.km-editor--plain .km-editor__content p {
+  margin: 0;
+}
+
+// The classes below are set by the engine (ProseMirror): their names are not k-meleon's.
+/* stylelint-disable selector-class-pattern */
+
+// While the engine draws the selection itself (a node selection), the browser's is hidden.
+.ProseMirror-hideselection {
+  caret-color: transparent;
+
+  *::selection {
+    background: transparent;
+  }
+}
+
+// A selected node (an atom, an image): the theme may change the outline.
+.ProseMirror-selectednode {
+  outline: var(--km-editor-selected-node-outline, 2px solid Highlight);
+}
+
+li.ProseMirror-selectednode {
+  outline: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -2px -2px -2px -32px;
+    border: var(--km-editor-selected-node-outline, 2px solid Highlight);
+    pointer-events: none;
+  }
+}
+
+// A separator the engine inserts for the caret: not styled by the rules for images.
+img.ProseMirror-separator {
+  display: inline !important;
+  margin: 0 !important;
+  border: none !important;
+}
+
+/* stylelint-enable selector-class-pattern */
