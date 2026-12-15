@@ -1,0 +1,195 @@
+// Compiles the schema of a text type (src/core/schema.ts) into a ProseMirror schema: content expressions are passed as
+// they are (ProseMirror's grammar, ADR 0001), attributes get their defaults and validation, and nodes render from their
+// `RenderSpec`, or the default rendering of the standard vocabulary.
+
+import { Schema } from 'prosemirror-model';
+import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, TagParseRule } from 'prosemirror-model';
+import type { AttrSpec, Attrs, BlockSpec, JsonValue, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
+import { defaultBlockOf, fillTemplate } from '../core/format';
+
+type AttrSpecs = Readonly<Record<string, AttrSpec>> | undefined;
+
+/** The default rendering of the standard vocabulary: an element, and the tags it is read from (a paste of HTML). */
+interface DefaultRendering {
+  toDOM: (attrs: Attrs) => DOMOutputSpec;
+  parse: TagParseRule[];
+}
+
+const headingTags = [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}`, attrs: { level } }));
+
+const blockRenderings: Record<string, DefaultRendering> = {
+  paragraph: { toDOM: () => ['p', 0], parse: [{ tag: 'p' }] },
+  heading: { toDOM: attrs => [`h${attrs.level ?? 1}`, 0], parse: headingTags },
+  blockquote: { toDOM: () => ['blockquote', 0], parse: [{ tag: 'blockquote' }] },
+  bulletList: { toDOM: () => ['ul', 0], parse: [{ tag: 'ul' }] },
+  orderedList: {
+    toDOM: attrs => ['ol', attrs.start === undefined || attrs.start === 1 ? {} : { start: String(attrs.start) }, 0],
+    parse: [{ tag: 'ol', getAttrs: dom => ({ start: Number((dom as HTMLElement).getAttribute('start') ?? 1) || 1 }) }],
+  },
+  listItem: { toDOM: () => ['li', 0], parse: [{ tag: 'li' }] },
+  codeBlock: {
+    toDOM: attrs => ['pre', ['code', attrs.language ? { class: `language-${attrs.language}` } : {}, 0]],
+    parse: [{ tag: 'pre', preserveWhitespace: 'full' }],
+  },
+  horizontalRule: { toDOM: () => ['hr'], parse: [{ tag: 'hr' }] },
+};
+
+const markRenderings: Record<string, DefaultRendering> = {
+  bold: { toDOM: () => ['strong', 0], parse: [{ tag: 'strong' }, { tag: 'b' }] },
+  italic: { toDOM: () => ['em', 0], parse: [{ tag: 'em' }, { tag: 'i' }] },
+  underline: { toDOM: () => ['u', 0], parse: [{ tag: 'u' }] },
+  strike: { toDOM: () => ['s', 0], parse: [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }] },
+  code: { toDOM: () => ['code', 0], parse: [{ tag: 'code' }] },
+  link: {
+    toDOM: attrs => ['a', { href: String(attrs.href ?? ''), ...(attrs.title ? { title: String(attrs.title) } : {}) }, 0],
+    parse: [{ tag: 'a[href]', getAttrs: dom => ({ href: (dom as HTMLElement).getAttribute('href'), title: (dom as HTMLElement).getAttribute('title') }) }],
+  },
+};
+
+const atomRenderings: Record<string, DefaultRendering> = {
+  hardBreak: { toDOM: () => ['br'], parse: [{ tag: 'br' }] },
+  image: {
+    toDOM: attrs => ['img', { src: String(attrs.src ?? ''), ...(attrs.alt ? { alt: String(attrs.alt) } : {}), ...(attrs.title ? { title: String(attrs.title) } : {}) }],
+    parse: [
+      {
+        tag: 'img[src]',
+        getAttrs: dom => ({ src: (dom as HTMLElement).getAttribute('src'), alt: (dom as HTMLElement).getAttribute('alt'), title: (dom as HTMLElement).getAttribute('title') }),
+      },
+    ],
+  },
+  entity: {
+    toDOM: attrs => ['span', { 'data-km-entity': String(attrs.kind), 'data-id': String(attrs.id) }, String(attrs.label)],
+    parse: [
+      {
+        tag: 'span[data-km-entity]',
+        getAttrs: dom => ({
+          kind: (dom as HTMLElement).getAttribute('data-km-entity'),
+          id: (dom as HTMLElement).getAttribute('data-id') ?? '',
+          label: (dom as HTMLElement).textContent ?? '',
+        }),
+      },
+    ],
+  },
+};
+
+/** The ProseMirror attribute specs of k-meleon attribute specs: the default, and a check of the type and values. */
+const compileAttrs = (attrs: AttrSpecs): Record<string, AttributeSpec> | undefined => {
+  if (!attrs) return undefined;
+  return Object.fromEntries(
+    Object.entries(attrs).map(([name, spec]) => {
+      const compiled: AttributeSpec = {};
+      if ('default' in spec) compiled.default = spec.default;
+      compiled.validate = (value: unknown) => {
+        if (value === null && spec.default === null) return;
+        if (spec.type !== 'json' && typeof value !== spec.type) throw new RangeError(`attribute "${name}" must be a ${spec.type}`);
+        if (spec.values && !spec.values.includes(value as JsonValue)) throw new RangeError(`attribute "${name}" has a value it does not allow`);
+      };
+      return [name, compiled];
+    }),
+  );
+};
+
+/** The attributes of a rendering: the `attrs` of a render spec, filled with the node's. */
+const renderAttrs = (spec: RenderSpec, attrs: Attrs): Record<string, string> => {
+  const dom: Record<string, string> = {};
+  for (const [name, template] of Object.entries(spec.attrs ?? {})) dom[name] = fillTemplate(template, attrs);
+  if (spec.class) dom.class = fillTemplate(spec.class, attrs);
+  return dom;
+};
+
+/** The parse rule of a render spec: its tag and classes when they have no placeholder, and the attributes written `{name}`. */
+const renderParseRule = (spec: RenderSpec): TagParseRule[] => {
+  const hasPlaceholder = (template: string) => /\{[A-Za-z][\w-]*\}/.test(template);
+  if (hasPlaceholder(spec.tag) || (spec.class && hasPlaceholder(spec.class))) return [];
+  const classes = (spec.class ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(name => `.${name}`)
+    .join('');
+  const read = Object.entries(spec.attrs ?? {})
+    .map(([domName, template]) => [domName, /^\{([A-Za-z][\w-]*)\}$/.exec(template)?.[1]] as const)
+    .filter((entry): entry is readonly [string, string] => !!entry[1]);
+  return [
+    {
+      tag: `${spec.tag}${classes}`,
+      getAttrs: dom =>
+        Object.fromEntries(read.filter(([domName]) => (dom as HTMLElement).hasAttribute(domName)).map(([domName, attr]) => [attr, (dom as HTMLElement).getAttribute(domName)])),
+    },
+  ];
+};
+
+/** How a node or mark renders and is read: its render spec, else the default of the standard vocabulary, else a `div`/`span` with `km-<kind>-<name>`. */
+const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSpec | undefined, leaf: boolean): DefaultRendering => {
+  if (spec) {
+    return {
+      toDOM: attrs => (leaf ? [fillTemplate(spec.tag, attrs), renderAttrs(spec, attrs)] : [fillTemplate(spec.tag, attrs), renderAttrs(spec, attrs), 0]),
+      parse: renderParseRule(spec),
+    };
+  }
+  const standard = (kind === 'block' ? blockRenderings : kind === 'mark' ? markRenderings : atomRenderings)[name];
+  if (standard) return standard;
+  const tag = kind === 'block' ? 'div' : 'span';
+  const className = `km-${kind}-${name}`;
+  return { toDOM: () => (leaf ? [tag, { class: className }] : [tag, { class: className }, 0]), parse: [{ tag: `${tag}.${className}` }] };
+};
+
+/** The marks of a textblock, as ProseMirror writes them: `''` for none, `'_'` for all. */
+const allowedMarks = (marks: BlockSpec['marks']): string | undefined => (marks === 'none' ? '' : marks === 'all' || marks === undefined ? undefined : marks.join(' '));
+
+const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
+  const content = spec.content ?? 'inline*';
+  const leaf = content === '';
+  const render = rendering('block', name, spec.render, leaf);
+  const node: NodeSpec = {
+    group: ['block', ...(spec.groups ?? [])].join(' '),
+    attrs: compileAttrs(spec.attrs),
+    toDOM: (node: Node) => render.toDOM(node.attrs),
+    parseDOM: render.parse,
+  };
+  if (!leaf) node.content = content;
+  const marks = spec.code ? '' : allowedMarks(spec.marks);
+  if (marks !== undefined) node.marks = marks;
+  if (spec.code) Object.assign(node, { code: true, defining: true });
+  return node;
+};
+
+const compileMark = (name: string, spec: MarkSpec): PmMarkSpec => {
+  const render = rendering('mark', name, spec.render, false);
+  return {
+    attrs: compileAttrs(spec.attrs),
+    // A mark excludes itself, and the marks it names.
+    excludes: spec.excludes === 'all' ? '_' : [name, ...(spec.excludes ?? [])].join(' '),
+    inclusive: spec.inclusive ?? true,
+    toDOM: (mark: Mark) => render.toDOM(mark.attrs),
+    parseDOM: render.parse,
+  };
+};
+
+const compileAtom = (name: string, spec: NonNullable<TextTypeSchema['atoms']>[string]): NodeSpec => {
+  const render = rendering('atom', name, spec.render, true);
+  return {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    selectable: true,
+    attrs: compileAttrs(spec.attrs),
+    toDOM: (node: Node) => render.toDOM(node.attrs),
+    parseDOM: render.parse,
+    leafText: (node: Node) => (spec.text === undefined ? '' : fillTemplate(spec.text, node.attrs as Attrs)),
+  };
+};
+
+/** Compiles the schema of a text type. The `defaultBlock` of its syntax comes first, so it is the block ProseMirror fills with. */
+export const compileSchema = (type: TextType): Schema => {
+  const { blocks, marks = {}, atoms = {}, content = 'block+' } = type.schema;
+  const defaultBlock = defaultBlockOf(type);
+  const blockNames = [defaultBlock, ...Object.keys(blocks).filter(name => name !== defaultBlock)].filter(name => name in blocks);
+  if (!blockNames.includes(defaultBlock)) throw new RangeError(`The text type "${type.name}" has no block "${defaultBlock}" (its default block).`);
+
+  const nodes: Record<string, NodeSpec> = { doc: { content } };
+  for (const name of blockNames) nodes[name] = compileBlock(name, blocks[name]);
+  nodes.text = { group: 'inline' };
+  for (const [name, spec] of Object.entries(atoms)) nodes[name] = compileAtom(name, spec);
+
+  return new Schema({ nodes, marks: Object.fromEntries(Object.entries(marks).map(([name, spec]) => [name, compileMark(name, spec)])), topNode: 'doc' });
+};

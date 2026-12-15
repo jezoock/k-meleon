@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import type { TextType } from '../core';
+import { NotSupportedError } from '../core/format';
+import { markdown } from '../../test/fixtures/text-types';
+import { plain } from '../types/plain';
+import { EditorEngine } from './editor';
+import type { ContentChange } from './editor';
+
+/** The schema and commands of the Markdown fixture, written as lines (its syntax rules are KM-10's). */
+const richLines = { ...markdown, name: 'rich-lines', syntax: { defaultBlock: 'paragraph', blockSeparator: '\n' } } satisfies TextType;
+
+/** An engine of plain text, without a view, and the changes it reported. */
+const create = (value?: string, textType: TextType = plain) => {
+  const changes: { origin: string; emit: boolean; value: string }[] = [];
+  const dropped: unknown[] = [];
+  const engine = new EditorEngine({
+    textType,
+    value,
+    onChange: (change: ContentChange) => changes.push({ origin: change.origin, emit: change.emit, value: change.value }),
+    onContentDropped: losses => dropped.push(losses),
+  });
+  return { engine, changes, dropped };
+};
+
+/** Types text at the end of the document, as the user. */
+const typeAtEnd = (engine: EditorEngine, text: string) => {
+  const end = engine.getDocument().content.length;
+  engine.apply([{ op: 'select', anchor: 0 }]);
+  engine.exec('select-all');
+  const { head } = engine.selection;
+  engine.apply([
+    { op: 'select', anchor: head },
+    { op: 'insertText', text },
+  ]);
+  return end;
+};
+
+describe('EditorEngine (state, without a view)', () => {
+  describe('value', () => {
+    it('is the empty string by default, one empty paragraph', () => {
+      const { engine } = create();
+      expect(engine.getValue()).toBe('');
+      expect(engine.getDocument()).toEqual({ type: 'doc', content: [{ type: 'paragraph' }] });
+    });
+
+    it.each([
+      ['a trailing newline', 'a\n', 2],
+      ['\\r\\n line ends', 'a\r\nb', 2],
+      ['empty lines', '\n\n', 3],
+    ])('gives back the string it was set to until the first edit: %s', (_name, value, paragraphs) => {
+      const { engine } = create(value);
+      expect(engine.getDocument().content).toHaveLength(paragraphs);
+      expect(engine.getValue()).toBe(value);
+      engine.setValue(value);
+      expect(engine.getValue()).toBe(value);
+    });
+
+    it('is written in the canonical form once edited', () => {
+      const { engine } = create('a\r\nb');
+      typeAtEnd(engine, '!');
+      expect(engine.getValue()).toBe('a\nb!');
+    });
+
+    it('is the canonical form after setDocument()', () => {
+      const { engine } = create('x');
+      engine.setDocument({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }, { type: 'paragraph' }] });
+      expect(engine.getValue()).toBe('a\n');
+    });
+
+    it('is cached per document', () => {
+      const { engine } = create('a');
+      typeAtEnd(engine, 'b');
+      expect(engine.getValue()).toBe(engine.getValue());
+      expect(engine.getValue()).toBe('ab');
+    });
+  });
+
+  describe('setting the content from code', () => {
+    it('reports an API change that does not emit, unless asked', () => {
+      const { engine, changes } = create('a');
+      engine.setValue('b');
+      engine.setValue('c', { emit: true });
+      engine.setDocument({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'd' }] }] });
+      expect(changes).toEqual([
+        { origin: 'api', emit: false, value: 'b' },
+        { origin: 'api', emit: true, value: 'c' },
+        { origin: 'api', emit: false, value: 'd' },
+      ]);
+    });
+
+    it('starts the history again by default', () => {
+      const { engine } = create('a');
+      typeAtEnd(engine, 'b');
+      engine.setValue('new');
+      expect(engine.canExec('undo')).toBe(false);
+      expect(engine.undo()).toBe(false);
+      expect(engine.getValue()).toBe('new');
+    });
+
+    it('is one undo step with addToHistory', () => {
+      const { engine } = create('a');
+      engine.setValue('b\nc', { addToHistory: true });
+      expect(engine.getValue()).toBe('b\nc');
+      expect(engine.undo()).toBe(true);
+      expect(engine.getValue()).toBe('a');
+      expect(engine.redo()).toBe(true);
+      expect(engine.getValue()).toBe('b\nc');
+    });
+
+    it('drops what the type does not allow, and reports it', () => {
+      const { engine, dropped } = create();
+      const losses = engine.setDocument({ type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'T', marks: [{ type: 'bold' }] }] }] });
+      expect(engine.getValue()).toBe('T');
+      expect(losses).toHaveLength(2);
+      expect(dropped).toEqual([losses]);
+    });
+  });
+
+  describe('user changes and history', () => {
+    it('reports user changes, which emit, with the value written when read', () => {
+      const { engine, changes } = create('a');
+      typeAtEnd(engine, 'b');
+      expect(changes).toEqual([{ origin: 'user', emit: true, value: 'ab' }]);
+    });
+
+    it('does not report a change of the selection only', () => {
+      const { engine, changes } = create('abc');
+      engine.apply([{ op: 'select', anchor: 1, head: 3 }]);
+      expect(engine.selection).toEqual({ anchor: 1, head: 3 });
+      expect(changes).toEqual([]);
+    });
+
+    it('undoes and redoes', () => {
+      const { engine } = create('a');
+      expect(engine.canExec('undo')).toBe(false);
+      typeAtEnd(engine, 'b');
+      expect(engine.canExec('undo')).toBe(true);
+      expect(engine.exec('undo')).toBe(true);
+      expect(engine.getValue()).toBe('a');
+      expect(engine.canExec('redo')).toBe(true);
+      expect(engine.exec('redo')).toBe(true);
+      expect(engine.getValue()).toBe('ab');
+      expect(engine.redo()).toBe(false);
+    });
+  });
+
+  describe('commands', () => {
+    it('selects all', () => {
+      const { engine } = create('ab\ncd');
+      expect(engine.exec('select-all')).toBe(true);
+      expect(engine.selection).toEqual({ anchor: 0, head: engine.getDocument().content.length * 2 + 4 });
+    });
+
+    it('applies edit operations as one transaction, positions mapped through the ones before', () => {
+      const { engine, changes } = create('hello');
+      // "hello": the text starts at 1.
+      expect(engine.apply([{ op: 'replace', from: 1, to: 6, content: 'bye' }, { op: 'select', anchor: 4 }, { op: 'splitBlock' }, { op: 'insertText', text: 'x' }])).toBe(true);
+      expect(engine.getValue()).toBe('bye\nx');
+      expect(changes).toHaveLength(1);
+      engine.undo();
+      expect(engine.getValue()).toBe('hello');
+    });
+
+    it('inserts nodes', () => {
+      const { engine } = create('a');
+      engine.apply([
+        { op: 'select', anchor: 2 },
+        { op: 'insertNode', node: { type: 'paragraph', content: [{ type: 'text', text: 'b' }] } },
+      ]);
+      expect(engine.getValue()).toBe('a\nb');
+      engine.apply([{ op: 'replace', from: 0, to: 0, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'z' }] }] }]);
+      expect(engine.getValue()).toBe('z\na\nb');
+    });
+
+    it('changes nothing when an operation does not apply', () => {
+      const { engine, changes } = create('a');
+      expect(
+        engine.apply([
+          { op: 'insertText', text: 'x' },
+          { op: 'select', anchor: 99 },
+        ]),
+      ).toBe(false);
+      expect(engine.apply([{ op: 'insertNode', node: { type: 'heading' } }])).toBe(false);
+      expect(engine.getValue()).toBe('a');
+      expect(changes).toEqual([]);
+    });
+
+    it('runs the commands of the type, whose operations are supported', () => {
+      const { engine } = create('a', richLines);
+      // `hard-break` inserts a hardBreak atom (insertNode).
+      engine.apply([{ op: 'select', anchor: 2 }]);
+      expect(engine.canExec('hard-break')).toBe(true);
+      expect(engine.exec('hard-break')).toBe(true);
+      expect(engine.getDocument().content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }] });
+      expect(engine.getValue()).toBe('a\n');
+    });
+
+    it('is false for an unknown command', () => {
+      const { engine } = create('a');
+      expect(engine.exec('bold')).toBe(false);
+      expect(engine.canExec('bold')).toBe(false);
+    });
+
+    it('refuses a type whose syntax it does not read yet', () => {
+      expect(() => create('a', markdown)).toThrow(NotSupportedError);
+    });
+
+    it('throws NotSupportedError for what later tasks implement', () => {
+      const { engine } = create('a', richLines);
+      expect(() => engine.exec('toggle-source')).toThrow(NotSupportedError);
+      expect(() => engine.exec('bold')).toThrow(/"toggleMark" edit operation is not supported yet/);
+      expect(() => engine.canExec('heading-1')).toThrow(NotSupportedError);
+      expect(() => engine.apply([{ op: 'select', anchor: 99 }, { op: 'lift' }])).toThrow(NotSupportedError);
+      // A state query (`isEnabled: { within: 'listItem' }`).
+      expect(() => engine.canExec('sink-list-item')).toThrow(/isEnabled/);
+      const shout = { ...plain, commands: [{ id: 'shout', run: () => true }] } satisfies TextType;
+      expect(() => create('a', shout).engine.exec('shout')).toThrow(/functions are not supported yet/);
+    });
+  });
+
+  describe('key bindings', () => {
+    it('refuses a key binding with an unknown modifier', () => {
+      const broken = { ...plain, keymap: { 'Cmd-b': 'select-all' } } satisfies TextType;
+      expect(() => create('a', broken)).toThrow(/unknown modifier/);
+    });
+  });
+
+  describe('view', () => {
+    it('is not mounted until mount(); focus does nothing without a view', () => {
+      const { engine } = create('a');
+      expect(engine.mounted).toBe(false);
+      expect(() => engine.focus('end')).not.toThrow();
+      engine.unmount();
+      expect(engine.getValue()).toBe('a');
+    });
+  });
+});
