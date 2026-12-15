@@ -1,0 +1,103 @@
+{
+  "name": "k-meleon",
+  "version": "0.0.0",
+  "description": "An advanced text editor shipped as web components (Stencil), built on dot-stash: plain text first, other kinds of text as plugins.",
+  "keywords": [
+    "web-components",
+    "custom-elements",
+    "stencil",
+    "text-editor",
+    "editor",
+    "markdown",
+    "dot-stash"
+  ],
+  "homepage": "https://github.com/jezoock/k-meleon#readme",
+  "bugs": {
+    "url": "https://github.com/jezoock/k-meleon/issues"
+  },
+  "main": "dist/index.cjs.js",
+  "module": "dist/index.js",
+  "types": "dist/types/index.d.ts",
+  "collection": "dist/collection/collection-manifest.json",
+  "collection:main": "dist/collection/index.js",
+  "unpkg": "dist/k-meleon/k-meleon.esm.js",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs.js"
+    },
+    "./loader": {
+      "types": "./loader/index.d.ts",
+      "import": "./loader/index.js",
+      "require": "./loader/index.cjs.js"
+    },
+    "./components": {
+      "types": "./dist/components/index.d.ts",
+      "import": "./dist/components/index.js"
+    },
+    "./components/*.js": {
+      "types": "./dist/components/*.d.ts",
+      "import": "./dist/components/*.js"
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jezoock/k-meleon.git"
+  },
+  "files": [
+    "dist/",
+    "loader/",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@stencil/core": "^4.45.2"
+  },
+  "peerDependenciesMeta": {
+    "@stencil/core": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "stencil build --docs",
+    "start": "stencil build --dev --watch --serve",
+    "clean": "node -e \"for (const dir of ['dist', 'www', '.stencil', 'loader']) require('fs').rmSync(dir, { recursive: true, force: true })\"",
+    "test": "vitest run --project unit",
+    "test:watch": "vitest --project unit",
+    "test:browser": "vitest run --project browser",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "lint:css": "stylelint \"src/**/*.scss\"",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,mts,scss,json,html,yml,yaml,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,mts,scss,json,html,yml,yaml,md}\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stencil/core": "^4.45.2",
+    "@stencil/sass": "^3.3.3",
+    "@stencil/vitest": "1.16.1",
+    "@types/node": "22.20.5",
+    "@vitest/browser-playwright": "5.0.5",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0",
+    "playwright": "1.64.1",
+    "prettier": "^3.9.10",
+    "sass": "^1.107.1",
+    "stylelint": "^17.16.0",
+    "stylelint-config-standard-scss": "^17.0.0",
+    "typescript": "~5.8.3",
+    "typescript-eslint": "^8.72.1",
+    "vite": "8.3.4",
+    "vitest": "5.0.5"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "dot-stash": "https://github.com/jezoock/dot-stash/releases/download/v0.3.0/dot-stash-0.3.0.tgz"
+  }
+}

@@ -1,0 +1,10 @@
+// Structure only: the look comes from the theme of the page (dot-stash).
+km-editor {
+  display: block;
+}
+
+.km-editor__surface {
+  min-height: 1lh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
