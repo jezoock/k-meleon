@@ -10,6 +10,10 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 Not usable yet: the project starts. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
+## Architecture
+
+The editor is layered: a framework-agnostic core (`src/core/`, the contracts between the editor, the text types and the plugins), text types as data (`src/types/`), an adapter around the editing engine, ProseMirror (`src/engine/`), and the Stencil components (`src/components/`). See [docs/architecture.md](docs/architecture.md), and the decisions behind it in [docs/adr/](docs/adr/README.md).
+
 ## Requirements
 
 - Node.js 22 or later (`.nvmrc`), and npm.
@@ -47,13 +51,17 @@ npm run build
 ```text
 src/
   components/km-editor/   the <km-editor> component (a placeholder for now), its styles and tests
-  core/                   framework-agnostic TypeScript (no Stencil import)
+  core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, for now
   index.ts                the package entry point
   index.html              the dev page
 test/
+  fixtures/               text types and a plugin written against the contracts (test-only)
   helpers/                helpers of the unit and browser tests
   setup/                  Vitest setup files
-docs/roadmap.md           the plan, in French
+docs/
+  architecture.md         layers, data flow, extension points
+  adr/                    architecture decision records
+  roadmap.md              the plan, in French
 ```
 
 ## Tests

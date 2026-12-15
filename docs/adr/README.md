@@ -1,0 +1,47 @@
+# Architecture decision records
+
+Each record states one decision: its context, the decision, its consequences and the alternatives that were weighed. A record is not edited once accepted, but for its status: a later record supersedes or amends it. Questions that need the owner's decision are listed in the **Open questions** of the record they belong to, each with a recommendation; the contracts follow the recommendation until the owner decides, and are marked provisional where it matters.
+
+| #                                          | Decision                                                            | Status                                     |
+| ------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------ |
+| [0001](0001-engine-encapsulation.md)       | ProseMirror is the engine, behind k-meleon's own contracts          | Accepted                                   |
+| [0002](0002-document-model-and-value.md)   | One JSON document model; `value` is a string; rich and source views | Accepted                                   |
+| [0003](0003-text-type-contract.md)         | The text type contract: data first, code as escape hatches          | Accepted                                   |
+| [0004](0004-declarative-syntax.md)         | The declarative syntax definition                                   | Accepted (KM-10 may amend the rule shapes) |
+| [0005](0005-packaging-and-entry-points.md) | One package, one entry point per text type, custom elements only    | Accepted                                   |
+| [0006](0006-plugins-and-entities.md)       | Editor plugins and linked entities                                  | Accepted (experimental parts: KM-40)       |
+
+## The decisions of the roadmap
+
+The roadmap ([docs/roadmap.md](../roadmap.md), in French) took eight decisions before the architecture; they are recorded here.
+
+| Roadmap | Decision                                                                                                         | Recorded in |
+| ------- | ---------------------------------------------------------------------------------------------------------------- | ----------- |
+| D1      | ProseMirror is the editing engine, encapsulated                                                                  | 0001        |
+| D2      | Rich (WYSIWYG) editing, with a toggle to a source view                                                           | 0002        |
+| D3      | `value` is a string in the syntax of the active type; the JSON model is available through a method               | 0002        |
+| D4      | Tag prefix `km-`                                                                                                 | 0005        |
+| D5      | One Stencil package, one entry point per text type (`k-meleon/types/<name>`)                                     | 0005        |
+| D6      | No generated framework wrappers: the custom elements are used directly                                           | 0005        |
+| D7      | Code, docs and README in English; the roadmap in French                                                          | this page   |
+| D8      | One branch `claude/km-XX-<topic>` per task, one pull request, squash-merged when CI is green and the review done | this page   |
+
+## Template
+
+```md
+# NNNN. Title
+
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
+- Task: KM-XX
+
+## Context
+
+## Decision
+
+## Consequences
+
+## Alternatives
+
+## Open questions
+```

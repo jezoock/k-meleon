@@ -1,0 +1,159 @@
+# Architecture
+
+How k-meleon is built: its layers, how content flows through them, and where each later feature plugs in. The decisions behind it are in [the decision records](adr/README.md); the contracts themselves, as TypeScript, are in [`src/core/`](../src/core/index.ts).
+
+## Goals
+
+1. **Embeddable**: `<km-editor>` is a custom element, used from plain HTML, a bundler or any framework, on mobile and desktop. It is a form field (`name`, `value`, `required`), with DOM events.
+2. **Plain text first**: the core only knows `plain`. Every other kind of text is a _text type_, a plugin loaded when an editor uses it.
+3. **One model, several syntaxes**: every text type edits the same kind of document (blocks, marks, inline atoms). A type says what it allows and how it is written.
+4. **Declarative syntax**: a type describes its syntax as data (delimiters, tags, line prefixes…) that one generic engine reads and writes, so integrators can write their own type without code. Code is the exception, for what data cannot say.
+5. **Engine-independent**: the editing engine (ProseMirror) is an implementation detail, never part of the public API.
+
+## Layers
+
+```mermaid
+flowchart TB
+  app["Host application<br/>(HTML, React, Vue, Angular…)"]
+  components["src/components/<br/>Stencil: km-editor, km-toolbar, km-block-builder"]
+  engine["src/engine/<br/>ProseMirror adapter"]
+  types["src/types/&lt;name&gt;/<br/>text types: markdown, html, rtf…"]
+  core["src/core/<br/>contracts, registry, syntax engine, conversion"]
+  pm[("ProseMirror")]
+  ds[("dot-stash")]
+  app --> components
+  app -. registers .-> types
+  components --> engine
+  components --> core
+  components --> ds
+  engine --> core
+  engine --> pm
+  types --> core
+```
+
+| Folder              | Holds                                                                                                                   | May import                            | From  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----- |
+| `src/core/`         | The contracts (this task), then the registry, the syntax engine, document helpers, conversion. Framework-agnostic code. | no other layer, no framework          | KM-02 |
+| `src/types/<name>/` | One text type per folder, mostly data. Each is its own entry point, `k-meleon/types/<name>`.                            | `src/core/`                           | KM-05 |
+| `src/engine/`       | The ProseMirror adapter: compiles a text type into a schema, parser rules, key maps and plugins; implements contexts.   | `src/core/`, ProseMirror              | KM-03 |
+| `src/components/`   | The custom elements: form association, events, toolbar, themes (dot-stash).                                             | `src/core/`, `src/engine/`, dot-stash | KM-01 |
+
+The rules are checked by ESLint (`no-restricted-imports` in `eslint.config.mjs`): the core and the text types import neither Stencil, nor ProseMirror, nor the engine or the components; the components do not import ProseMirror. So the core and the types can be tested in Node, and the engine can be replaced without touching a text type ([ADR 0001](adr/0001-engine-encapsulation.md)).
+
+## Concepts
+
+| Concept    | What it is                                                                                                                                                       | Contract                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Document   | JSON: a `doc` of blocks; blocks hold blocks or inline content; text carries marks; inline atoms (hard break, entity) are leaves. Shaped like ProseMirror's JSON. | `KmDocument` (`document.ts`)                |
+| Vocabulary | The node and mark names with a shared meaning (`paragraph`, `heading`, `bold`, `link`, `entity`…), which conversion, rendering and commands rely on.             | `StandardBlocks`… (`vocabulary.ts`)         |
+| Text type  | A kind of text: its schema, its format (syntax and/or codec), its commands, keys, toolbar, behaviours, plugins.                                                  | `TextType` (`text-type.ts`)                 |
+| Schema     | What a type allows: blocks, marks, atoms, their attributes and nesting (content expressions).                                                                    | `TextTypeSchema` (`schema.ts`)              |
+| Syntax     | How a type is written, as rules (prefix, fence, tag, template, delimiter, comment), escapes and whitespace policy.                                               | `SyntaxDefinition` (`syntax.ts`)            |
+| Codec      | Code that reads and/or writes a format the syntax cannot describe (Fountain, real-world RTF).                                                                    | `TextCodec` (`text-type.ts`)                |
+| Command    | A named action (`bold`, `heading-2`): edit operations as data, or a function; with `isActive`/`isEnabled`.                                                       | `CommandSpec` (`commands.ts`)               |
+| Context    | What commands and plugins see of an editor: selection, text around the caret, `apply(operations)`, `exec()`.                                                     | `EditorContext` (`context.ts`)              |
+| Plugin     | Behaviour that data cannot describe: listens to updates, decorates, handles keys, mounts UI.                                                                     | `EditorPlugin` (`plugin.ts`)                |
+| Registry   | The text types of a page, as objects or lazy loaders.                                                                                                            | `TextTypeRegistry` (`registry.ts`)          |
+| Editor API | Properties, methods and events of `<km-editor>`.                                                                                                                 | `EditorApi`, `EditorEventMap` (`editor.ts`) |
+
+## Data flow
+
+`value` is a string in the syntax of the active type; the document is the editor's internal truth ([ADR 0002](adr/0002-document-model-and-value.md)).
+
+```mermaid
+sequenceDiagram
+  participant App as Host application
+  participant El as km-editor
+  participant Reg as Registry
+  participant Syn as Syntax engine / codec
+  participant Eng as Engine adapter
+  App->>El: type="markdown", value="# Hi"
+  El->>Reg: load("markdown")
+  Reg-->>El: TextType (loaded once)
+  El->>Eng: compile(type) (cached per type)
+  El->>Syn: parse("# Hi")
+  Syn-->>El: KmDocument
+  El->>Eng: set document
+  Note over Eng: the user types
+  Eng-->>El: document changed
+  El-->>App: kmInput { value } (serialized when read)
+  Note over El: focus leaves, value differs
+  El-->>App: kmChange { value }
+```
+
+- **In**: setting `value` (or `setValue()`) parses the string with the type's codec or syntax into a `KmDocument`, which the adapter turns into the engine's state. `setDocument()` skips the parse. Text that no rule matches is never lost: it becomes text of the default block.
+- **Out**: each user change emits `kmInput`; `value`, `getValue()` and `detail.value` serialize the document when read (cached per document version), so a keystroke does not pay for serialization nobody reads. `kmChange` follows when the user commits, like a native `change`.
+- **Commands** run through the same path: `exec('bold')` runs the command's operations as one transaction (one undo step).
+
+## Text types: registration and loading
+
+With the registry that KM-05 implements (`TextTypeRegistry`):
+
+```js
+import { registerTextType } from 'k-meleon';
+
+// Lazy: the module loads when an editor first uses the type.
+registerTextType('markdown', () => import('k-meleon/types/markdown'));
+
+// Or eager, with the object.
+import { bbcode } from './my-types/bbcode.js';
+registerTextType(bbcode);
+```
+
+```html
+<km-editor type="markdown" name="body" value="# Hello"></km-editor>
+```
+
+Life cycle of a type: **registered** (an object or a loader) → **loaded** (the loader runs once per page; a failure emits `kmError` `type-load-failed` and the editor stays on its previous type) → **compiled** (schema, syntax and key maps turned into engine structures, once per type, cached) → **active** in an editor (its plugins' `setup()` run) → **inactive** when the editor changes type or disconnects (their disposers run). Each type is its own entry point, so an application ships only the types it registers ([ADR 0005](adr/0005-packaging-and-entry-points.md)).
+
+## The declarative syntax
+
+A `SyntaxDefinition` ([ADR 0004](adr/0004-declarative-syntax.md)) lists rules for blocks, marks and inline atoms:
+
+| Rule kind   | For                  | Example                                                                              |
+| ----------- | -------------------- | ------------------------------------------------------------------------------------ |
+| `prefix`    | blocks               | `# ` (with `repeat` for the level), `> `, `- `, `{n}. ` (with an implicit container) |
+| `fence`     | blocks               | ` ``` ` with an info string                                                          |
+| `tag`       | blocks, marks, atoms | `<h{level}>`, `<strong>` (or `<b>`), `<a href>`, `<br>`                              |
+| `template`  | blocks, marks, atoms | `[b]`…`[/b]`, `[`…`]({href})`, `{\b `…`}`, `[{label}]({kind}:{id})`                  |
+| `delimiter` | marks                | `**`…`**` (or `__`), with CommonMark flanking                                        |
+| `comment`   | blocks (V3)          | `<!-- km:heading {"level":2} -->`…`<!-- /km:heading -->`                             |
+
+Around them: the default block and the block separator (`\n`, a blank line, RTF's `\par`), escapes per context (prefix, replacement, Unicode code), a document wrapper (`{\rtf1 … }`), the whitespace policy, and how markup is read (`html`: through `DOMParser`, so real-world HTML is parsed as browsers do). Every rule writes the first form and reads its alternatives; templates take attributes as `{name}` placeholders. Rules marked `inputRule` also convert while typing (`## ` → heading).
+
+The KM-10 engine reads and writes any definition. When a format needs context a rule cannot express (Fountain's "an uppercase line followed by text is a character", RTF font tables), the type adds a `codec` for that direction and can still call the declarative engine for the rest (`CodecContext.syntax`).
+
+## Rich view, source view, conversion
+
+- **Rich view** (`mode="rich"`, default): the engine renders the document; each node renders from its `RenderSpec` (a tag, classes, attributes), with defaults for the standard vocabulary. The toolbar (`<km-toolbar>`, dot-stash components) is generated from the type's `toolbar` items, commands and key bindings.
+- **Source view** (`mode="source"`, or the `toggle-source` command): a plain-text editor of the value. Entering it serializes the document; leaving it parses the source. Undo across the switch is an open question ([ADR 0002](adr/0002-document-model-and-value.md)).
+- **Conversion** (`convertTo(type)`): the document is mapped into the target schema by name. Shared names (the standard vocabulary) carry over with their attributes; a block the target lacks becomes its default block, keeping its text; a mark it lacks is dropped; an atom it lacks becomes its plain `text` (an entity keeps its label). The `ConversionReport` lists what was lost, and `{ dryRun: true }` gives it before anything changes, so the UI can warn. Setting `type` alone does not convert: it reads the current value in the new syntax.
+- **Clipboard**: each type says what it writes and reads (`ClipboardSpec`): its source, plain text, the rich view's HTML, or another type's syntax (`text/rtf` from RTF when that type is registered).
+
+## Later versions
+
+**V2, screenplay.** A schema of six elements (`sceneHeading`, `action`, `character`, `parenthetical`, `dialogue`, `transition`); `behaviors.blockFlow` says where Enter and Tab lead from each one, `behaviors.uppercase` which ones are capitals, input rules turn `INT. ` into a scene heading, `className` hooks the theme (Courier Prime, standard margins). Its value is Fountain, through a codec (KM-21). See `test/fixtures/text-types/screenplay.ts`.
+
+**V2, code.** A type whose document is one `codeBlock` (raw text); `behaviors.indentation` gives Tab/Shift-Tab and auto-indent, `highlight` returns tokens per block that the adapter turns into decorations (no document change); line numbers are a rendering concern.
+
+**V3, block builder.** `<km-block-builder>` edits a document of typed blocks in the same JSON model. Layout blocks (columns, image, separator) are nodes of the builder's own schema; a text block holds a separate `<km-editor>` of any type, its document kept in the block's attributes (`textType`, `document`). Reordering uses dot-stash (`ds-sortable`). The HTML serialization is a syntax like any other: the HTML rules plus a `comment` rule that wraps each block in `<!-- km:name {attrs} -->` delimiters, a text block embedding its document written in its own type. JSON is `getDocument()`. KM-31 designs the block model; see `test/fixtures/text-types/block-builder.ts`.
+
+**V4, autocompletion.** An `EditorPlugin` ([ADR 0006](adr/0006-plugins-and-entities.md)): on each update it looks at `textBefore()` for a trigger (`@`, `#`, `[[`), queries a `DataProvider` (sync or async, aborted when the query changes), shows a list placed with `coordsAt()` and `mount()`, takes the arrow keys with `onKey()`, and inserts either text or a standard `entity` atom (`kind`, `id`, `label`), which every type writes in its own syntax (`[@Léa](user:42)`, `<span data-km-entity="user" data-id="42">@Léa</span>`). See `test/fixtures/plugins/mention-autocomplete.ts`.
+
+## The contracts
+
+| File              | Contents                                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| `document.ts`     | `KmDocument`, `KmNode`, `KmMark`, `Attrs`, `JsonValue`, `Position`                             |
+| `vocabulary.ts`   | The standard blocks, marks and atoms, with their attributes                                    |
+| `schema.ts`       | `TextTypeSchema`, `BlockSpec`, `MarkSpec`, `AtomSpec`, `AttrSpec`, `RenderSpec`                |
+| `syntax.ts`       | `SyntaxDefinition`, the rule kinds, `Template`, `Separator`, `EscapeRules`, `WhitespacePolicy` |
+| `commands.ts`     | `CommandSpec`, `EditOperation`, `StateQuery`, key bindings, `InputRule`, `CORE_COMMAND_IDS`    |
+| `context.ts`      | `EditorContext`, `SelectionInfo`                                                               |
+| `text-type.ts`    | `TextType`, `TextCodec`, toolbar items, `ClipboardSpec`, behaviours, `Highlighter`             |
+| `plugin.ts`       | `EditorPlugin`, `PluginContext`, `Decoration`                                                  |
+| `registry.ts`     | `TextTypeRegistry`, `TextTypeLoader`                                                           |
+| `editor.ts`       | `EditorProperties`, `EditorMethods`, `ConversionReport`, event details, `EditorEventMap`       |
+| `autocomplete.ts` | `DataProvider`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                      |
+
+They are types only (but `VERSION` and `CORE_COMMAND_IDS`), so they add nothing to the bundle. `test/fixtures/text-types/` holds the proof that they can express the planned types, as data; `src/core/contracts.spec.ts` checks it.
