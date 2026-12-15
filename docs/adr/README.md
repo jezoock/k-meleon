@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Each record states one decision: its context, the decision, its consequences and the alternatives that were weighed. A record is not edited once accepted, but for its status: a later record supersedes or amends it. Questions that need the owner's decision are listed in the **Open questions** of the record they belong to, each with a recommendation; the contracts follow the recommendation until the owner decides, and are marked provisional where it matters.
+Each record states one decision: its context, the decision, its consequences and the alternatives that were weighed. A record is not edited once accepted, but for its status: a later record supersedes or amends it. Questions that need the owner's decision are listed in the **Open questions** of the record they belong to, each with a recommendation; the contracts follow the recommendation until the owner decides, and are marked provisional where it matters. Once decided, the section becomes **Decided questions**, with the date and the decision. The six questions of KM-02 (in 0002, 0003, 0004 and 0005) were decided by the owner on 2026-12-15, as recommended; KM-31 settles the details of the block-builder one (0004).
 
 | #                                          | Decision                                                            | Status                                     |
 | ------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------ |

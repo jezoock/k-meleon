@@ -48,6 +48,8 @@ A text type is a `TextType` object (`src/core/text-type.ts`):
 - **A type per engine extension**: couples types to the engine (0001).
 - **Inheritance (`extends: 'markdown'`)**: merge rules would have to be specified for every field; spreading is explicit and already works.
 
-## Open questions
+## Decided questions
 
-1. **What `text/plain` holds when copying from a rich Markdown editor.** The source (`**bold**`) or the plain text (`bold`)? Recommendation: the source for lightweight markup types (Markdown, BBCode, screenplay/Fountain), plain text for HTML and RTF; each type sets it in `clipboard`, as the fixtures do.
+Decided by the owner on 2026-12-15, as recommended.
+
+1. **What `text/plain` holds when copying from a rich Markdown editor.** The source (`**bold**`) or the plain text (`bold`)? Decision: the source for lightweight markup types (Markdown, BBCode, screenplay/Fountain), plain text for HTML and RTF; each type sets it in `clipboard`, as the fixtures do.

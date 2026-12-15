@@ -8,7 +8,7 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 ## Status
 
-Not usable yet: the project starts. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03); form association, accessibility, the other text types and the toolbar come next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 ## Architecture
 
@@ -32,6 +32,49 @@ npm run build
 
 `dot-stash`, the UI library the editor is built on, is a dependency, installed from its release archive. `npm start` serves a dev page (`src/index.html`) with the default theme of dot-stash.
 
+## Usage
+
+`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; this version has one, `plain` (the default): the text, one paragraph per line.
+
+```html
+<km-editor value="Hello"></km-editor>
+```
+
+```js
+const editor = document.querySelector('km-editor');
+editor.addEventListener('kmInput', event => console.log(event.detail.value)); // each change by the user
+await editor.setValue('First line\nSecond line'); // no kmInput, a new undo history
+await editor.exec('select-all'); // also: undo, redo
+console.log(editor.value, await editor.getDocument()); // the string, and the JSON document
+```
+
+See [the readme of km-editor](src/components/km-editor/readme.md) for its properties, methods, events, keys and styling.
+
+### With a script tag
+
+The lazy build defines every component, and loads the code of each one when the page first uses it:
+
+```html
+<link rel="stylesheet" href="node_modules/dot-stash/dist/css/default.css" />
+<script type="module" src="node_modules/k-meleon/dist/k-meleon/k-meleon.esm.js"></script>
+
+<km-editor value="Hello"></km-editor>
+```
+
+### With a bundler
+
+Import the components you use from `k-meleon/components` and define them; the bundler includes only those. They import the Stencil runtime (`@stencil/core`, a peer dependency to install) instead of bundling it, so that the components of several Stencil libraries share it.
+
+```js
+import { defineCustomElement } from 'k-meleon/components/km-editor.js';
+
+defineCustomElement();
+```
+
+Or the lazy loader: `import { defineCustomElements } from 'k-meleon/loader'; defineCustomElements();`.
+
+The editing engine, ProseMirror, is bundled in the component: an application that also uses ProseMirror gets a second copy of it, which k-meleon's never shares state with.
+
 ## npm scripts
 
 | Script                              | What it does                                                                  |
@@ -50,8 +93,10 @@ npm run build
 
 ```text
 src/
-  components/km-editor/   the <km-editor> component (a placeholder for now), its styles and tests
-  core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, for now
+  components/km-editor/   the <km-editor> component, its styles and tests
+  core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, reading and writing values
+  engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it
+  types/plain/            the plain text type
   index.ts                the package entry point
   index.html              the dev page
 test/
