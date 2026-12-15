@@ -1,0 +1,50 @@
+import { Config } from '@stencil/core';
+import { sass } from '@stencil/sass';
+
+export const config: Config = {
+  namespace: 'k-meleon',
+  srcDir: './src',
+  // tsconfig.json without the tests (tsconfig.build.json): the build compiles every TypeScript file of the program it gets,
+  // and would publish the test helpers (test/) that the test files import. tsconfig.json, which covers the tests too, is
+  // the one of the editors and of `npm run typecheck`. Both resolve modules as a bundler does (`exports` of package.json):
+  // Stencil finds the components of the `dot-stash` collection through the `dot-stash/components/<tag>.js` imports only so.
+  tsconfig: 'tsconfig.build.json',
+  minifyJs: true,
+  extras: {
+    appendChildSlotFix: true,
+    cloneNodeFix: true,
+  },
+  plugins: [sass()],
+  outputTargets: [
+    {
+      type: 'www',
+      // No generated service worker: Workbox would load its runtime from a third-party CDN.
+      serviceWorker: null,
+      // The theme of dot-stash, for the dev page of www/ (src/index.html), served by npm start.
+      copy: [
+        { src: '../node_modules/dot-stash/dist/css/default.css', dest: 'css/default.css' },
+        { src: '../node_modules/dot-stash/dist/css/LICENSE-icons.txt', dest: 'css/LICENSE-icons.txt' },
+      ],
+    },
+    {
+      type: 'dist',
+      dir: 'dist',
+      // Matches the "loader/" entry of package.json "files".
+      esmLoaderPath: '../loader',
+    },
+    {
+      // Standalone custom elements, imported one by one (`k-meleon/components/<tag>.js`, package.json "exports"): each
+      // module exports its class and a `defineCustomElement()` that registers it and the components it renders. The
+      // bundler of the project bundles them, so no chunk has to be copied (unlike the lazy build of `dist`).
+      type: 'dist-custom-elements',
+      // Inside dist/, which the "files" of package.json already publishes.
+      dir: 'dist/components',
+      // `@stencil/core/*` stays an import: a project that has its own Stencil runtime shares it instead of bundling a copy.
+      externalRuntime: true,
+      // No registration as a side effect of an import: the project defines what it uses.
+      customElementsExportBehavior: 'default',
+      // dist/components/<tag>.d.ts, typed with dist/types/components.d.ts.
+      generateTypeDeclarations: true,
+    },
+  ],
+};
