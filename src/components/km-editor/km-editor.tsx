@@ -5,7 +5,8 @@ import type { ContentChange } from '../../engine';
 import { plain } from '../../types/plain';
 
 /** The text types this version knows: `plain` only (the registry comes with KM-05). */
-const TEXT_TYPES: Readonly<Record<TextTypeName, TextType>> = { plain };
+// A Map, not an object: a name such as `constructor` is not a type.
+const TEXT_TYPES: ReadonlyMap<TextTypeName, TextType> = new Map([['plain', plain]]);
 
 /**
  * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
@@ -114,7 +115,7 @@ export class KmEditor {
 
   @Watch('type')
   typeWatcher(name: TextTypeName) {
-    const known = TEXT_TYPES[name || 'plain'];
+    const known = TEXT_TYPES.get(name || 'plain');
     if (!known) {
       this.kmError.emit({ code: 'type-unknown', message: `The text type "${name}" is not known: the editor uses "plain".`, type: name });
     }

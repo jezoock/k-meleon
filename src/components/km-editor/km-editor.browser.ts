@@ -313,5 +313,16 @@ describe('km-editor in a browser', () => {
       expect(editor.value).toBe('**a**');
       expect(lines(editor)).toEqual(['**a**']);
     });
+
+    it.each(['constructor', 'toString', '__proto__'])('a name of an object member, %s, is an unknown type', async name => {
+      const errors: EditorErrorDetail[] = [];
+      const listener = (event: Event) => errors.push((event as CustomEvent<EditorErrorDetail>).detail);
+      document.addEventListener('kmError', listener);
+      const editor = await mount<Editor>(`<km-editor type="${name}" value="a"></km-editor>`);
+      document.removeEventListener('kmError', listener);
+
+      expect(errors.map(error => [error.code, error.type])).toEqual([['type-unknown', name]]);
+      expect(editor.value).toBe('a');
+    });
   });
 });
