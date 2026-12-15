@@ -69,7 +69,8 @@ export interface AtomSpec {
 
 /**
  * The schema of a text type. Every block is in the group `block`, every atom and text in `inline`. The schema must have
- * the `defaultBlock` of its syntax (`paragraph` by default).
+ * the `defaultBlock` of its syntax (`paragraph` by default); for a type without a syntax (a codec), the default block is
+ * the first block of `blocks`.
  */
 export interface TextTypeSchema {
   /** The content of the document, as a content expression. Default `'block+'`. */
