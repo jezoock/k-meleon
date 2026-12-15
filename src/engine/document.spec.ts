@@ -82,4 +82,27 @@ describe('KmDocument ⇄ ProseMirror', () => {
     expect(fromEngineDocument(node).content[0]).toEqual({ type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'x' }] });
     expect(losses).toEqual([{ kind: 'mark', name: 'bold', count: 1 }]);
   });
+
+  it('converts a node that is not a document as the content of one', () => {
+    const schema = compileSchema(plain);
+    const { node } = toEngineDocument(schema, { type: 'paragraph', content: [{ type: 'text', text: 'hello' }] } as unknown as KmDocument);
+    expect(node.type).toBe(schema.topNodeType);
+    expect(fromEngineDocument(node)).toEqual({ type: 'doc', content: [paragraph('hello')] });
+    expect(fromEngineDocument(toEngineDocument(schema, { type: 'doc', content: [{ type: 'text', text: 'loose' }] }).node)).toEqual({ type: 'doc', content: [paragraph('loose')] });
+  });
+
+  it('splits a textblock at the line ends of its text, but not a code block', () => {
+    const { node } = toEngineDocument(compileSchema(markdownWithMentions), {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'T\nU', marks: [{ type: 'bold' }] }] },
+        { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'x\ny' }] },
+      ],
+    });
+    expect(fromEngineDocument(node).content).toEqual([
+      { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'T', marks: [{ type: 'bold' }] }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'U', marks: [{ type: 'bold' }] }] },
+      { type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'x\ny' }] },
+    ]);
+  });
 });

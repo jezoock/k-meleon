@@ -2,16 +2,29 @@
 // implements those plain text needs; the others (marks, block types, wrapping) throw `NotSupportedError` until the
 // tasks of the text types that need them implement them.
 
-import { Fragment, Slice } from 'prosemirror-model';
 import type { Node, Schema } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
 import type { Transaction } from 'prosemirror-state';
 import { canSplit } from 'prosemirror-transform';
 import type { Attrs, CommandArgs, EditOperation, KmNode, Position } from '../core';
 import { NotSupportedError } from '../core/format';
+import { hasLineEnd, linesSlice, nodesSlice } from './lines';
 
 /** The operations that are not implemented yet. */
 const UNSUPPORTED = new Set(['toggleMark', 'addMark', 'removeMark', 'setBlock', 'toggleBlock', 'toggleWrap', 'lift', 'sink', 'setAttrs']);
+
+/**
+ * Inserts text between two positions of a textblock. Outside `code` blocks, its line ends separate blocks: one default
+ * block per line, as a value with these lines reads.
+ */
+const insertText = (tr: Transaction, text: string, from: number, to: number) => {
+  const $from = tr.doc.resolve(from);
+  if (!hasLineEnd(text) || $from.parent.type.spec.code) {
+    tr.insertText(text, from, to);
+    return;
+  }
+  tr.replace(from, to, linesSlice(tr.doc.type.schema, text, tr.storedMarks ?? $from.marks()));
+};
 
 /** Throws `NotSupportedError` for an operation that is not implemented yet. */
 export const assertSupported = (operation: EditOperation) => {
@@ -48,15 +61,19 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
   const schema = tr.doc.type.schema;
   switch (operation.op) {
     case 'insertText': {
-      if (!tr.selection.$from.parent.inlineContent) return false;
-      tr.insertText(operation.text);
+      const { $from, from, to } = tr.selection;
+      if (!$from.parent.inlineContent) return false;
+      insertText(tr, operation.text, from, to);
       return true;
     }
     case 'insertNode': {
       const node = nodeFromJSON(schema, operation.node);
       if (!node) return false;
       const before = tr.steps.length;
-      tr.replaceSelectionWith(node);
+      const slice = nodesSlice([node], tr.selection.$from.parent);
+      // One node as ProseMirror places it (an atom in the text, a block after it); text on several lines as blocks.
+      if (slice.content.childCount === 1 && slice.openStart === 0 && slice.content.firstChild === node) tr.replaceSelectionWith(node);
+      else tr.replaceSelection(slice);
       return tr.steps.length > before;
     }
     case 'replace': {
@@ -65,14 +82,14 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
       if (from === undefined || to === undefined || to < from) return false;
       if (typeof operation.content === 'string') {
         if (!tr.doc.resolve(from).parent.inlineContent) return false;
-        tr.insertText(operation.content, from, to);
+        insertText(tr, operation.content, from, to);
         return true;
       }
       const nodes = (operation.content as readonly KmNode[]).map(json => nodeFromJSON(schema, json));
       if (nodes.some(node => !node)) return false;
       const before = tr.steps.length;
       try {
-        tr.replaceRange(from, to, new Slice(Fragment.from(nodes as Node[]), 0, 0));
+        tr.replaceRange(from, to, nodesSlice(nodes as Node[], tr.doc.resolve(from).parent));
       } catch {
         return false;
       }
