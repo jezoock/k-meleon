@@ -4,3 +4,4 @@
 export { EditorEngine } from './editor';
 export type { ContentChange, ContentSnapshot, EditorEngineOptions } from './editor';
 export { CORE_KEYMAP, toEngineChord } from './keymap';
+export { buildToolbarSpec } from './toolbar';
