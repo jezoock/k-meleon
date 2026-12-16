@@ -291,6 +291,25 @@ describe('km-editor as a form field', () => {
     });
   });
 
+  describe('reset and restore together', () => {
+    it('a restored value is not the default one: a reset after it gives back the value of the load', async () => {
+      const form = await mount<HTMLFormElement>('<form><km-editor name="body" value="orig"></km-editor></form>');
+      const editor = form.querySelector('km-editor') as Editor;
+
+      (editor as unknown as { formStateRestoreCallback(state: string, mode: string): void }).formStateRestoreCallback('restored', 'restore');
+      expect(editor.value).toBe('restored');
+      await focusEnd(editor);
+      await userEvent.keyboard('!');
+      form.reset();
+      await nextFrame();
+
+      expect(editor.value).toBe('orig');
+      // And a reset itself does not change it either.
+      form.reset();
+      expect(editor.value).toBe('orig');
+    });
+  });
+
   describe('disabled', () => {
     it('a disabled editor is not submitted, not editable, not focusable and dimmed by a class', async () => {
       const form = await mount<HTMLFormElement>('<form><km-editor name="body" value="x" disabled label="Body"></km-editor></form><button id="other">Other</button>');
@@ -416,6 +435,17 @@ describe('km-editor as a form field', () => {
       await nextFrame();
       expect(events.length).toBeGreaterThan(0);
       expect(events.at(-1)?.selection.empty).toBe(false);
+    });
+
+    it('code keeps its power over the content: exec(), undo() and redo() still edit, as the value does', async () => {
+      const { editor } = await mountReadonly();
+      await editor.setValue('b', { addToHistory: true });
+      expect(await editor.undo()).toBe(true);
+      expect(editor.value).toBe('one\ntwo');
+      expect(await editor.redo()).toBe(true);
+      expect(editor.value).toBe('b');
+      expect(await editor.exec('undo')).toBe(true);
+      expect(editor.value).toBe('one\ntwo');
     });
 
     it('the value can still be set from code; the editor is editable again without readonly', async () => {
@@ -619,14 +649,72 @@ describe('km-editor events', () => {
     expect(events).toEqual(['kmInput:b', 'kmChange:b']);
   });
 
-  it('kmChange: a value from code during the session does not hide a change by the user', async () => {
+  it('kmChange: a change from code that does not emit becomes the value the focus is compared with', async () => {
     const editor = await mountEditor();
     const changes = record(editor, ['kmChange']);
     await focusEnd(editor);
     await userEvent.keyboard('!');
     await editor.setValue('replaced');
     await leave();
-    expect(changes).toEqual(['kmChange:replaced']);
+    expect(changes).toEqual([]);
+
+    // The user changes it after that: a change.
+    await focusEnd(editor);
+    await editor.setValue('again');
+    await userEvent.keyboard('?');
+    await leave();
+    expect(changes).toEqual(['kmChange:?again']);
+  });
+
+  it('kmChange: a form reset during the focus gives none', async () => {
+    const form = await mount<HTMLFormElement>('<form><km-editor name="body" value="start"></km-editor></form><button id="other">Other</button>');
+    const editor = form.querySelector('km-editor') as Editor;
+    const events = record(editor, ['kmChange', 'kmBlur']);
+    await focusEnd(editor);
+    await userEvent.keyboard('typed');
+
+    form.reset();
+    await nextFrame();
+    expect(editor.value).toBe('start');
+    await leave();
+
+    expect(events).toEqual(['kmBlur']);
+  });
+
+  it('a click on the padding while the editor has the focus keeps the focus session', async () => {
+    await mount('<km-editor value="start" style="padding: 20px"></km-editor><button id="other">Other</button>');
+    const editor = document.querySelector('km-editor') as Editor;
+    const events = record(editor, ['kmFocus', 'kmBlur', 'kmChange']);
+    await focusEnd(editor);
+    await userEvent.keyboard('!');
+
+    await userEvent.click(editor, { position: { x: 4, y: 4 } });
+    await nextFrame();
+    expect(document.activeElement).toBe(content(editor));
+    expect(events).toEqual(['kmFocus']);
+
+    await userEvent.keyboard('?');
+    await leave();
+    expect(events).toEqual(['kmFocus', 'kmChange:start!?', 'kmBlur']);
+  });
+
+  it('kmChange: an editor removed from the document while it has the focus commits once at most, never later', async () => {
+    const editor = await mountEditor();
+    const changes = record(document.body, ['kmChange']);
+    await focusEnd(editor);
+    await userEvent.keyboard('!');
+
+    // The browser decides whether it fires the focus events of a removed element (Chromium does): nothing is made up.
+    editor.remove();
+    await nextFrame();
+    const atRemoval = [...changes];
+    expect(atRemoval.length).toBeLessThanOrEqual(1);
+    document.body.appendChild(editor);
+    await nextFrame();
+    await focusEnd(editor);
+    await leave();
+
+    expect(changes).toEqual(atRemoval);
   });
 
   it('kmSelectionChange: the selection moved, with where it is', async () => {

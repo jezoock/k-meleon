@@ -111,7 +111,9 @@ export class KmEditor {
 
   /**
    * The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is
-   * submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated).
+   * submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its
+   * power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()`
+   * and `redo()` still change it.
    */
   @Prop({ reflect: true }) readonly: boolean;
 
@@ -167,6 +169,8 @@ export class KmEditor {
   private userEdited = false;
   /** The focus the editable element has now: the content when it got it, and whether the value may have changed since. */
   private focusSession: { snapshot: ContentSnapshot; changed: boolean } | undefined;
+  /** Whether the value is being put back by a form reset or a restore: it is not a new default value. */
+  private restoring = false;
   /** The attributes last given to the editable element, as text. */
   private contentAttributes = '';
 
@@ -259,13 +263,18 @@ export class KmEditor {
       this.userEdited = true;
       // Changed by the user: its validity shows (as :user-invalid).
       this.isValidityShown = true;
-    } else if (!this.userEdited) {
-      // A value from code before the first edit is the default one.
+    } else if (!this.userEdited && !this.restoring) {
+      // A value from code before the first edit is the default one (not the one a form reset or a restore puts back).
       this.defaultValue = change.value;
     }
     this.isEmpty = this.engine.isEmpty;
     this.updateFormState();
-    if (!change.emit) return;
+    if (!change.emit) {
+      // A change from code that does not emit (a value, a form reset, a restore) is not one the user commits: it is the value the
+      // focus session compares with from now on.
+      if (change.origin === 'api' && this.focusSession) this.focusSession = { snapshot: this.engine.snapshot(), changed: false };
+      return;
+    }
     // The value is written when the listener reads it.
     this.kmInput.emit({
       get value() {
@@ -407,14 +416,26 @@ export class KmEditor {
 
   /** A form reset: the value set before the first edit, and the validity no longer shown. */
   formResetCallback() {
+    // The engine first: it takes the default value from the value set so far.
+    this.ensureEngine();
     this.userEdited = false;
     this.isValidityShown = false;
-    this.ensureEngine().setValue(this.defaultValue);
+    this.putBack(this.defaultValue);
+  }
+
+  /** Sets the value for a reset or a restore, which leave the default value as it is. */
+  private putBack(value: string) {
+    this.restoring = true;
+    try {
+      this.ensureEngine().setValue(value);
+    } finally {
+      this.restoring = false;
+    }
   }
 
   /** The browser gives back the value (history navigation, autofill). */
   formStateRestoreCallback(state: unknown) {
-    if (typeof state === 'string') this.ensureEngine().setValue(state);
+    if (typeof state === 'string') this.putBack(state);
   }
 
   /** A disabled `<fieldset>` around the editor, or its own `disabled` attribute. */
@@ -450,10 +471,23 @@ export class KmEditor {
   @Listen('focusout')
   focusOutHandler(event: FocusEvent) {
     if (event.target !== this.content) return;
+    // The focus goes to the element itself (a click on its padding), which gives it back: the session goes on.
+    if (event.relatedTarget === this.hostContainer) return;
     const session = this.focusSession;
     this.focusSession = undefined;
     if (session?.changed && this.engine.differsFrom(session.snapshot)) this.kmChange.emit({ value: this.engine.getValue() });
     this.kmBlur.emit();
+  }
+
+  /**
+   * A press on the element itself (its padding) would move the focus to it, and out of the editable element: the editable
+   * element keeps it, or takes it.
+   */
+  @Listen('mousedown')
+  hostMouseDownHandler(event: MouseEvent) {
+    if (event.target !== this.hostContainer || this.isDisabled) return;
+    event.preventDefault();
+    this.ensureEngine().focus();
   }
 
   /** A click on the element itself, not on its content: its `<label>` was clicked, or its padding. The editable element takes the focus. */
