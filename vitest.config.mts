@@ -88,6 +88,14 @@ export default defineVitestConfig({
         },
       },
       {
+        // The theme (scss/): compiled with Sass in Node, the contrast of its colors checked.
+        test: {
+          name: 'styles',
+          include: ['scss/**/*.spec.ts'],
+          environment: 'node',
+        },
+      },
+      {
         // Browser tests: the build of the components (npm run build) in Chromium, driven by Playwright, with a real
         // keyboard, focus and layout. PLAYWRIGHT_CHROMIUM_EXECUTABLE: a Chromium of the machine, instead of the one
         // `npx playwright install chromium` downloads for the version of Playwright of the project.

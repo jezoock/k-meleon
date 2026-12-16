@@ -1,0 +1,103 @@
+@use './tokens' as *;
+
+// km-editor: the box (border, radius, padding, colors, font), the caret, the selection, the placeholder, the focus ring and
+// the states. The structure (display, the placeholder's position, the white space) is in km-editor.scss; the custom properties
+// are documented in src/components/km-editor/readme.md. They are declared with :where() (no specificity), on the element, so
+// that a page overrides any of them with a rule of its own on `km-editor`.
+
+:where(km-editor) {
+  --km-editor-border-color: var(--km-color-border);
+  --km-editor-border-radius: #{ds-radius(sm)};
+  --km-editor-padding: #{ds-spacing(3)};
+  --km-editor-background: var(--km-color-surface);
+  --km-editor-color: var(--km-color-text);
+  --km-editor-font-family: #{ds-font-family(text, paragraph)};
+  --km-editor-font-size: #{ds-font-size(text, paragraph)};
+  --km-editor-line-height: 1.5;
+  --km-editor-caret-color: var(--km-color-caret);
+  --km-editor-selection-background: var(--km-color-selection-background);
+  --km-editor-selection-color: var(--km-color-selection-text);
+  --km-editor-placeholder-color: var(--km-color-text-muted);
+  --km-editor-focus-color: var(--km-color-accent);
+  --km-editor-invalid-color: var(--km-color-invalid);
+  --km-editor-readonly-background: var(--km-color-readonly-background);
+  --km-editor-disabled-background: var(--km-color-surface-alt);
+  --km-editor-selected-node-outline: 2px solid var(--km-color-accent);
+  --km-editor-min-height: 4lh;
+
+  color-scheme: var(--km-color-scheme);
+}
+
+km-editor {
+  box-sizing: border-box;
+  font-family: var(--km-editor-font-family);
+  font-size: var(--km-editor-font-size);
+  line-height: var(--km-editor-line-height);
+  color: var(--km-editor-color);
+  background: var(--km-editor-background);
+  border: 1px solid var(--km-editor-border-color);
+  border-radius: var(--km-editor-border-radius);
+}
+
+.km-editor__surface {
+  padding: var(--km-editor-padding);
+  caret-color: var(--km-editor-caret-color);
+}
+
+.km-editor__content {
+  ::selection {
+    color: var(--km-editor-selection-color);
+    background: var(--km-editor-selection-background);
+  }
+}
+
+// The toolbar of the editor is the top of the box: it takes its corners and a line under it.
+km-editor > km-toolbar {
+  border-block-end: 1px solid var(--km-editor-border-color);
+  border-start-start-radius: calc(var(--km-editor-border-radius) - 1px);
+  border-start-end-radius: calc(var(--km-editor-border-radius) - 1px);
+}
+
+// The focus ring of dot-stash (its width, style and offset tokens), around the whole box while the focus is in the editable
+// element or the toolbar. The editable element draws none of its own: a transparent outline stays, which forced colors show.
+km-editor:focus-within {
+  @include ds-focus-ring;
+
+  outline-color: var(--km-editor-focus-color);
+}
+
+.km-editor__content:focus,
+.km-editor__content:focus-visible {
+  outline: 2px solid transparent;
+}
+
+km-editor.--invalid {
+  --km-editor-border-color: var(--km-editor-invalid-color);
+}
+
+km-editor.--readonly {
+  background: var(--km-editor-readonly-background);
+}
+
+km-editor.--disabled {
+  background: var(--km-editor-disabled-background);
+}
+
+@media (forced-colors: active) {
+  km-editor {
+    border-color: CanvasText;
+  }
+
+  km-editor:focus-within {
+    outline-color: Highlight;
+  }
+
+  km-editor.--invalid {
+    border-color: Mark;
+    border-style: dashed;
+  }
+
+  .km-editor__placeholder::before {
+    color: GrayText;
+  }
+}

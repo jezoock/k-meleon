@@ -1,0 +1,77 @@
+@use './tokens' as *;
+
+// The colors of the editor, by role, as custom properties (`--km-color-<role>`), light and dark. The components read the roles
+// (`--km-editor-background: var(--km-color-surface)`), and only the roles change from one mode to the other. The values come
+// from the palette of dot-stash (`var(--ds-color-…)`), so a page that changes a token changes the editor too; dot-stash has no
+// dark tokens, so the dark values are picked from the same palette (the darkest grays and the lightest tints). Contrast (WCAG 2.2 AA, checked by `scss/themes/default/theme.spec.ts`): text, placeholder, links and the text of states
+// at least 4.5:1 with their background; borders, the focus ring and the pressed state at least 3:1.
+$light: (
+  scheme: light,
+  surface: ds-color(gray, white),
+  surface-alt: ds-color(gray, lightest),
+  text: ds-color(gray, darkest),
+  text-muted: ds-color(gray, dark),
+  border: ds-color(gray, dark),
+  separator: ds-color(gray, base),
+  hover: ds-color(gray, light),
+  pressed: ds-color(primary, light),
+  pressed-border: ds-color(primary, dark),
+  accent: ds-focus(color),
+  caret: ds-color(input, caret),
+  link: ds-color(primary, dark),
+  code-background: ds-color(gray, lighter),
+  selection-background: ds-color(primary, light),
+  selection-text: ds-color(gray, darkest),
+  invalid: ds-color(status, error),
+  readonly-background: ds-color(gray, lightest),
+  menu-background: ds-color(gray, white),
+  shadow: ds-color(shadow, base),
+);
+$dark: (
+  scheme: dark,
+  surface: ds-color(gray, darkest),
+  surface-alt: ds-color(secondary, dark),
+  text: ds-color(gray, lighter),
+  text-muted: ds-color(secondary, light),
+  border: ds-color(gray, dark),
+  separator: ds-color(gray, darker),
+  hover: ds-color(gray, darker),
+  pressed: ds-color(primary, darker),
+  pressed-border: ds-color(primary, light),
+  accent: ds-color(primary, light),
+  caret: ds-color(primary, light),
+  link: ds-color(primary, light),
+  code-background: ds-color(secondary, dark),
+  selection-background: ds-color(primary, dark),
+  selection-text: ds-color(gray, white),
+  invalid: ds-color(status, error),
+  readonly-background: ds-color(secondary, dark),
+  menu-background: ds-color(secondary, dark),
+  shadow: ds-color(shadow, strong),
+);
+
+@mixin roles($palette) {
+  @each $role, $value in $palette {
+    --km-color-#{$role}: #{$value};
+  }
+}
+
+// Zero specificity (:where): a page overrides a role with any rule of its own, wherever it is loaded.
+:where(:root) {
+  @include roles($light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root) {
+    @include roles($dark);
+  }
+}
+
+// A page forces a mode on an element: its subtree follows it, whatever the preference of the user.
+.km-theme-light {
+  @include roles($light);
+}
+
+.km-theme-dark {
+  @include roles($dark);
+}

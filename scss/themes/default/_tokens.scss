@@ -1,0 +1,4 @@
+// The tokens of the theme: the engine of dot-stash with its neutral defaults. The partials load the engine through this module
+// (`@use '../tokens' as *;`). An application that recompiles the theme with its own dot-stash configuration copies this file and
+// forwards the engine with its tokens instead: `@forward 'pkg:dot-stash/scss/engine' with ($colors: (…) !default);`.
+@forward 'dot-stash/scss/engine';

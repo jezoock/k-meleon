@@ -4,11 +4,54 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=5.0" />
     <title>k-meleon</title>
-    <!-- npm start (Stencil dev server, serves www/): the theme of dot-stash copied to www/css/ by the build, and the components. -->
+    <!-- npm start (Stencil dev server, serves www/): the themes copied to www/css/ by the build, and the components. -->
     <link rel="stylesheet" href="/css/default.css" />
+    <!-- The theme of k-meleon, after the one of dot-stash: it loads without it too (it writes the tokens it reads). -->
+    <link rel="stylesheet" href="/css/k-meleon.css" />
     <script type="module" src="/build/k-meleon.esm.js"></script>
+    <style>
+      /* The page follows the mode of the editor: dot-stash has no dark theme, so the page sets its own colors. */
+      html {
+        color-scheme: light dark;
+      }
+
+      body {
+        max-inline-size: 48rem;
+        margin: 0 auto;
+        padding: 1.5rem;
+        color: var(--km-color-text);
+        background: var(--km-color-surface);
+      }
+
+      .demo-bar select {
+        color: var(--km-color-text);
+        background: var(--km-color-surface);
+      }
+
+      .demo-bar {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        margin-block-end: 1rem;
+      }
+    </style>
   </head>
   <body>
-    <km-editor value="Hello k-meleon"></km-editor>
+    <div class="demo-bar">
+      <label for="mode">Theme</label>
+      <select id="mode">
+        <option value="">Follow the system</option>
+        <option value="km-theme-light">Light</option>
+        <option value="km-theme-dark">Dark</option>
+      </select>
+    </div>
+    <km-editor id="editor" label="Demo" toolbar placeholder="Write here" value="Hello k-meleon"></km-editor>
+    <script>
+      // A page forces a mode with a class on an ancestor of the editor: here, the root element.
+      document.getElementById('mode').addEventListener('change', event => {
+        document.documentElement.classList.remove('km-theme-light', 'km-theme-dark');
+        if (event.target.value) document.documentElement.classList.add(event.target.value);
+      });
+    </script>
   </body>
 </html>

@@ -138,20 +138,68 @@ Or the lazy loader: `import { defineCustomElements } from 'k-meleon/loader'; def
 
 The editing engine, ProseMirror, is bundled in the component: an application that also uses ProseMirror gets a second copy of it, which k-meleon's never shares state with.
 
+## Theming
+
+k-meleon ships a theme, built with the SCSS engine of [dot-stash](https://github.com/jezoock/dot-stash). The components carry only their structure; the look (colors, borders, radii, fonts, the typography of the content, the focus ring, light and dark) is in `dist/css/k-meleon.css`.
+
+```html
+<link rel="stylesheet" href="node_modules/k-meleon/dist/css/k-meleon.css" />
+```
+
+Or from a bundler: `import 'k-meleon/dist/css/k-meleon.css';`.
+
+- **With the theme of dot-stash**: load `dot-stash/dist/css/default.css` too, in any order. The theme reads dot-stash's tokens (`var(--ds-color-gray-dark)`, `--ds-radius-sm`, `--ds-focus-*`, the font families), so a page that changes one (`:root { --ds-color-primary-base: #0d9488 }`, or a recompiled theme) restyles the editor.
+- **Without it**: the stylesheet writes the tokens it reads, on `:where(:root)` (the groups color, font, space, radius and focus; the colorset, icons and breakpoints are left out, which keeps it near 15 kB). `:where()` gives them no specificity, so the theme of dot-stash, a copy of it or any rule of the page wins, wherever it loads, and the stylesheet needs nothing else.
+
+### Customizing
+
+The theme sets the `--km-*` custom properties documented in [km-editor](src/components/km-editor/readme.md#styling) and [km-toolbar](src/components/km-toolbar/readme.md#styling), plus the look rules that cannot be custom properties. Its declarations have no specificity (`:where(km-editor)`): override one with a rule of your own on the element.
+
+```css
+km-editor {
+  --km-editor-border-radius: 0.75rem;
+  --km-content-link-color: rebeccapurple;
+}
+```
+
+The colors come from roles, `--km-color-<role>` (`surface`, `surface-alt`, `text`, `text-muted`, `border`, `separator`, `hover`, `pressed`, `pressed-border`, `accent`, `caret`, `link`, `code-background`, `selection-background`, `selection-text`, `invalid`, `readonly-background`, `menu-background`, `shadow`, `scheme`), the only properties that change with the mode. Change a role in the scope where it should apply (`:root`, `.km-theme-dark`, `@media (prefers-color-scheme: dark)`).
+
+### Dark mode
+
+- The dark values apply when `prefers-color-scheme: dark` matches.
+- A page forces a mode with a class on an ancestor of the editor (the root element, a wrapper): `.km-theme-dark` or `.km-theme-light`. The class beats the preference, and the nearest ancestor wins.
+- `color-scheme` is set on the editor and the toolbar, so the scrollbars and native widgets follow.
+- dot-stash has no dark tokens: the dark values are picked from its palette (darkest and darker grays, the lightest tints) in `scss/themes/default/_modes.scss`.
+
+### Recompiling from SCSS
+
+The package ships `scss/`. Compile `scss/themes/default/index.scss` with Dart Sass (1.107 or later) and the `node_modules` folder as a load path, as dot-stash documents for its own themes:
+
+```sh
+sass --load-path=node_modules node_modules/k-meleon/scss/themes/default/index.scss public/k-meleon.css
+```
+
+To use your own dot-stash configuration (colors, fonts, radii), copy the theme folder and forward the engine with your tokens in its `_tokens.scss`: `@forward 'dot-stash/scss/engine' with ($colors: (…) !default);`. The partials are `_modes.scss` (the colors by role), `_editor.scss`, `_toolbar.scss` and `_content.scss` (the typography of the standard blocks and marks).
+
+### Accessibility
+
+The text and placeholder of the editor have a contrast of at least 4.5:1 with their background, and its border, the focus ring and the pressed buttons at least 3:1, in both modes (checked by `scss/themes/default/theme.spec.ts`). The focus ring is dot-stash's (width, style and offset tokens) around the editor while the focus is in it or its toolbar; an outline is removed only where another focus style replaces it. With `forced-colors: active` the theme leaves the colors to the system, and keeps borders and outlines visible.
+
 ## npm scripts
 
-| Script                              | What it does                                                                                      |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `npm run build`                     | Builds `dist/` (lazy build, standalone custom elements, `dist/text-types/`), `loader/` and `www/` |
-| `npm run check:build`               | Checks that `k-meleon/types/<name>` resolves and imports in Node ESM (after a build)              |
-| `npm start`                         | Dev server (watch and serve `www/`)                                                               |
-| `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                |
-| `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM)                                                      |
-| `npm run test:browser`              | Browser tests (Vitest, Chromium via Playwright; run `npm run build` first)                        |
-| `npm run lint` / `npm run lint:fix` | ESLint                                                                                            |
-| `npm run lint:css`                  | Stylelint on `src/**/*.scss`                                                                      |
-| `npm run typecheck`                 | TypeScript, sources and tests                                                                     |
-| `npm run format` / `format:check`   | Prettier, write or check                                                                          |
+| Script                              | What it does                                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `npm run build`                     | Builds `dist/` (lazy build, standalone custom elements, `dist/text-types/`, `dist/css/`), `loader/` and `www/` |
+| `npm run build:css`                 | Compiles the theme (`scss/themes/default`) to `dist/css/k-meleon.css` (`build` runs it after Stencil)          |
+| `npm run check:build`               | Checks that `k-meleon/types/<name>` resolves and imports in Node ESM (after a build)                           |
+| `npm start`                         | Dev server (watch and serve `www/`)                                                                            |
+| `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                             |
+| `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM) and the theme's (Node)                                            |
+| `npm run test:browser`              | Browser tests (Vitest, Chromium via Playwright; run `npm run build` first)                                     |
+| `npm run lint` / `npm run lint:fix` | ESLint                                                                                                         |
+| `npm run lint:css`                  | Stylelint on `src/**/*.scss` and `scss/**/*.scss`                                                              |
+| `npm run typecheck`                 | TypeScript, sources and tests                                                                                  |
+| `npm run format` / `format:check`   | Prettier, write or check                                                                                       |
 
 ## Project structure
 
@@ -167,7 +215,8 @@ src/
   built-in-types.ts       the built-in types of the lazy build, as lazy loaders
   global.ts               the Stencil global script: registers the built-in types
   index.html              the dev page
-scripts/                  the build of the text type entry points, and its check
+scss/themes/default/     the theme (SCSS, shipped in the package), and the test of its contrast
+scripts/                  the build of the text type entry points and of the theme, and the check
 test/
   fixtures/               text types and a plugin written against the contracts (test-only)
   helpers/                helpers of the unit and browser tests

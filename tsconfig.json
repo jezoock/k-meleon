@@ -13,6 +13,6 @@
     "jsx": "react",
     "jsxFactory": "h"
   },
-  "include": ["src", "test"],
+  "include": ["src", "test", "scss"],
   "exclude": ["node_modules"]
 }

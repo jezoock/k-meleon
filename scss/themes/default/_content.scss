@@ -1,0 +1,182 @@
+@use './tokens' as *;
+
+// The typography of the content of the editor, for the standard vocabulary of the text types: paragraphs, headings, lists,
+// blockquote, code and code blocks, links, rules, images and the marks. The custom properties (`--km-content-*`) are
+// documented in src/components/km-editor/readme.md.
+
+:where(km-editor) {
+  --km-content-block-gap: #{ds-spacing(3)};
+  --km-content-heading-font-family: #{ds-font-family(title)};
+  --km-content-heading-weight: #{ds-font-weight(title)};
+  --km-content-link-color: var(--km-color-link);
+  --km-content-code-font-family: #{ds-font-family(text, code)};
+  --km-content-code-background: var(--km-color-code-background);
+  --km-content-code-radius: #{ds-radius(sm)};
+  --km-content-quote-border-color: var(--km-color-border);
+  --km-content-quote-color: var(--km-color-text);
+  --km-content-rule-color: var(--km-color-border);
+  --km-content-image-radius: #{ds-radius(sm)};
+}
+
+.km-editor__content {
+  p,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  ul,
+  ol,
+  blockquote,
+  pre {
+    margin: 0 0 var(--km-content-block-gap);
+
+    &:last-child {
+      margin-block-end: 0;
+    }
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--km-content-heading-font-family);
+    font-weight: var(--km-content-heading-weight);
+    line-height: 1.25;
+  }
+
+  h1 {
+    font-size: 2em;
+  }
+
+  h2 {
+    font-size: 1.625em;
+  }
+
+  h3 {
+    font-size: 1.375em;
+  }
+
+  h4 {
+    font-size: 1.125em;
+  }
+
+  h5 {
+    font-size: 1em;
+  }
+
+  h6 {
+    font-size: 0.875em;
+  }
+
+  ul,
+  ol {
+    padding-inline-start: 2em;
+  }
+
+  li > p {
+    margin-block-end: ds-spacing-value(1);
+  }
+
+  blockquote {
+    padding-inline-start: ds-spacing(4);
+    color: var(--km-content-quote-color);
+    border-inline-start: 4px solid var(--km-content-quote-border-color);
+  }
+
+  code {
+    padding: 0.1em 0.3em;
+    font-family: var(--km-content-code-font-family);
+    font-size: 0.9em;
+    background: var(--km-content-code-background);
+    border-radius: var(--km-content-code-radius);
+  }
+
+  pre {
+    padding: ds-spacing(3);
+    overflow-x: auto;
+    background: var(--km-content-code-background);
+    border-radius: var(--km-content-code-radius);
+
+    code {
+      padding: 0;
+      font-size: 0.9em;
+      background: none;
+    }
+  }
+
+  a {
+    color: var(--km-content-link-color);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
+  hr {
+    margin: ds-spacing(4) 0;
+    border: 0;
+    border-block-start: 1px solid var(--km-content-rule-color);
+  }
+
+  img {
+    max-inline-size: 100%;
+    block-size: auto;
+    border-radius: var(--km-content-image-radius);
+  }
+
+  strong {
+    font-weight: 700;
+  }
+
+  em {
+    font-style: italic;
+  }
+
+  u {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
+  s {
+    text-decoration: line-through;
+  }
+
+  // Underline and strike on the same text keep both.
+  u s,
+  s u {
+    text-decoration: underline line-through;
+  }
+
+  sub,
+  sup {
+    font-size: 0.75em;
+    line-height: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .km-editor__content {
+    a {
+      color: LinkText;
+    }
+
+    pre,
+    code {
+      border: 1px solid CanvasText;
+    }
+
+    pre code {
+      border: 0;
+    }
+
+    blockquote {
+      border-inline-start-color: CanvasText;
+    }
+
+    hr {
+      border-block-start-color: CanvasText;
+    }
+  }
+}
