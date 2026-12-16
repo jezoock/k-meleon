@@ -25,6 +25,18 @@ describe('km-editor, not in a document', () => {
     });
   });
 
+  it('gives its toolbar as data and the state of commands', async () => {
+    const editor = create();
+    expect(await editor.getToolbar()).toMatchObject({ type: 'plain', items: [], shortcuts: { undo: ['Mod-z'] } });
+    await editor.setValue('a');
+    await editor.setValue('a\nb', { addToHistory: true });
+    expect(await editor.getCommandStates(['undo', 'redo', 'bold'])).toEqual({
+      undo: { enabled: true, active: false, toggle: false },
+      redo: { enabled: false, active: false, toggle: false },
+      bold: { enabled: false, active: false, toggle: false },
+    });
+  });
+
   it('runs its methods: setValue, exec, undo, setDocument', async () => {
     const editor = create();
     await editor.setValue('a');

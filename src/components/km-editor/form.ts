@@ -8,7 +8,7 @@ import type { EditorLabels } from '../../core';
 export const DEFAULT_VALUE_MISSING_MESSAGE = 'Please fill out this field.';
 
 /** The default texts of the editor, in English: the browser's own message for a required field is used before them. */
-export const DEFAULT_LABELS: Required<EditorLabels> = { valueMissing: '' };
+export const DEFAULT_LABELS = { valueMissing: '' } satisfies EditorLabels;
 
 let valueMissingMessage: string | undefined;
 
@@ -31,7 +31,10 @@ export const getValueMissingMessage = (): string => {
   return valueMissingMessage;
 };
 
-/** The texts of the editor: `labels` (an object or a JSON string) over the defaults; a text that is not a string is ignored. */
+/**
+ * The texts of the editor: `labels` (an object or a JSON string) over the defaults; a text that is not a string is ignored.
+ * The keys the editor does not know are label keys of the text types, for the toolbar: they are kept.
+ */
 export const resolveLabels = (labels: EditorLabels | string | undefined | null): EditorLabels => {
   let given: unknown = labels;
   if (typeof labels === 'string') {
@@ -44,8 +47,7 @@ export const resolveLabels = (labels: EditorLabels | string | undefined | null):
   }
   const result: EditorLabels = { ...DEFAULT_LABELS };
   if (given && typeof given === 'object') {
-    for (const key of Object.keys(DEFAULT_LABELS) as (keyof EditorLabels)[]) {
-      const text = (given as Record<string, unknown>)[key];
+    for (const [key, text] of Object.entries(given)) {
       if (typeof text === 'string') result[key] = text;
     }
   }

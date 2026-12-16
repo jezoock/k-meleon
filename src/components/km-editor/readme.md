@@ -16,7 +16,8 @@
 - **Changes**: each change by the user (typing, pasting, a command, undo) emits `kmInput`, whose `detail.value` is written when it is read. A change from code (`value`, `setValue()`, `setDocument()`) emits nothing and starts the undo history again, unless its options say otherwise (`{ emit: true }`, `{ addToHistory: true }`); setting `value` to the value it already has does nothing, so a host can write back the value of each `kmInput`.
 - **Events**: see [Events](#events) below: `kmInput`, `kmChange` (the focus leaves with another value, as a native `change`), `kmFocus`, `kmBlur`, `kmSelectionChange`, `kmTypeChange`, `kmError`.
 - **States**: `readonly` (select and copy, no edit), `disabled`, `required`, `placeholder`; see [Forms](#forms).
-- **Commands**: `exec()` runs a command, `canExec()` tells whether it can run: `undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts. A command of this version that is not supported yet (`toggle-source`) rejects.
+- **Toolbar**: `toolbar` renders a [`<km-toolbar>`](../km-toolbar/readme.md) before the editable area, for the buttons of the text type; `getToolbar()` gives its items, commands, key bindings and texts as data, and `getCommandStates()` the state (`enabled`, `active`, `toggle`) of many commands at once, which is what the toolbar reads. `labels` also translates the label keys of the text types (`{"bold": "Gras"}`).
+- **Commands**: `exec()` runs a command, `canExec()` tells whether it can run: `undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts. A command of the type with a state query as `isEnabled` runs where it holds. A command of this version that is not supported yet (`toggle-source`) rejects.
 - **Paste**: rich content (HTML) pastes as its text.
 - **Type**: see [Text types](#text-types) below.
 - **Moving it**: the element can be moved in the document (removed and added again): it keeps its content, selection and history.
@@ -76,7 +77,7 @@ The editable element (`.km-editor__content`, in the light DOM) is the control; t
 - **Name** (required): the `label` property (`aria-label`); else a `<label>` element associated with the editor (`<label for="<id of the editor>">`, as `aria-labelledby`, or a `<label>` around it, its text without the editor's own, as `aria-label`); a click on the label focuses the editor. The labels are read at each render and when the editor gets the focus, so one added later names it from then on.
 - **States**: `aria-readonly="true"` while `readonly`; `aria-disabled="true"` while disabled, and then no `tabindex` nor `contenteditable`; `aria-required="true"` while `required` (not disabled); `aria-invalid` as described in [Forms](#forms) (`"false"` while required and empty, until the user should see it, then `"true"`); `aria-placeholder` with `placeholder`.
 - **Keys**: those of [Keyboard](#keyboard) (Tab is not used by the editor: it moves the focus out, Shift+Tab backwards). In a `readonly` editor only Mod+A (select the content), the arrows with Shift, and Mod+C act. The commands run from code (`exec()`, `undo()`, `redo()`) are not keys: they work in a read-only editor too.
-- **Focus**: the editable element is the only tab stop of the editor (`tabindex="0"` while enabled, also when read-only); the focus outline is the browser's, on that element.
+- **Focus**: the editable element is the only tab stop of the editor (`tabindex="0"` while enabled, also when read-only); the focus outline is the browser's, on that element. It has an `id` (`km-editor-<n>-content`), which the `aria-controls` of its toolbar points to.
 
 ## Styling
 
@@ -104,11 +105,12 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 | ------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------- |
 | `disabled`          | `disabled`           | The user cannot edit nor focus the editor (`aria-disabled`, the `--disabled` class), and its value is not submitted. A disabled `<fieldset>` around it disables it too, without changing this prop.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `boolean`                | `undefined` |
 | `label`             | `label`              | The accessible name of the editable element (`aria-label`). Without it, a `<label>` element names the editor: `<label for="<id of the editor>">` or a `<label>` around it (a click on it focuses the editor).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `string`                 | `undefined` |
-| `labels`            | `labels`             | The texts of the editor, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte."}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `EditorLabels \| string` | `{}`        |
+| `labels`            | `labels`             | The texts of the editor and of its toolbar, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte.", "bold": "Gras"}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own; `toolbar`: the name of the toolbar; any other key is a label key of the text type (`bold`, `heading2`), over its English text.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `EditorLabels \| string` | `{}`        |
 | `name`              | `name`               | The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `string`                 | `undefined` |
 | `placeholder`       | `placeholder`        | Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`). It is not part of the content: it is not in `value`, and the document does not have it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `string`                 | `undefined` |
 | `readonly`          | `readonly`           | The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `boolean`                | `undefined` |
 | `required`          | `required`           | The editor must not be empty for its form to be submitted (`valueMissing`, `aria-required`): the browser shows a message at the editable element, which gets the focus. Not while it is `readonly` or disabled, as for a native field.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `boolean`                | `undefined` |
+| `toolbar`           | `toolbar`            | Renders a `<km-toolbar>` before the editable area, connected to this editor: the buttons of the `toolbar` of the active text type. To put the toolbar elsewhere, leave it off and use `<km-toolbar for="<id of the editor>">`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `boolean`                | `false`     |
 | `type`              | `type`               | The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered; the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor first uses it, once for all the editors. While it loads the editor shows its value as the type it has reads it (`--loading`, `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to load `kmError` (`type-load-failed`): the editor keeps the type it has (`plain` at the start), so this property names the type asked for, and the class `km-editor--<name>` the one in use. Setting `type` on a live editor reads the current `value` in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the caret goes to the start. It does not convert the content (`convertTo()` does). | `string`                 | `'plain'`   |
 | `validationMessage` | `validation-message` | The message of an invalid editor, as the `validationMessage` of a native control (read-only): `labels.valueMissing`, else the browser's own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `string`                 | `undefined` |
 | `validity`          | --                   | The validity of the editor, as the `validity` of a native control (read-only; once the component is loaded).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `ValidityState`          | `undefined` |
@@ -177,6 +179,23 @@ Type: `Promise<boolean>`
 
 
 
+### `getCommandStates(commands: readonly CommandId[]) => Promise<Record<CommandId, CommandState>>`
+
+The state of several commands at the selection in one call: `{ enabled, active, toggle }` by command id (an unknown one
+is all `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
+
+#### Parameters
+
+| Name       | Type                | Description |
+| ---------- | ------------------- | ----------- |
+| `commands` | `readonly string[]` |             |
+
+#### Returns
+
+Type: `Promise<Record<string, CommandState>>`
+
+
+
 ### `getDocument() => Promise<KmDocument>`
 
 The content as a JSON document (a copy).
@@ -184,6 +203,16 @@ The content as a JSON document (a copy).
 #### Returns
 
 Type: `Promise<KmDocument>`
+
+
+
+### `getToolbar() => Promise<ToolbarSpec>`
+
+The toolbar of the active text type, as data: its items, commands, labels and key bindings (what `<km-toolbar>` draws).
+
+#### Returns
+
+Type: `Promise<ToolbarSpec>`
 
 
 
@@ -286,6 +315,19 @@ Type: `Promise<boolean>`
 | ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `:state(user-invalid)` | `false`       | The editor is invalid (`required` and empty) and the user should see it: after an `invalid` event or a change by the user, until a form reset. |
 
+
+## Dependencies
+
+### Depends on
+
+- [km-toolbar](../km-toolbar)
+
+### Graph
+```mermaid
+graph TD;
+  km-editor --> km-toolbar
+  style km-editor fill:#f9f,stroke:#333,stroke-width:4px
+```
 
 ----------------------------------------------
 

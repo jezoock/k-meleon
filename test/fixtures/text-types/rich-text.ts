@@ -63,7 +63,7 @@ export const keymap = {
   'Shift-Tab': 'lift-list-item',
 } satisfies KeyBindings;
 
-// The editing icons are provisional names until dot-stash 0.4.0 (KM-06); `link`, `ccw`, `cw` and `eye` exist already.
+// The icons are those of dot-stash 0.4.0 (the editing icons, and `link`): `<km-toolbar>` draws them.
 export const toolbar = [
   {
     label: 'formatting',
@@ -83,18 +83,18 @@ export const toolbar = [
   {
     label: 'blocks',
     items: [
-      { command: 'bullet-list', icon: 'list' },
+      { command: 'bullet-list', icon: 'list-bullet' },
       { command: 'ordered-list', icon: 'list-ordered' },
-      { command: 'blockquote', icon: 'quote' },
+      { command: 'blockquote', icon: 'blockquote' },
       { command: 'code-block', icon: 'code-block' },
     ],
   },
   'separator',
   { command: 'link', icon: 'link' },
   'separator',
-  { command: 'undo', icon: 'ccw' },
-  { command: 'redo', icon: 'cw' },
-  { command: 'toggle-source', icon: 'eye' },
+  { command: 'undo', icon: 'undo' },
+  { command: 'redo', icon: 'redo' },
+  { command: 'toggle-source', icon: 'source-code' },
 ] satisfies ToolbarItem[];
 
 export const labels = {

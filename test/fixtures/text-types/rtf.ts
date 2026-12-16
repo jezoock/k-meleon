@@ -47,8 +47,8 @@ export const rtf = {
       ],
     },
     'separator',
-    { command: 'undo', icon: 'ccw' },
-    { command: 'redo', icon: 'cw' },
+    { command: 'undo', icon: 'undo' },
+    { command: 'redo', icon: 'redo' },
   ],
   labels,
   clipboard: {

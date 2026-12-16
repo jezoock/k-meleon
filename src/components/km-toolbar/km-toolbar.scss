@@ -1,0 +1,235 @@
+// Structure only: layout, sizes, focus ring and states. The look (colors, fonts, radii) comes from the theme of the page
+// (dot-stash, KM-08); the defaults below are system colors, so that the toolbar is readable without a theme.
+// The icons are those of dot-stash: one class per name, `km-toolbar__icon--<name>`, drawn with its SCSS engine (a mask painted
+// in the color of the text), so that the icon of a button can be any name the text type gives.
+
+@use 'dot-stash/scss/engine' as *;
+
+// The editing icons of dot-stash 0.4.0, `link`, and the chevron of the menu buttons: the same list as icons.ts (a test compares them).
+$km-toolbar-icons: (
+  bold,
+  italic,
+  underline,
+  strikethrough,
+  heading,
+  heading-1,
+  heading-2,
+  heading-3,
+  list-bullet,
+  list-ordered,
+  blockquote,
+  code,
+  code-block,
+  unlink,
+  undo,
+  redo,
+  image,
+  horizontal-rule,
+  grip,
+  text-type,
+  pilcrow,
+  indent,
+  outdent,
+  align-left,
+  align-center,
+  align-right,
+  align-justify,
+  clear-format,
+  subscript,
+  superscript,
+  mention,
+  hash,
+  screenplay,
+  source-code,
+  link,
+  angle-down
+);
+
+km-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--km-toolbar-gap, 0.25rem);
+  align-items: center;
+  box-sizing: border-box;
+  padding: var(--km-toolbar-padding, 0.25rem);
+  color: var(--km-toolbar-color, inherit);
+  background: var(--km-toolbar-background, transparent);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.km-toolbar__group {
+  display: flex;
+  gap: var(--km-toolbar-gap, 0.25rem);
+  align-items: center;
+}
+
+.km-toolbar__separator {
+  align-self: stretch;
+  inline-size: 1px;
+  margin-inline: var(--km-toolbar-separator-margin, 0.25rem);
+  background: var(--km-toolbar-separator-color, currentcolor);
+  opacity: 0.35;
+}
+
+.km-toolbar__button,
+.km-toolbar__menu-item {
+  display: inline-flex;
+  gap: 0.375em;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-inline-size: var(--km-toolbar-button-size, 2rem);
+  min-block-size: var(--km-toolbar-button-size, 2rem);
+  padding: var(--km-toolbar-button-padding, 0.25rem 0.5rem);
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--km-toolbar-button-background, transparent);
+  border: 1px solid transparent;
+  border-radius: var(--km-toolbar-button-radius, 0.25rem);
+}
+
+.km-toolbar__button:hover,
+.km-toolbar__menu-item:hover {
+  background: var(--km-toolbar-button-hover-background, color-mix(in srgb, currentcolor 12%, transparent));
+}
+
+// A pressed toggle (the command is on at the selection): a fill and a border, which a forced-colors theme keeps.
+.km-toolbar__button[aria-pressed='true'],
+.km-toolbar__menu-item[aria-checked='true'] {
+  background: var(--km-toolbar-button-pressed-background, color-mix(in srgb, currentcolor 20%, transparent));
+  border-color: var(--km-toolbar-button-pressed-border-color, currentcolor);
+}
+
+// Unavailable, but focusable and in the order of the keys, as the toolbar pattern asks.
+.km-toolbar__button[aria-disabled='true'],
+.km-toolbar__menu-item[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: var(--km-toolbar-disabled-opacity, 0.45);
+}
+
+.km-toolbar__button:focus-visible,
+.km-toolbar__menu-item:focus-visible {
+  outline: var(--km-toolbar-focus-outline, 2px solid Highlight);
+  outline-offset: var(--km-toolbar-focus-outline-offset, 1px);
+}
+
+// The box of an icon (1em, in the color of the text), once; each name gives its image below.
+.km-toolbar__icon::before {
+  @include ds-icon($display: block);
+}
+
+// A label that an icon replaces on the screen: it stays the name of the button.
+.km-toolbar__label--hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+  clip-path: inset(50%);
+}
+
+.km-toolbar__chevron {
+  font-size: 0.75em;
+}
+
+// A menu button and its menu.
+.km-toolbar__menu-wrapper {
+  position: relative;
+}
+
+.km-toolbar__menu {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: var(--km-toolbar-menu-z-index, 1000);
+  box-sizing: border-box;
+  min-inline-size: var(--km-toolbar-menu-min-width, 10rem);
+  margin: 0;
+  padding: var(--km-toolbar-menu-padding, 0.25rem);
+  overflow-y: auto;
+  color: var(--km-toolbar-menu-color, CanvasText);
+  list-style: none;
+  background: var(--km-toolbar-menu-background, Canvas);
+  border: 1px solid var(--km-toolbar-menu-border-color, currentcolor);
+  border-radius: var(--km-toolbar-menu-radius, 0.25rem);
+  box-shadow: var(--km-toolbar-menu-shadow, 0 0.25rem 0.75rem rgb(0 0 0 / 20%));
+}
+
+.km-toolbar__menu--above {
+  inset-block: auto 100%;
+}
+
+.km-toolbar__menu-item {
+  inline-size: 100%;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.km-toolbar__menu-label {
+  flex: 1;
+}
+
+.km-toolbar__shortcut {
+  margin-inline-start: 1.5em;
+  font-size: 0.85em;
+  opacity: 0.7;
+}
+
+// The mobile toolbar: one row that scrolls sideways, touch targets of 44 × 44 pixels, and menus as wide as the viewport.
+km-toolbar.km-toolbar--mobile {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+
+  .km-toolbar__button,
+  .km-toolbar__menu-item {
+    min-inline-size: var(--km-toolbar-touch-size, 44px);
+    min-block-size: var(--km-toolbar-touch-size, 44px);
+  }
+
+  .km-toolbar__button {
+    flex-shrink: 0;
+  }
+
+  .km-toolbar__group {
+    flex-shrink: 0;
+  }
+
+  .km-toolbar__menu-wrapper {
+    flex-shrink: 0;
+  }
+
+  // Fixed, so that the row does not cut it; its place is set where it opens (km-toolbar.tsx).
+  .km-toolbar__menu {
+    position: fixed;
+    inset-inline: 0;
+    min-inline-size: 0;
+    border-radius: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .km-toolbar__button[aria-pressed='true'],
+  .km-toolbar__menu-item[aria-checked='true'] {
+    border-color: Highlight;
+  }
+}
+
+// One class per icon: its image, as dot-stash draws its own (a mask, read from the custom property of the icon).
+@each $name in $km-toolbar-icons {
+  .km-toolbar__icon--#{$name}::before {
+    @include ds-icon-content($name);
+  }
+}
+
+// The images of the icons drawn above, as custom properties on :root, with the licence notice of the icons.
+@include ds-icon-tokens;
