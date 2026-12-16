@@ -104,7 +104,7 @@ registerTextType(bbcode);
 <km-editor type="markdown" name="body" value="# Hello"></km-editor>
 ```
 
-Life cycle of a type: **registered** (an object or a loader) → **loaded** (the loader runs once per page; a failure emits `kmError` `type-load-failed` and the editor uses `plain`; an editor whose type is loading shows its value as plain text until it arrives) → **compiled** (schema, syntax and key maps turned into engine structures, once per type, cached) → **active** in an editor (its plugins' `setup()` run) → **inactive** when the editor changes type or disconnects (their disposers run). Each type is its own entry point, so an application ships only the types it registers ([ADR 0005](adr/0005-packaging-and-entry-points.md)).
+Life cycle of a type: **registered** (an object or a loader) → **loaded** (the loader runs once per page; a failure emits `kmError` `type-load-failed` and the editor stays on its previous type; while a type loads, the editor shows its value as the previous type reads it, which is plain at the start) → **compiled** (schema, syntax and key maps turned into engine structures, once per type, cached) → **active** in an editor (its plugins' `setup()` run) → **inactive** when the editor changes type or disconnects (their disposers run). Each type is its own entry point, so an application ships only the types it registers ([ADR 0005](adr/0005-packaging-and-entry-points.md)).
 
 ## The declarative syntax
 

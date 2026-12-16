@@ -355,7 +355,7 @@ describe('km-editor, text types of the registry', () => {
   });
 
   describe('errors', () => {
-    it('an unknown type emits kmError and the editor uses plain, at the start and on a live editor', async () => {
+    it('an unknown type emits kmError and the editor keeps the type it has: plain at the start, any type on a live editor', async () => {
       const known = uniqueName();
       registerTextType(items(known));
       const errors = recordErrors();
@@ -364,11 +364,11 @@ describe('km-editor, text types of the registry', () => {
       expect(lines(editor)).toEqual(['a;b']);
       expect(editor.classList.contains('km-editor--plain')).toBe(true);
 
-      // From a type the editor has: it falls back to plain, which is a change of type.
+      // On a type the editor has: it keeps it, with its value, and says nothing but the error.
       editor.type = known;
       await nextFrame();
       expect(lines(editor)).toEqual(['a', 'b']);
-      const recorder = record(['kmTypeChange', 'kmInput']);
+      const recorder = record(['kmTypeChange', 'kmInput', 'kmChange']);
       editor.type = 'nobody-either';
       await nextFrame();
       recorder.stop();
@@ -377,12 +377,17 @@ describe('km-editor, text types of the registry', () => {
         ['type-unknown', 'nobody-registered'],
         ['type-unknown', 'nobody-either'],
       ]);
-      expect(lines(editor)).toEqual(['a;b']);
+      expect(errors.errors[1].message).toContain(`"${known}"`);
+      expect(lines(editor)).toEqual(['a', 'b']);
       expect(editor.value).toBe('a;b');
-      expect(recorder.events).toEqual([`kmTypeChange:${known}>plain`]);
+      // `type` is the type asked for; the class is the type in use.
+      expect(editor.type).toBe('nobody-either');
+      expect(editor.classList.contains(`km-editor--${known}`)).toBe(true);
+      expect(editor.classList.contains('--loading')).toBe(false);
+      expect(recorder.events).toEqual([]);
     });
 
-    it('a failed load emits kmError with its cause, the editor uses plain, and the type can be loaded again', async () => {
+    it('a failed load emits kmError with its cause, the editor stays plain, and the type loads again when asked again', async () => {
       const name = uniqueName();
       const failure = new Error('network down');
       let attempts = 0;
@@ -396,11 +401,15 @@ describe('km-editor, text types of the registry', () => {
 
       expect(errors.errors).toEqual([{ code: 'type-load-failed', message: expect.stringContaining('network down'), type: name, cause: failure }]);
       expect(editor.classList.contains('--loading')).toBe(false);
+      expect(content(editor).hasAttribute('aria-busy')).toBe(false);
       expect(editor.classList.contains('km-editor--plain')).toBe(true);
       expect(lines(editor)).toEqual(['a;b']);
       expect(editor.value).toBe('a;b');
 
-      // Retried: the failure is not remembered.
+      // Retried: the failure is not remembered. Setting the same name again does nothing (the property did not change): another one first.
+      editor.type = name;
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(attempts).toBe(1);
       editor.type = 'plain';
       editor.type = name;
       await new Promise(resolve => setTimeout(resolve, 50));
@@ -410,23 +419,104 @@ describe('km-editor, text types of the registry', () => {
       expect(lines(editor)).toEqual(['a', 'b']);
     });
 
-    it('a failed load on a live editor falls back to plain, not to the type the editor had, with kmTypeChange', async () => {
+    it('a failed load on a live editor keeps the type the editor has and its value, and clears the loading state', async () => {
       const known = uniqueName();
       const broken = uniqueName();
       registerTextType(items(known));
-      registerTextType(broken, async () => ({ nothing: 1 }) as unknown as TextType);
+      const loading = gate<TextType>();
+      registerTextType(broken, () => loading.promise);
       const editor = await mount<Editor>(`<km-editor type="${known}" value="a;b"></km-editor>`);
       const errors = recordErrors();
-      const recorder = record(['kmTypeChange']);
+      const recorder = record(['kmTypeChange', 'kmInput', 'kmChange']);
       editor.type = broken;
+      await nextFrame();
+      expect(editor.classList.contains('--loading')).toBe(true);
+      expect(content(editor).getAttribute('aria-busy')).toBe('true');
+      // A module that is not a text type.
+      loading.resolve({ nothing: 1 } as unknown as TextType);
       await new Promise(resolve => setTimeout(resolve, 50));
       recorder.stop();
       errors.stop();
 
       expect(errors.errors.map(error => [error.code, error.type])).toEqual([['type-load-failed', broken]]);
       expect(errors.errors[0].cause).toBeInstanceOf(TypeError);
-      expect(lines(editor)).toEqual(['a;b']);
-      expect(recorder.events).toEqual([`kmTypeChange:${known}>plain`]);
+      expect(errors.errors[0].message).toContain(`"${known}"`);
+      expect(lines(editor)).toEqual(['a', 'b']);
+      expect(editor.value).toBe('a;b');
+      expect(editor.classList.contains(`km-editor--${known}`)).toBe(true);
+      expect(editor.classList.contains('--loading')).toBe(false);
+      expect(content(editor).hasAttribute('aria-busy')).toBe(false);
+      expect(recorder.events).toEqual([]);
+    });
+  });
+
+  describe('the switch keeps the field as it was', () => {
+    it('keeps the focus in the editor; the caret goes to the start, so typing goes there', async () => {
+      const name = uniqueName();
+      registerTextType(items(name));
+      const editor = await mount<Editor>('<km-editor value="a;b"></km-editor>');
+      await focusEnd(editor);
+      editor.type = name;
+      await nextFrame();
+      expect(document.activeElement).toBe(content(editor));
+      await userEvent.keyboard('x');
+      expect(lines(editor)).toEqual(['xa', 'b']);
+      expect(editor.value).toBe('xa;b');
+    });
+
+    it('keeps readonly, the label and the tab stop', async () => {
+      const name = uniqueName();
+      registerTextType(items(name));
+      const editor = await mount<Editor>('<km-editor readonly label="Notes" value="a;b"></km-editor>');
+      const attributes = () => ['aria-readonly', 'aria-label', 'tabindex', 'contenteditable', 'role'].map(attribute => content(editor).getAttribute(attribute));
+      const before = attributes();
+      expect(before).toEqual(['true', 'Notes', '0', 'false', 'textbox']);
+
+      editor.type = name;
+      await nextFrame();
+      expect(lines(editor)).toEqual(['a', 'b']);
+      expect(attributes()).toEqual(before);
+      editor.focus();
+      await nextFrame();
+      await userEvent.keyboard('x');
+      expect(editor.value).toBe('a;b');
+    });
+  });
+
+  describe('leaving the document during a load', () => {
+    it('is not shown as loading while it is out, and asks for the type again when it is back', async () => {
+      const name = uniqueName();
+      const loading = gate<TextType>();
+      let loads = 0;
+      registerTextType(name, () => {
+        loads++;
+        return loading.promise;
+      });
+      const editor = await mount<Editor>(`<km-editor type="${name}" value="a;b"></km-editor>`);
+      expect(editor.classList.contains('--loading')).toBe(true);
+      expect(content(editor).getAttribute('aria-busy')).toBe('true');
+
+      editor.remove();
+      await nextFrame();
+      expect(editor.classList.contains('--loading')).toBe(false);
+      expect(content(editor)).toBeNull();
+
+      loading.resolve(items(name));
+      await new Promise(resolve => setTimeout(resolve, 50));
+      // Still out: not activated while away.
+      expect(editor.classList.contains(`km-editor--${name}`)).toBe(false);
+
+      const recorder = record(['kmTypeChange']);
+      document.body.appendChild(editor);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      await nextFrame();
+      recorder.stop();
+      expect(loads).toBe(1);
+      expect(lines(editor)).toEqual(['a', 'b']);
+      expect(editor.classList.contains(`km-editor--${name}`)).toBe(true);
+      expect(editor.classList.contains('--loading')).toBe(false);
+      expect(content(editor).hasAttribute('aria-busy')).toBe(false);
+      expect(recorder.events).toEqual([`kmTypeChange:plain>${name}`]);
     });
   });
 });

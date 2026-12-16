@@ -10,12 +10,24 @@ import { createTextTypeRegistry } from './core';
 import type { TextType, TextTypeLoader, TextTypeName, TextTypeRegistry } from './core';
 import { plain } from './types/plain';
 
-const REGISTRY_KEY = Symbol.for('k-meleon.text-type-registry');
+// The suffix is the shape of the registry: a breaking change to the contract of `TextTypeRegistry` bumps it (v2…), so that
+// two versions of the package on one page do not share a registry they read differently.
+const REGISTRY_KEY = Symbol.for('k-meleon.text-type-registry.v1');
+
+const METHODS = ['register', 'has', 'get', 'load', 'names'] as const;
 
 /** The registry of the page, created with `plain` on first use. */
 export const getDefaultRegistry = (): TextTypeRegistry => {
   const page = globalThis as { [REGISTRY_KEY]?: TextTypeRegistry };
-  return (page[REGISTRY_KEY] ??= createTextTypeRegistry([plain]));
+  const found: unknown = page[REGISTRY_KEY];
+  if (found !== undefined) {
+    if (METHODS.every(method => typeof (found as Record<string, unknown>)[method] === 'function')) return found as TextTypeRegistry;
+    // Something else took the key: not used, replaced by our own, and said once.
+    console.warn(
+      `k-meleon: the global registry of text types is not one (it lacks ${METHODS.filter(method => typeof (found as Record<string, unknown>)?.[method] !== 'function').join(', ')}): a new one replaces it.`,
+    );
+  }
+  return (page[REGISTRY_KEY] = createTextTypeRegistry([plain]));
 };
 
 /**

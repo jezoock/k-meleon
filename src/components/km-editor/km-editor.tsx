@@ -95,11 +95,12 @@ export class KmEditor {
   /**
    * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered;
    * the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor
-   * first uses it, once for all the editors. While it loads the editor shows its value as plain text (`--loading`,
+   * first uses it, once for all the editors. While it loads the editor shows its value as the type it has reads it (`--loading`,
    * `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to
-   * load `kmError` (`type-load-failed`): the editor uses `plain`. Setting `type` on a live editor reads the current `value`
-   * in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`);
-   * it does not convert the content (`convertTo()` does).
+   * load `kmError` (`type-load-failed`): the editor keeps the type it has (`plain` at the start), so this property names the
+   * type asked for, and the class `km-editor--<name>` the one in use. Setting `type` on a live editor reads the current `value`
+   * in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the
+   * caret goes to the start. It does not convert the content (`convertTo()` does).
    */
   @Prop() type: TextTypeName = 'plain';
 
@@ -185,6 +186,8 @@ export class KmEditor {
   private typeRequest = 0;
   /** Whether `type` has been looked at (before the first engine is made). */
   private typeStarted = false;
+  /** The type being loaded when the element left the document: asked for again when it is back. */
+  private interruptedType: TextTypeName | undefined;
   /** Whether the engine is being replaced: the focus events it causes are not the user's. */
   private switching = false;
 
@@ -208,8 +211,8 @@ export class KmEditor {
 
   /**
    * The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of
-   * `type` once the new type is loaded; also when a type that was loading becomes active, and when a failed one falls back to
-   * `plain`. Not for the type the editor starts with, when it is there at once.
+   * `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load
+   * (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once.
    */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmTypeChange: EventEmitter<TypeChangeDetail>;
 
@@ -233,10 +236,17 @@ export class KmEditor {
   /** Back in the document after a move: the engine shows the content it kept. */
   connectedCallback() {
     this.mount();
+    if (this.interruptedType !== undefined) this.requestType(this.interruptedType);
   }
 
   /** Out of the document: the view goes (its listeners with it); the content, selection and history stay. */
   disconnectedCallback() {
+    // A type still loading is not waited for: the editor is not shown as loading, and asks again when it is back.
+    if (this.isLoadingType) {
+      this.interruptedType = this.type || 'plain';
+      this.typeRequest++;
+      this.isLoadingType = false;
+    }
     this.focusSession = undefined;
     this.engine?.unmount();
   }
@@ -324,11 +334,12 @@ export class KmEditor {
 
   /**
    * Makes the type of `type` the active one: at once when it is there (`plain`, an object, a type loaded before), else when
-   * it has loaded, the editor going on meanwhile. A name nobody registered, or a type that fails to load, emits `kmError`
-   * and the editor uses `plain`. A change of `type` before a load ends cancels it.
+   * it has loaded, the editor going on meanwhile. A name nobody registered, or a type that fails to load, emits `kmError` and
+   * the editor keeps the type it has (`plain` at the start), whatever `type` says. A change of `type` before a load ends cancels it.
    */
   private requestType(name: TextTypeName) {
     this.typeStarted = true;
+    this.interruptedType = undefined;
     const target = name || 'plain';
     const request = ++this.typeRequest;
     this.isLoadingType = false;
@@ -337,8 +348,8 @@ export class KmEditor {
     if (loaded) {
       this.activateType(loaded);
     } else if (!registry.has(target)) {
-      this.kmError.emit({ code: 'type-unknown', message: `The text type "${target}" is not registered: the editor uses "plain".`, type: target });
-      this.activateType(plain);
+      // The editor stays as it is: on the type it has, which is `plain` when it starts.
+      this.kmError.emit({ code: 'type-unknown', message: `The text type "${target}" is not registered: the editor keeps "${this.activeType.name}".`, type: target });
     } else {
       this.isLoadingType = true;
       registry.load(target).then(
@@ -353,11 +364,10 @@ export class KmEditor {
           this.isLoadingType = false;
           this.kmError.emit({
             code: 'type-load-failed',
-            message: `The text type "${target}" could not be loaded${error instanceof Error ? `: ${error.message}` : ''}. The editor uses "plain".`,
+            message: `The text type "${target}" could not be loaded${error instanceof Error ? `: ${error.message}` : ''}. The editor keeps "${this.activeType.name}".`,
             type: target,
             cause: error,
           });
-          this.activateType(plain);
         },
       );
     }
@@ -643,7 +653,7 @@ export class KmEditor {
     else if (labelText) attributes['aria-label'] = labelText;
 
     if (this.placeholder) attributes['aria-placeholder'] = this.placeholder;
-    // The text type is loading: the content is shown as plain text until it is there.
+    // The text type is loading: the content is shown in the type the editor has until it is there.
     if (this.isLoadingType) attributes['aria-busy'] = 'true';
     if (isDisabled) attributes['aria-disabled'] = 'true';
     else attributes.tabindex = '0';

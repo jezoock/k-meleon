@@ -12,7 +12,7 @@ describe('the default registry', () => {
   it('is one for the page, with plain', async () => {
     const registry = getDefaultRegistry();
     expect(getDefaultRegistry()).toBe(registry);
-    expect((globalThis as Record<symbol, unknown>)[Symbol.for('k-meleon.text-type-registry')]).toBe(registry);
+    expect((globalThis as Record<symbol, unknown>)[Symbol.for('k-meleon.text-type-registry.v1')]).toBe(registry);
     expect(registry.get('plain')).toBe(plain);
     expect(await registry.load('plain')).toBe(plain);
   });
@@ -25,6 +25,26 @@ describe('the default registry', () => {
     const registry = getDefaultRegistry();
     expect(registry.get('default-registry-eager')).toBe(eager);
     expect(await registry.load('default-registry-lazy')).toBe(lazy);
+  });
+
+  it('does not use a value under its key that is not a registry: it makes its own, and warns once', () => {
+    const key = Symbol.for('k-meleon.text-type-registry.v1');
+    const page = globalThis as Record<symbol, unknown>;
+    const original = page[key];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      page[key] = { has: () => true, load: () => undefined };
+      const registry = getDefaultRegistry();
+      expect(registry.get('plain')).toBe(plain);
+      expect(getDefaultRegistry()).toBe(registry);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/lacks register, get, names/);
+      page[key] = 'nonsense';
+      expect(getDefaultRegistry().has('plain')).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      page[key] = original;
+    }
   });
 
   it('does not register a type by importing it', () => {

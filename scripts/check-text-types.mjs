@@ -1,12 +1,18 @@
 // Checks the entry points of the text types as an application gets them (run by CI after `npm run build`): each folder of
 // src/types/ has a module and declarations in dist/text-types/, `k-meleon/types/<name>` resolves through the "exports" of
-// package.json (the package imports itself by its name) and imports in Node ESM, as its default export and as a named
-// export, and importing it registers nothing. Run with `--no-experimental-detect-module` (npm run check:build): the modules
-// must not depend on Node guessing that they are ES modules.
+// package.json and imports in Node ESM, as its default export and as a named export, importing it registers nothing, and
+// the module imports nothing but `k-meleon` (the core stays external: no relative import, no other package, so no copy of the
+// core or of ProseMirror inside a type).
+//
+// The entries are imported as a consumer does: from a temporary directory whose node_modules/k-meleon is the package (a
+// symlink to this repository, hence `--preserve-symlinks`, which `npm run check:build` passes), so that what a type
+// imports (`k-meleon`) resolves through node_modules too. `--no-experimental-detect-module`: the modules must not depend on
+// Node guessing that they are ES modules.
 
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const names = readdirSync(join(root, 'src/types'), { withFileTypes: true })
@@ -18,30 +24,57 @@ const problems = [];
 const expect = (condition, problem) => condition || problems.push(problem);
 const hasContent = file => existsSync(file) && statSync(file).size > 0;
 
+/** The module specifiers a JavaScript module imports or re-exports (static, dynamic, `export … from`). */
+const specifiers = source =>
+  [...source.matchAll(/(?:\bimport|\bexport)\s*(?:[^'"()]*?\bfrom\s*)?['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)].map(match => match[1] ?? match[2]);
+
 const pack = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 expect(pack.exports?.['./types/*']?.import === './dist/text-types/*.js', 'package.json "exports": "./types/*" does not map to ./dist/text-types/*.js');
 expect(pack.exports?.['./types/*']?.types === './dist/text-types/*.d.ts', 'package.json "exports": "./types/*" has no "types" for ./dist/text-types/*.d.ts');
 expect(names.length > 0, 'no text type found in src/types/');
 
-for (const name of names) {
-  expect(hasContent(join(root, 'dist/text-types', `${name}.js`)), `dist/text-types/${name}.js is missing or empty`);
-  expect(hasContent(join(root, 'dist/text-types', `${name}.d.ts`)), `dist/text-types/${name}.d.ts is missing or empty`);
-  try {
-    const module = await import(`k-meleon/types/${name}`);
-    const type = module.default;
-    expect(type && typeof type === 'object' && type.name === name, `k-meleon/types/${name}: the default export is not the "${name}" text type`);
-    expect(module[camelCase(name)] === type, `k-meleon/types/${name}: no named export "${camelCase(name)}" equal to the default export`);
-    expect(type && typeof type.schema === 'object', `k-meleon/types/${name}: the text type has no schema`);
-  } catch (error) {
-    problems.push(`k-meleon/types/${name} does not import in Node ESM: ${error.message}`);
+// A consumer: node_modules/k-meleon, and a module of the consumer that imports the entries.
+const consumer = mkdtempSync(join(tmpdir(), 'k-meleon-consumer-'));
+try {
+  mkdirSync(join(consumer, 'node_modules'));
+  symlinkSync(root, join(consumer, 'node_modules/k-meleon'), 'dir');
+  writeFileSync(join(consumer, 'package.json'), '{ "type": "module" }\n');
+  writeFileSync(join(consumer, 'import.mjs'), `export const load = name => import(\`k-meleon/types/\${name}\`);\n`);
+  const { load } = await import(pathToFileURL(join(consumer, 'import.mjs')).href);
+
+  for (const name of names) {
+    const file = join(root, 'dist/text-types', `${name}.js`);
+    expect(hasContent(file), `dist/text-types/${name}.js is missing or empty`);
+    expect(hasContent(join(root, 'dist/text-types', `${name}.d.ts`)), `dist/text-types/${name}.d.ts is missing or empty`);
+    if (hasContent(file)) {
+      for (const specifier of specifiers(readFileSync(file, 'utf8'))) {
+        expect(
+          specifier === 'k-meleon',
+          `dist/text-types/${name}.js imports "${specifier}": a text type may import only "k-meleon" (the core stays external, nothing is bundled from src/core/ or src/engine/)`,
+        );
+      }
+    }
+    try {
+      const module = await load(name);
+      const type = module.default;
+      expect(type && typeof type === 'object' && type.name === name, `k-meleon/types/${name}: the default export is not the "${name}" text type`);
+      expect(module[camelCase(name)] === type, `k-meleon/types/${name}: no named export "${camelCase(name)}" equal to the default export`);
+      expect(type && typeof type.schema === 'object', `k-meleon/types/${name}: the text type has no schema`);
+    } catch (error) {
+      problems.push(`k-meleon/types/${name} does not import in Node ESM: ${error.message}`);
+    }
   }
+} finally {
+  rmSync(consumer, { recursive: true, force: true });
 }
 
 // Importing a type module registers nothing: the page's registry is not even created.
-expect(globalThis[Symbol.for('k-meleon.text-type-registry')] === undefined, 'importing a text type module created or changed the registry');
+expect(globalThis[Symbol.for('k-meleon.text-type-registry.v1')] === undefined, 'importing a text type module created or changed the registry');
 
 if (problems.length) {
   problems.forEach(problem => console.error(`::error::${problem}`));
   process.exit(1);
 }
-console.log(`The ${names.length} text type entr${names.length === 1 ? 'y' : 'ies'} resolve and import in Node ESM: ${names.map(name => `k-meleon/types/${name}`).join(', ')}`);
+console.log(
+  `The ${names.length} text type entr${names.length === 1 ? 'y' : 'ies'} resolve and import in Node ESM, importing only k-meleon: ${names.map(name => `k-meleon/types/${name}`).join(', ')}`,
+);

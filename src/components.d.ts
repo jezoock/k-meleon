@@ -89,7 +89,7 @@ export namespace Components {
          */
         "setValue": (value: string, options?: SetContentOptions) => Promise<void>;
         /**
-          * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered; the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor first uses it, once for all the editors. While it loads the editor shows its value as plain text (`--loading`, `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to load `kmError` (`type-load-failed`): the editor uses `plain`. Setting `type` on a live editor reads the current `value` in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); it does not convert the content (`convertTo()` does).
+          * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered; the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor first uses it, once for all the editors. While it loads the editor shows its value as the type it has reads it (`--loading`, `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to load `kmError` (`type-load-failed`): the editor keeps the type it has (`plain` at the start), so this property names the type asked for, and the class `km-editor--<name>` the one in use. Setting `type` on a live editor reads the current `value` in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the caret goes to the start. It does not convert the content (`convertTo()` does).
           * @default 'plain'
          */
         "type": TextTypeName;
@@ -218,7 +218,7 @@ declare namespace LocalJSX {
          */
         "onKmSelectionChange"?: (event: KmEditorCustomEvent<SelectionChangeDetail>) => void;
         /**
-          * The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of `type` once the new type is loaded; also when a type that was loading becomes active, and when a failed one falls back to `plain`. Not for the type the editor starts with, when it is there at once.
+          * The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once.
          */
         "onKmTypeChange"?: (event: KmEditorCustomEvent<TypeChangeDetail>) => void;
         /**
@@ -234,7 +234,7 @@ declare namespace LocalJSX {
          */
         "required"?: boolean;
         /**
-          * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered; the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor first uses it, once for all the editors. While it loads the editor shows its value as plain text (`--loading`, `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to load `kmError` (`type-load-failed`): the editor uses `plain`. Setting `type` on a live editor reads the current `value` in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); it does not convert the content (`convertTo()` does).
+          * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered; the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor first uses it, once for all the editors. While it loads the editor shows its value as the type it has reads it (`--loading`, `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to load `kmError` (`type-load-failed`): the editor keeps the type it has (`plain` at the start), so this property names the type asked for, and the class `km-editor--<name>` the one in use. Setting `type` on a live editor reads the current `value` in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the caret goes to the start. It does not convert the content (`convertTo()` does).
           * @default 'plain'
          */
         "type"?: TextTypeName;
