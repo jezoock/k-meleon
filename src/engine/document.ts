@@ -5,6 +5,7 @@
 import { Fragment, Mark, Node, Schema } from 'prosemirror-model';
 import type { NodeType } from 'prosemirror-model';
 import type { ContentLoss, KmDocument, KmElementNode, KmMark, KmNode } from '../core';
+import { splitLines } from './lines';
 
 /** Counts what a conversion dropped. */
 class Losses {
@@ -131,11 +132,15 @@ const convertBlock = (schema: Schema, json: KmNode, losses: Losses): Node[] => {
     losses.add('block', json.type);
     return (element.content ?? []).flatMap(child => convertBlock(schema, child, losses));
   }
-  // A textblock (or a leaf) of another type: the default block, with its inline content.
+  // A textblock (or a leaf) of another type, or text out of a textblock: the default block, with its inline content.
   const fallbackType = defaultBlockWith(schema, '').type;
+  if (json.type === 'text') return [fallbackType.create(null, convertInline(schema, [json], fallbackType, losses))];
   losses.add('block', json.type, fallbackType.name);
   return [fallbackType.create(null, convertInline(schema, element.content, fallbackType, losses))];
 };
+
+/** A document whose textblocks hold no line end: text with line ends becomes one block per line (see lines.ts). */
+const withoutLineEnds = (node: Node): Node => splitLines(node)[0];
 
 /**
  * Converts a document into a ProseMirror document of a schema. A valid document converts as it is; otherwise what does
@@ -145,19 +150,22 @@ export const toEngineDocument = (schema: Schema, document: KmDocument): { node: 
   try {
     const node = schema.nodeFromJSON(document);
     node.check();
-    return { node, losses: [] };
+    // Only a whole document: a block given as the document is converted below, as the content of one.
+    if (node.type === schema.topNodeType) return { node: withoutLineEnds(node), losses: [] };
   } catch {
     // Not valid as it is: converted leniently below.
   }
   const losses = new Losses();
+  // A node other than a document (a paragraph) is the only block of one.
+  const content: readonly KmNode[] = (document as { type: string }).type === 'doc' ? (document.content ?? []) : [document as unknown as KmNode];
   const blocks = fitBlocks(
     schema,
     schema.topNodeType,
-    (document.content ?? []).flatMap(block => convertBlock(schema, block, losses)),
+    content.flatMap(block => convertBlock(schema, block, losses)),
     losses,
   );
   const node = schema.topNodeType.createAndFill(null, Fragment.from(blocks)) ?? schema.topNodeType.createAndFill();
-  return { node: node as Node, losses: losses.list() };
+  return { node: withoutLineEnds(node as Node), losses: losses.list() };
 };
 
 /** The JSON of a ProseMirror document: a copy, which the caller may change. */
