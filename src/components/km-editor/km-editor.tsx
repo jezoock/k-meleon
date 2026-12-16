@@ -32,7 +32,8 @@ import {
 } from './form';
 
 /** The text types this version knows: `plain` only (the registry comes with KM-05). */
-const TEXT_TYPES: Readonly<Record<TextTypeName, TextType>> = { plain };
+// A Map, not an object: a name such as `constructor` is not a type.
+const TEXT_TYPES: ReadonlyMap<TextTypeName, TextType> = new Map([['plain', plain]]);
 
 /** The custom state of an editor whose invalid state the user should see (`:state(user-invalid)`). */
 const USER_INVALID_STATE = 'user-invalid';
@@ -178,7 +179,7 @@ export class KmEditor {
   /** The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmChange: EventEmitter<ValueChangeDetail>;
 
-  /** The selection moved, or the marks at the caret changed (not by a change from code, unless it emits): `detail.selection` tells where. */
+  /** The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmSelectionChange: EventEmitter<SelectionChangeDetail>;
 
   /** The editable element got the focus. */
@@ -282,7 +283,7 @@ export class KmEditor {
 
   @Watch('type')
   typeWatcher(name: TextTypeName) {
-    const known = TEXT_TYPES[name || 'plain'];
+    const known = TEXT_TYPES.get(name || 'plain');
     if (!known) {
       this.kmError.emit({ code: 'type-unknown', message: `The text type "${name}" is not known: the editor uses "plain".`, type: name });
     }

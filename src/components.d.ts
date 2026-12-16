@@ -213,7 +213,7 @@ declare namespace LocalJSX {
          */
         "onKmInput"?: (event: KmEditorCustomEvent<ValueChangeDetail>) => void;
         /**
-          * The selection moved, or the marks at the caret changed (not by a change from code, unless it emits): `detail.selection` tells where.
+          * The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.
          */
         "onKmSelectionChange"?: (event: KmEditorCustomEvent<SelectionChangeDetail>) => void;
         /**

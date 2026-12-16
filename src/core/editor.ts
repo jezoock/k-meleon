@@ -148,7 +148,7 @@ export interface EditorErrorDetail {
  * - `kmInput`: after every change of the content by the user (as `input`).
  * - `kmChange`: when the user commits a change: the editor loses focus with a value different from the one it had when it
  *   got focus (as `change`), once per focus. Changes from code do not emit either, unless `emit` asks for it.
- * - `kmSelectionChange`: the selection moved, or the marks at the caret changed (not for a change from code, unless `emit`).
+ * - `kmSelectionChange`: the selection moved, or the marks at the caret changed (not for a change from code).
  * - `kmFocus`, `kmBlur`: the editable area got or lost focus.
  * - `kmTypeChange`, `kmModeChange`: the text type or the view changed.
  * - `kmError`: see `EditorErrorDetail`.

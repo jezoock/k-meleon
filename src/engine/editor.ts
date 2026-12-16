@@ -4,7 +4,7 @@
 
 import type { Node, Schema } from 'prosemirror-model';
 import { baseKeymap, selectAll } from 'prosemirror-commands';
-import { history, redo, undo } from 'prosemirror-history';
+import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { EditorState, Selection } from 'prosemirror-state';
 import type { Command, Plugin, Transaction } from 'prosemirror-state';
@@ -18,9 +18,6 @@ import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { applyOperations } from './operations';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
 import { compileSchema } from './schema';
-
-/** The meta key of the transactions made by the API (`setValue()`, `setDocument()`), with whether they emit. */
-const API_ORIGIN = 'km-api';
 
 /** A change of the content. */
 export interface ContentChange {
@@ -38,7 +35,7 @@ export interface EditorEngineOptions {
   value?: string;
   /** Called after each change of the content. */
   onChange?(change: ContentChange): void;
-  /** Called when the selection moved, or the marks at the caret changed (not for a change from code that does not emit). */
+  /** Called when the selection moved, or the marks at the caret changed (by the user or a command, not by a change from code). */
   onSelectionChange?(selection: SelectionInfo): void;
   /** Called when content is dropped, because the schema of the type does not allow it. */
   onContentDropped?(losses: ContentLoss[]): void;
@@ -112,9 +109,7 @@ export class EditorEngine {
 
   /** Replaces the content with a value in the type's format. */
   setValue(value: string, options: SetContentOptions = {}): void {
-    const doc = this.parse(value);
-    this.replaceDocument(doc, options);
-    this.source = { doc: this.state.doc, value };
+    this.replaceDocument(this.parse(value), options, value);
   }
 
   /** Whether the document is empty: one default block, with nothing in it. */
@@ -158,16 +153,23 @@ export class EditorEngine {
     return node;
   }
 
-  /** Puts a document in: one undo step with `addToHistory`, else a new state (the history starts again). */
-  private replaceDocument(doc: Node, { emit = false, addToHistory = false }: SetContentOptions) {
+  /**
+   * Puts a document in: one undo step of its own with `addToHistory` (the history group is closed before and after it, so
+   * that it never merges with the user's edits), else a new state (the history starts again). `value` is the string the
+   * document was read from, given back until the next change; it is recorded before the listeners hear of the change.
+   */
+  private replaceDocument(doc: Node, { emit = false, addToHistory = false }: SetContentOptions, value?: string) {
+    let state: EditorState;
     if (addToHistory) {
-      const tr = this.state.tr.replaceWith(0, this.state.doc.content.size, doc.content).setMeta(API_ORIGIN, { emit });
-      this.dispatch(tr);
-      return;
+      state = this.state.apply(closeHistory(this.state.tr.replaceWith(0, this.state.doc.content.size, doc.content)));
+      state = state.apply(closeHistory(state.tr));
+    } else {
+      state = this.createState(doc);
     }
-    this.state = this.createState(doc);
-    this.view?.updateState(this.state);
-    this.notify(this.state.doc, 'api', emit);
+    this.state = state;
+    this.source = value === undefined ? undefined : { doc: state.doc, value };
+    this.view?.updateState(state);
+    this.notify(state.doc, 'api', emit);
   }
 
   // State and transactions
@@ -208,14 +210,13 @@ export class EditorEngine {
     ];
   }
 
-  /** Applies a transaction: from the view (the user), a command, or the API (its meta). */
+  /** Applies a transaction of the user: from the view, a key binding or a command. */
   private dispatch = (tr: Transaction) => {
-    const api = tr.getMeta(API_ORIGIN) as { emit: boolean } | undefined;
     const previous = this.state;
     this.state = previous.apply(tr);
     this.view?.updateState(this.state);
-    if (tr.docChanged) this.notify(this.state.doc, api ? 'api' : 'user', api ? api.emit : true);
-    if ((!api || api.emit) && this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
+    if (tr.docChanged) this.notify(this.state.doc, 'user', true);
+    if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
   };
 
   /** Whether the selection, or the marks typed text would get, are not the same in two states. */

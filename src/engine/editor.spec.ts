@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SelectionInfo, TextType } from '../core';
+import type { KmDocument, SelectionInfo, TextType } from '../core';
 import { NotSupportedError } from '../core/format';
 import { markdown } from '../../test/fixtures/text-types';
 import { plain } from '../types/plain';
@@ -141,6 +141,102 @@ describe('EditorEngine (state, without a view)', () => {
       expect(engine.exec('redo')).toBe(true);
       expect(engine.getValue()).toBe('ab');
       expect(engine.redo()).toBe(false);
+    });
+  });
+
+  describe('review fixes: history, value and line ends', () => {
+    it('a value set with addToHistory is its own undo step, after a user edit (the history group is closed before it)', () => {
+      const { engine } = create('a');
+      typeAtEnd(engine, 'b');
+      engine.setValue('new', { addToHistory: true });
+      expect(engine.undo()).toBe(true);
+      expect(engine.getValue()).toBe('ab');
+      expect(engine.undo()).toBe(true);
+      expect(engine.getValue()).toBe('a');
+    });
+
+    it('a value set with addToHistory is its own undo step, before a user edit (the group is closed after it)', () => {
+      const { engine } = create('a');
+      engine.setValue('new', { addToHistory: true });
+      typeAtEnd(engine, '!');
+      expect(engine.undo()).toBe(true);
+      expect(engine.getValue()).toBe('new');
+      expect(engine.undo()).toBe(true);
+      expect(engine.getValue()).toBe('a');
+    });
+
+    it('a document set with addToHistory is its own undo step too', () => {
+      const { engine } = create('a');
+      typeAtEnd(engine, 'b');
+      engine.setDocument({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'd' }] }] }, { addToHistory: true });
+      typeAtEnd(engine, '!');
+      engine.undo();
+      expect(engine.getValue()).toBe('d');
+      engine.undo();
+      expect(engine.getValue()).toBe('ab');
+    });
+
+    it('a listener of the change reads the string the value was set to, as getValue() does', () => {
+      const { engine, changes } = create('x');
+      engine.setValue('a\r\nb', { emit: true });
+      engine.setValue('c\r\nd', { emit: true, addToHistory: true });
+      expect(changes.map(change => change.value)).toEqual(['a\r\nb', 'c\r\nd']);
+      expect(engine.getValue()).toBe('c\r\nd');
+    });
+
+    it('takes a block given as the document as the content of one', () => {
+      const { engine } = create('x');
+      engine.setDocument({ type: 'paragraph', content: [{ type: 'text', text: 'hello' }] } as unknown as KmDocument);
+      expect(engine.getValue()).toBe('hello');
+      expect(engine.getDocument()).toEqual({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hello' }] }] });
+      typeAtEnd(engine, '!');
+      expect(engine.getValue()).toBe('hello!');
+    });
+
+    it('splits text with line ends into paragraphs, so that the value reads back the same', () => {
+      const { engine } = create();
+      engine.setDocument({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a\nb\r\nc' }] }] });
+      expect(engine.getDocument().content).toHaveLength(3);
+      const value = engine.getValue();
+      expect(value).toBe('a\nb\nc');
+      const before = engine.getDocument();
+      engine.setValue(value);
+      expect(engine.getDocument()).toEqual(before);
+    });
+
+    it('inserts text with line ends as lines: insertText and replace', () => {
+      const { engine } = create('ab');
+      engine.apply([
+        { op: 'select', anchor: 2 },
+        { op: 'insertText', text: 'x\ny' },
+      ]);
+      expect(engine.getValue()).toBe('ax\nyb');
+      expect(engine.getDocument().content).toHaveLength(2);
+      engine.apply([{ op: 'replace', from: 1, to: 2, content: '1\r\n\n2' }]);
+      expect(engine.getValue()).toBe('1\n\n2x\nyb');
+      expect(engine.getDocument().content).toHaveLength(4);
+    });
+
+    it('inserts nodes whose text has line ends as lines', () => {
+      const { engine } = create('ab');
+      engine.apply([{ op: 'replace', from: 2, to: 2, content: [{ type: 'text', text: '1\n2' }] }]);
+      expect(engine.getValue()).toBe('a1\n2b');
+      engine.apply([
+        { op: 'select', anchor: 1 },
+        { op: 'insertNode', node: { type: 'paragraph', content: [{ type: 'text', text: 'p\nq' }] } },
+      ]);
+      expect(engine.getDocument().content.every(block => !JSON.stringify(block).includes('\\n'))).toBe(true);
+      expect(engine.getValue()).toBe('p\nq\na1\n2b');
+    });
+
+    it('keeps line ends in a code block', () => {
+      const { engine } = create('', richLines);
+      engine.setDocument({ type: 'doc', content: [{ type: 'codeBlock', content: [{ type: 'text', text: 'a\nb' }] }] });
+      engine.apply([
+        { op: 'select', anchor: 4 },
+        { op: 'insertText', text: '\nc' },
+      ]);
+      expect(engine.getDocument().content).toEqual([{ type: 'codeBlock', attrs: { language: null }, content: [{ type: 'text', text: 'a\nb\nc' }] }]);
     });
   });
 
@@ -286,14 +382,13 @@ describe('EditorEngine (state, without a view)', () => {
       expect(selections[0]).toMatchObject({ anchor: 3, head: 3 });
     });
 
-    it('does not report a change from code, unless it emits', () => {
+    it('does not report a change from code, emitting or not', () => {
       const { engine, selections } = create2('abc');
       engine.setValue('def');
       engine.setDocument({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'g' }] }] });
       engine.setValue('hij', { addToHistory: true });
-      expect(selections).toEqual([]);
       engine.setValue('klm', { addToHistory: true, emit: true });
-      expect(selections.length).toBeLessThanOrEqual(1);
+      expect(selections).toEqual([]);
     });
   });
 

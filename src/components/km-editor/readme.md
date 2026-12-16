@@ -116,7 +116,7 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 | `kmError`           | Something failed without an exception to catch: an unknown text type, content the type does not allow.                                              | `CustomEvent<EditorErrorDetail>`     |
 | `kmFocus`           | The editable element got the focus.                                                                                                                 | `CustomEvent<void>`                  |
 | `kmInput`           | After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.                                   | `CustomEvent<ValueChangeDetail>`     |
-| `kmSelectionChange` | The selection moved, or the marks at the caret changed (not by a change from code, unless it emits): `detail.selection` tells where.                | `CustomEvent<SelectionChangeDetail>` |
+| `kmSelectionChange` | The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.                                 | `CustomEvent<SelectionChangeDetail>` |
 
 
 ## Methods

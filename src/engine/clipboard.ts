@@ -1,8 +1,8 @@
 // The clipboard of a text type (`ClipboardSpec`): what copy writes as plain text, and which format paste reads, and as
 // what. A paste that the type does not read as HTML inserts text only, whatever the clipboard holds.
 
-import { Slice } from 'prosemirror-model';
-import type { Fragment, Schema } from 'prosemirror-model';
+import { Fragment, Slice } from 'prosemirror-model';
+import type { Schema } from 'prosemirror-model';
 import { Plugin } from 'prosemirror-state';
 import type { ClipboardContent, KmDocument, TextType } from '../core';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
@@ -37,6 +37,9 @@ export const clipboardPlugin = (type: TextType, schema: Schema): Plugin => {
   const read = type.clipboard?.read ?? DEFAULT_READ;
   const readsHtml = read.some(entry => entry.as === 'html');
   const writeText = type.clipboard?.write?.['text/plain'] ?? 'text';
+  // How plain text is read: as the type says for text/plain, else as text.
+  const plainText = read.find(entry => entry.format === 'text/plain')?.as ?? 'text';
+  const readPlainText = (text: string): KmDocument => pasted(type, plainText, text) ?? textDocument(type, text);
 
   return new Plugin({
     props: {
@@ -45,7 +48,8 @@ export const clipboardPlugin = (type: TextType, schema: Schema): Plugin => {
         let document: KmDocument | undefined;
         const entry = data && read.find(({ format }) => data.types.includes(format));
         if (entry && data) {
-          document = pasted(type, entry.as, data.getData(entry.format));
+          const text = data.getData(entry.format);
+          document = entry.format === 'text/plain' ? readPlainText(text) : pasted(type, entry.as, text);
           if (!document) return false;
         } else if (readsHtml) {
           return false;
@@ -55,6 +59,12 @@ export const clipboardPlugin = (type: TextType, schema: Schema): Plugin => {
         }
         view.dispatch(view.state.tr.replaceSelection(sliceOf(schema, document)).scrollIntoView().setMeta('uiEvent', 'paste'));
         return true;
+      },
+      // Plain text that the engine reads itself (a drop, a paste without clipboard data): as a paste of text/plain reads
+      // it, so that both keep the lines. In a `code` block, the text as it is.
+      clipboardTextParser(text, $context) {
+        if ($context.parent.type.spec.code) return text ? new Slice(Fragment.from(schema.text(text)), 0, 0) : Slice.empty;
+        return sliceOf(schema, readPlainText(text));
       },
       // Copy and cut: the plain text of the selection, as the type writes it.
       clipboardTextSerializer(slice) {
