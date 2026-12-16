@@ -118,3 +118,60 @@ jobs:
 
       - name: Browser tests
         run: npm run test:browser
+
+  # The integration kit (examples/): the package is built and packed (`npm pack`), each example installs the archive as an
+  # application would and builds, then the built examples are opened under device emulation (a phone and a desktop).
+  examples:
+    name: Examples and mobile emulation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The examples have no lockfile (the archive of k-meleon changes with every build): their package.json files key the
+      # cache of ~/.npm, with the lockfile of the repository.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/*/package.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Get the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # As in the browser job: the whole installation is tried again, with a pause, and still fails the job on the last try.
+      - name: Install Chromium
+        run: |
+          attempts=4
+          for attempt in $(seq 1 "$attempts"); do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            if [ "$attempt" -lt "$attempts" ]; then
+              echo "::warning::Installing Chromium failed (attempt $attempt of $attempts), trying again in $((attempt * 20)) seconds"
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "::error::Chromium and its system dependencies could not be installed after $attempts attempts"
+          exit 1
+
+      # Builds k-meleon, packs it into examples/.pack/k-meleon.tgz, installs the archive in each example and builds it.
+      - name: Build the examples
+        run: npm run examples
+
+      - name: Mobile emulation tests
+        run: npm run test:examples

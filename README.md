@@ -10,6 +10,10 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); the text types other than `plain`, and the toolbar, come next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
+## Integration
+
+[docs/integration.md](docs/integration.md) is the guide to use k-meleon from plain HTML, a bundler, React 19, Vue 3 and Angular, with server-side rendering, a Content Security Policy and mobile and desktop shells (Capacitor, Electron, Tauri); [examples/](examples/README.md) has one runnable project per target.
+
 ## Architecture
 
 The editor is layered: a framework-agnostic core (`src/core/`, the contracts between the editor, the text types and the plugins), text types as data (`src/types/`), an adapter around the editing engine, ProseMirror (`src/engine/`), and the Stencil components (`src/components/`). See [docs/architecture.md](docs/architecture.md), and the decisions behind it in [docs/adr/](docs/adr/README.md).
@@ -191,6 +195,8 @@ The text and placeholder of the editor have a contrast of at least 4.5:1 with th
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `npm run build`                     | Builds `dist/` (lazy build, standalone custom elements, `dist/text-types/`, `dist/css/`), `loader/` and `www/` |
 | `npm run build:css`                 | Compiles the theme (`scss/themes/default`) to `dist/css/k-meleon.css` (`build` runs it after Stencil)          |
+| `npm run examples`                  | Builds and packs k-meleon (`npm pack`), then installs the archive in each example (`examples/`) and builds it  |
+| `npm run test:examples`             | Opens the built examples in Chromium under device emulation (a phone, a desktop; Playwright's device list)     |
 | `npm run check:build`               | Checks that `k-meleon/types/<name>` resolves and imports in Node ESM (after a build)                           |
 | `npm start`                         | Dev server (watch and serve `www/`)                                                                            |
 | `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                             |
