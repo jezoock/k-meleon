@@ -12,8 +12,9 @@ import type { SyntaxDefinition } from './syntax';
 export type TextTypeName = string;
 
 /**
- * The name of an icon of dot-stash's icon set (`$icons` of its SCSS engine: `link`, `pencil`). The editing icons (`bold`,
- * `italic`, `list`…) arrive with dot-stash 0.4.0 (KM-06); their names are provisional until then.
+ * The name of an icon of dot-stash's icon set (`$icons` of its SCSS engine: `link`, `pencil`), among them the text editing
+ * icons of dot-stash 0.4.0 (`bold`, `italic`, `list-bullet`, `undo`…). `<km-toolbar>` draws the editing icons and `link`; a
+ * button with another name, or none, shows its label as text.
  */
 export type IconName = string;
 

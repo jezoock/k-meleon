@@ -46,6 +46,12 @@ describe('form helpers', () => {
     expect(resolveLabels('')).toEqual({ valueMissing: '' });
     expect(resolveLabels({ valueMissing: 3 } as unknown as string)).toEqual({ valueMissing: '' });
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // The label keys of the text types are kept, for the toolbar; what is not a text is not.
+    expect(resolveLabels({ valueMissing: 'Write.', toolbar: 'Barre', bold: 'Gras', italic: 2 } as unknown as string)).toEqual({
+      valueMissing: 'Write.',
+      toolbar: 'Barre',
+      bold: 'Gras',
+    });
     expect(resolveLabels('{not json')).toEqual({ valueMissing: '' });
     expect(error).toHaveBeenCalledTimes(1);
   });

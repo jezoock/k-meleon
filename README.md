@@ -72,6 +72,19 @@ await editor.reportValidity(); // as a native control, but asynchronous
 
 The classes `--disabled`, `--readonly`, `--invalid` and `--empty`, and `:state(user-invalid)`, are the hooks of the theme. Details, and the accessibility of the editor (role `textbox`, `aria-multiline`, its name), are in [the readme of km-editor](src/components/km-editor/readme.md#forms).
 
+### Toolbar
+
+`<km-toolbar>` is generated from the `toolbar` of the active text type, its commands and its key bindings (WAI-ARIA toolbar pattern: one Tab stop, the arrow keys, Alt+F10 from the editor, Escape back). The editor renders it with the `toolbar` property, or put it anywhere with the id of the editor, even before the editor is in the page:
+
+```html
+<km-editor toolbar type="markdown"></km-editor>
+
+<km-toolbar for="body"></km-toolbar>
+<km-editor id="body" type="markdown" labels='{"bold": "Gras", "toolbar": "Mise en forme"}'></km-editor>
+```
+
+It follows the text type, the selection, `readonly` and `disabled`; a click runs the command and leaves the focus in the editor. Icons are those of dot-stash (the stylesheet of the page needs no change: the toolbar writes the icons it uses). `layout="auto"` (default) becomes a one-row, 44 px touch toolbar on a touch screen or when it is narrow; `layout="mobile"` and `layout="desktop"` force one. See [the readme of km-toolbar](src/components/km-toolbar/readme.md).
+
 ### Text types
 
 A text type says what a kind of text allows and how it is written. `type` names one; the editor finds it in the registry of the page, where the application registers it, as an object or as a loader that runs the first time an editor uses it. `plain` is always there.
@@ -145,6 +158,7 @@ The editing engine, ProseMirror, is bundled in the component: an application tha
 ```text
 src/
   components/km-editor/   the <km-editor> component, its styles and tests
+  components/km-toolbar/  the <km-toolbar> component: items from the text type, icons, roving tabindex, menus, mobile layout
   core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, reading and writing values
   engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it
   types/plain/            the plain text type

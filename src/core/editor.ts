@@ -1,18 +1,27 @@
 // The public API of `<km-editor>`: its properties, methods and events, as the host application sees them. The component
 // (KM-03, KM-04) implements it; Stencil requires public methods to be asynchronous, hence the promises.
 
-import type { CommandArgs, CommandId } from './commands';
+import type { CommandArgs, CommandId, KeyChord } from './commands';
 import type { SelectionInfo } from './context';
 import type { KmDocument } from './document';
-import type { TextTypeName } from './text-type';
+import type { LabelKey } from './schema';
+import type { TextTypeName, ToolbarItem } from './text-type';
 
 /** The view of the editor: the rendered text (`rich`, default) or its source in the syntax of the type (`source`). */
 export type EditorMode = 'rich' | 'source';
 
-/** The texts `<km-editor>` gives to the browser and to assistive technologies, to translate them (its `labels` property). */
+/**
+ * The texts of `<km-editor>` and of its toolbar, to translate them (the `labels` property). Besides the texts of the editor,
+ * it translates any label key of a text type (`bold`, `heading2`, `blockType`: `labels` of `TextType`, `label` of a command or
+ * of a toolbar item) and the texts of `<km-toolbar>` (`toolbar`).
+ */
 export interface EditorLabels {
   /** The message of a `required` editor left empty (`validationMessage`). Default: the browser's own, in its language. */
   valueMissing?: string;
+  /** The accessible name of the toolbar. Default: "Text formatting". */
+  toolbar?: string;
+  /** The text of a label key; the English default of the text type (or of the standard vocabulary) for what is missing. */
+  [key: LabelKey]: string | undefined;
 }
 
 /** The properties of `<km-editor>` (and their attributes, in kebab-case). */
@@ -37,6 +46,8 @@ export interface EditorProperties {
   required: boolean;
   /** The accessible name of the editable area: it comes before the `<label>` elements of the editor. */
   label?: string;
+  /** Renders a `<km-toolbar>` before the editable area, connected to this editor. Default `false`. */
+  toolbar: boolean;
   /** The texts of the editor, as an object or a JSON string; the English or browser's ones for what is missing. */
   labels?: EditorLabels | string;
   /** The validity, as the `validity` of a native control (read-only). */
@@ -80,6 +91,33 @@ export interface ConversionReport {
   applied: boolean;
 }
 
+/** The state of a command at the selection, for a toolbar button. */
+export interface CommandState {
+  /** Whether it can run now (`canExec()`, without throwing for what the engine does not support yet: `false`). */
+  enabled: boolean;
+  /** Whether it is on at the selection: a pressed button. Always `false` for a command that is not a toggle. */
+  active: boolean;
+  /** Whether the command has an on state (it has `isActive`, or a single toggle operation): a toggle button, `aria-pressed`. */
+  toggle: boolean;
+}
+
+/**
+ * What a toolbar needs to know of the active text type (`getToolbar()`): its items, which commands exist, their label keys,
+ * their key bindings, and the default English texts. Plain data: a toolbar does not see the type, nor the engine.
+ */
+export interface ToolbarSpec {
+  /** The active text type. */
+  type: TextTypeName;
+  /** The `toolbar` of the type (empty without one). */
+  items: readonly ToolbarItem[];
+  /** The commands the editor knows (the core ones, the type's and its plugins'), with the label key of each, if it has one. */
+  commands: Readonly<Record<CommandId, { label?: LabelKey }>>;
+  /** The key bindings of the commands, in the notation of the type (`Mod-b`), the first one being the one to show. */
+  shortcuts: Readonly<Record<CommandId, readonly KeyChord[]>>;
+  /** The texts of the label keys the type defines, in English. */
+  labels: Readonly<Record<LabelKey, string>>;
+}
+
 /** The methods of `<km-editor>`. Each waits for the text type to be loaded. */
 export interface EditorMethods {
   /** The value, written in the syntax of the active type. */
@@ -94,6 +132,14 @@ export interface EditorMethods {
   exec(command: CommandId, args?: CommandArgs): Promise<boolean>;
   /** Whether a command can run now. */
   canExec(command: CommandId, args?: CommandArgs): Promise<boolean>;
+  /**
+   * The state of several commands at the selection, in one call (a toolbar refreshes all its buttons on each selection
+   * change): by command id. An unknown command is `{ enabled: false, active: false, toggle: false }`. It does not take
+   * `readonly` or `disabled` into account, as `canExec()`.
+   */
+  getCommandStates(commands: readonly CommandId[]): Promise<Record<CommandId, CommandState>>;
+  /** The toolbar of the active text type, as data (see `ToolbarSpec`). */
+  getToolbar(): Promise<ToolbarSpec>;
   undo(): Promise<boolean>;
   redo(): Promise<boolean>;
   /** Whether the editor is valid; an invalid editor gets an `invalid` event (as `checkValidity()` of a native control, but asynchronous). */

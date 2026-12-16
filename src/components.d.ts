@@ -5,8 +5,8 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
-import { CommandArgs, CommandId, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, TypeChangeDetail, ValueChangeDetail } from "./core";
-export { CommandArgs, CommandId, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 export namespace Components {
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
@@ -36,9 +36,17 @@ export namespace Components {
          */
         "exec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         /**
+          * The state of several commands at the selection in one call: `{ enabled, active, toggle }` by command id (an unknown one is all `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
+         */
+        "getCommandStates": (commands: readonly CommandId[]) => Promise<Record<CommandId, CommandState>>;
+        /**
           * The content as a JSON document (a copy).
          */
         "getDocument": () => Promise<KmDocument>;
+        /**
+          * The toolbar of the active text type, as data: its items, commands, labels and key bindings (what `<km-toolbar>` draws).
+         */
+        "getToolbar": () => Promise<ToolbarSpec>;
         /**
           * The value, in the syntax of the text type (as `value`).
          */
@@ -48,7 +56,7 @@ export namespace Components {
          */
         "label": string;
         /**
-          * The texts of the editor, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte."}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own.
+          * The texts of the editor and of its toolbar, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte.", "bold": "Gras"}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own; `toolbar`: the name of the toolbar; any other key is a label key of the text type (`bold`, `heading2`), over its English text.
           * @default {}
          */
         "labels": EditorLabels | string;
@@ -89,6 +97,11 @@ export namespace Components {
          */
         "setValue": (value: string, options?: SetContentOptions) => Promise<void>;
         /**
+          * Renders a `<km-toolbar>` before the editable area, connected to this editor: the buttons of the `toolbar` of the active text type. To put the toolbar elsewhere, leave it off and use `<km-toolbar for="<id of the editor>">`.
+          * @default false
+         */
+        "toolbar": boolean;
+        /**
           * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered; the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor first uses it, once for all the editors. While it loads the editor shows its value as the type it has reads it (`--loading`, `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to load `kmError` (`type-load-failed`): the editor keeps the type it has (`plain` at the start), so this property names the type asked for, and the class `km-editor--<name>` the one in use. Setting `type` on a live editor reads the current `value` in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the caret goes to the start. It does not convert the content (`convertTo()` does).
           * @default 'plain'
          */
@@ -116,6 +129,44 @@ export namespace Components {
           * @readonly
          */
         "willValidate": boolean;
+    }
+    /**
+     * The toolbar of an editor, generated from the `toolbar` of its active text type, with its commands and key bindings
+     * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
+     * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
+     * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
+     * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+     * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
+     * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
+     */
+    interface KmToolbar {
+        /**
+          * The editor to connect to, as an element (it comes before `for`).
+         */
+        "editor": HTMLKmEditorElement | undefined;
+        /**
+          * The id of the `<km-editor>` to connect to, in the same document or shadow root; it can be added to the page after the toolbar.
+         */
+        "for": string;
+        /**
+          * The accessible name of the toolbar. Default: the text `toolbar` of `labels` ("Text formatting").
+         */
+        "label": string;
+        /**
+          * The texts of the toolbar, as an object or a JSON string: the label keys of the buttons and groups of the text type (`{"bold": "Gras", "formatting": "Mise en forme"}`) and `toolbar`, over the `labels` of the editor, then the English texts of the text type and of the standard vocabulary.
+          * @default {}
+         */
+        "labels": EditorLabels | string;
+        /**
+          * `auto` (default): a mobile toolbar on a touch screen (`(pointer: coarse)`) or when it is narrower than `mobile-width`; `desktop` or `mobile` force one. The mobile toolbar is one row that scrolls sideways, with touch targets of 44 × 44 pixels and menus that fit the viewport (`km-toolbar--mobile`).
+          * @default 'auto'
+         */
+        "layout": 'auto' | 'desktop' | 'mobile';
+        /**
+          * The width in CSS pixels under which an `auto` toolbar is a mobile one. Default 480.
+          * @default 480
+         */
+        "mobileWidth": number;
     }
 }
 export interface KmEditorCustomEvent<T> extends CustomEvent<T> {
@@ -156,8 +207,24 @@ declare global {
         prototype: HTMLKmEditorElement;
         new (): HTMLKmEditorElement;
     };
+    /**
+     * The toolbar of an editor, generated from the `toolbar` of its active text type, with its commands and key bindings
+     * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
+     * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
+     * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
+     * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+     * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
+     * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
+     */
+    interface HTMLKmToolbarElement extends Components.KmToolbar, HTMLStencilElement {
+    }
+    var HTMLKmToolbarElement: {
+        prototype: HTMLKmToolbarElement;
+        new (): HTMLKmToolbarElement;
+    };
     interface HTMLElementTagNameMap {
         "km-editor": HTMLKmEditorElement;
+        "km-toolbar": HTMLKmToolbarElement;
     }
 }
 declare namespace LocalJSX {
@@ -185,7 +252,7 @@ declare namespace LocalJSX {
          */
         "label"?: string;
         /**
-          * The texts of the editor, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte."}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own.
+          * The texts of the editor and of its toolbar, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte.", "bold": "Gras"}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own; `toolbar`: the name of the toolbar; any other key is a label key of the text type (`bold`, `heading2`), over its English text.
           * @default {}
          */
         "labels"?: EditorLabels | string;
@@ -234,6 +301,11 @@ declare namespace LocalJSX {
          */
         "required"?: boolean;
         /**
+          * Renders a `<km-toolbar>` before the editable area, connected to this editor: the buttons of the `toolbar` of the active text type. To put the toolbar elsewhere, leave it off and use `<km-toolbar for="<id of the editor>">`.
+          * @default false
+         */
+        "toolbar"?: boolean;
+        /**
           * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered; the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor first uses it, once for all the editors. While it loads the editor shows its value as the type it has reads it (`--loading`, `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to load `kmError` (`type-load-failed`): the editor keeps the type it has (`plain` at the start), so this property names the type asked for, and the class `km-editor--<name>` the one in use. Setting `type` on a live editor reads the current `value` in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the caret goes to the start. It does not convert the content (`convertTo()` does).
           * @default 'plain'
          */
@@ -258,6 +330,44 @@ declare namespace LocalJSX {
          */
         "willValidate"?: boolean;
     }
+    /**
+     * The toolbar of an editor, generated from the `toolbar` of its active text type, with its commands and key bindings
+     * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
+     * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
+     * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
+     * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+     * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
+     * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
+     */
+    interface KmToolbar {
+        /**
+          * The editor to connect to, as an element (it comes before `for`).
+         */
+        "editor"?: HTMLKmEditorElement | undefined;
+        /**
+          * The id of the `<km-editor>` to connect to, in the same document or shadow root; it can be added to the page after the toolbar.
+         */
+        "for"?: string;
+        /**
+          * The accessible name of the toolbar. Default: the text `toolbar` of `labels` ("Text formatting").
+         */
+        "label"?: string;
+        /**
+          * The texts of the toolbar, as an object or a JSON string: the label keys of the buttons and groups of the text type (`{"bold": "Gras", "formatting": "Mise en forme"}`) and `toolbar`, over the `labels` of the editor, then the English texts of the text type and of the standard vocabulary.
+          * @default {}
+         */
+        "labels"?: EditorLabels | string;
+        /**
+          * `auto` (default): a mobile toolbar on a touch screen (`(pointer: coarse)`) or when it is narrower than `mobile-width`; `desktop` or `mobile` force one. The mobile toolbar is one row that scrolls sideways, with touch targets of 44 × 44 pixels and menus that fit the viewport (`km-toolbar--mobile`).
+          * @default 'auto'
+         */
+        "layout"?: 'auto' | 'desktop' | 'mobile';
+        /**
+          * The width in CSS pixels under which an `auto` toolbar is a mobile one. Default 480.
+          * @default 480
+         */
+        "mobileWidth"?: number;
+    }
 
     interface KmEditorAttributes {
         "value": string;
@@ -268,13 +378,22 @@ declare namespace LocalJSX {
         "disabled": boolean;
         "required": boolean;
         "label": string;
+        "toolbar": boolean;
         "labels": EditorLabels | string;
         "validationMessage": string;
         "willValidate": boolean;
     }
+    interface KmToolbarAttributes {
+        "for": string;
+        "layout": 'auto' | 'desktop' | 'mobile';
+        "mobileWidth": number;
+        "label": string;
+        "labels": EditorLabels | string;
+    }
 
     interface IntrinsicElements {
         "km-editor": Omit<KmEditor, keyof KmEditorAttributes> & { [K in keyof KmEditor & keyof KmEditorAttributes]?: KmEditor[K] } & { [K in keyof KmEditor & keyof KmEditorAttributes as `attr:${K}`]?: KmEditorAttributes[K] } & { [K in keyof KmEditor & keyof KmEditorAttributes as `prop:${K}`]?: KmEditor[K] };
+        "km-toolbar": Omit<KmToolbar, keyof KmToolbarAttributes> & { [K in keyof KmToolbar & keyof KmToolbarAttributes]?: KmToolbar[K] } & { [K in keyof KmToolbar & keyof KmToolbarAttributes as `attr:${K}`]?: KmToolbarAttributes[K] } & { [K in keyof KmToolbar & keyof KmToolbarAttributes as `prop:${K}`]?: KmToolbar[K] };
     }
 }
 export { LocalJSX as JSX };
@@ -292,6 +411,16 @@ declare module "@stencil/core" {
              * (`.km-editor__content`) belongs to the editing engine: do not change its content.
              */
             "km-editor": LocalJSX.IntrinsicElements["km-editor"] & JSXBase.HTMLAttributes<HTMLKmEditorElement>;
+            /**
+             * The toolbar of an editor, generated from the `toolbar` of its active text type, with its commands and key bindings
+             * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
+             * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
+             * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
+             * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+             * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
+             * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
+             */
+            "km-toolbar": LocalJSX.IntrinsicElements["km-toolbar"] & JSXBase.HTMLAttributes<HTMLKmToolbarElement>;
         }
     }
 }

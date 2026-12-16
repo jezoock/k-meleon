@@ -17,7 +17,9 @@ export const config: Config = {
     appendChildSlotFix: true,
     cloneNodeFix: true,
   },
-  plugins: [sass()],
+  // `node_modules` is a load path of Sass, as dot-stash documents it ("From the installed package"): the stylesheets of the
+  // components use its engine (`@use 'dot-stash/scss/engine'`, the icons).
+  plugins: [sass({ includePaths: ['node_modules'] })],
   outputTargets: [
     {
       type: 'www',

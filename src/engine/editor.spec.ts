@@ -307,8 +307,9 @@ describe('EditorEngine (state, without a view)', () => {
       expect(() => engine.exec('bold')).toThrow(/"toggleMark" edit operation is not supported yet/);
       expect(() => engine.canExec('heading-1')).toThrow(NotSupportedError);
       expect(() => engine.apply([{ op: 'select', anchor: 99 }, { op: 'lift' }])).toThrow(NotSupportedError);
-      // A state query (`isEnabled: { within: 'listItem' }`).
-      expect(() => engine.canExec('sink-list-item')).toThrow(/isEnabled/);
+      // A state query (`isEnabled: { within: 'listItem' }`) is read: not in a list item, the command cannot run.
+      expect(engine.canExec('sink-list-item')).toBe(false);
+      expect(engine.exec('sink-list-item')).toBe(false);
       const shout = { ...plain, commands: [{ id: 'shout', run: () => true }] } satisfies TextType;
       expect(() => create('a', shout).engine.exec('shout')).toThrow(/functions are not supported yet/);
     });

@@ -25,6 +25,7 @@ export type {
 export type { EditorContext, SelectionInfo } from './context';
 export type { Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode, Position } from './document';
 export type {
+  CommandState,
   ContentLoss,
   ConversionReport,
   EditorApi,
@@ -38,6 +39,7 @@ export type {
   ModeChangeDetail,
   SelectionChangeDetail,
   SetContentOptions,
+  ToolbarSpec,
   TypeChangeDetail,
   ValueChangeDetail,
 } from './editor';

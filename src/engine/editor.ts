@@ -10,13 +10,14 @@ import { EditorState, Selection } from 'prosemirror-state';
 import type { Command, Plugin, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { CORE_COMMAND_IDS } from '../core';
-import type { CommandArgs, CommandId, CommandSpec, ContentLoss, EditOperation, KeyBindings, KmDocument, SelectionInfo, SetContentOptions, TextType } from '../core';
+import type { CommandArgs, CommandId, CommandSpec, CommandState, ContentLoss, EditOperation, KeyBindings, KmDocument, SelectionInfo, SetContentOptions, TextType } from '../core';
 import { NotSupportedError, defaultBlockOf, readValue, writeValue } from '../core/format';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { applyOperations } from './operations';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
+import { activeQuery, matchesQuery } from './queries';
 import { compileSchema } from './schema';
 
 /** A change of the content. */
@@ -252,6 +253,26 @@ export class EditorEngine {
     return this.run(command, args, false);
   }
 
+  /**
+   * The state of commands at the selection: whether each one can run (a command that needs what the engine does not support
+   * yet cannot), whether it is on, and whether it is a toggle at all. Never throws; an unknown command is all `false`.
+   */
+  commandStates(ids: readonly CommandId[]): Record<CommandId, CommandState> {
+    const states: Record<CommandId, CommandState> = {};
+    for (const id of ids) {
+      const spec = this.commands.get(id);
+      const query = spec ? activeQuery(spec) : undefined;
+      let enabled = false;
+      try {
+        enabled = this.canExec(id);
+      } catch (error) {
+        if (!(error instanceof NotSupportedError)) throw error;
+      }
+      states[id] = { enabled, active: !!query && matchesQuery(this.state, query), toggle: !!query };
+    }
+    return states;
+  }
+
   undo(): boolean {
     return this.exec('undo');
   }
@@ -265,7 +286,9 @@ export class EditorEngine {
     const spec = this.commands.get(id);
     if (spec) {
       if (typeof spec.run === 'function') throw new NotSupportedError(`The command "${id}" is a function: commands as functions are not supported yet.`);
-      if (!apply && spec.isEnabled) throw new NotSupportedError(`The command "${id}" has an isEnabled test: they are not supported yet.`);
+      // A state query can only disable a command: where it holds, the operations still have to apply (a dry run). An
+      // `isEnabled` function needs an `EditorContext`, which the engine cannot build yet: it is ignored, as before.
+      if (spec.isEnabled && typeof spec.isEnabled !== 'function' && !matchesQuery(this.state, spec.isEnabled)) return false;
       const tr = this.state.tr;
       if (!applyOperations(tr, spec.run, args)) return false;
       dispatch?.(tr.scrollIntoView());
