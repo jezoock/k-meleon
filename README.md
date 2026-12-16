@@ -8,7 +8,7 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 ## Status
 
-Early: `<km-editor>` edits plain text (KM-03) and is a form field with its events, states and accessibility (KM-04); the other text types and the toolbar come next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); the text types other than `plain`, and the toolbar, come next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 ## Architecture
 
@@ -34,7 +34,7 @@ npm run build
 
 ## Usage
 
-`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; this version has one, `plain` (the default): the text, one paragraph per line.
+`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; the one the package ships so far is `plain` (the default): the text, one paragraph per line. [Text types](#text-types) says how to add others.
 
 ```html
 <km-editor value="Hello"></km-editor>
@@ -72,6 +72,34 @@ await editor.reportValidity(); // as a native control, but asynchronous
 
 The classes `--disabled`, `--readonly`, `--invalid` and `--empty`, and `:state(user-invalid)`, are the hooks of the theme. Details, and the accessibility of the editor (role `textbox`, `aria-multiline`, its name), are in [the readme of km-editor](src/components/km-editor/readme.md#forms).
 
+### Text types
+
+A text type says what a kind of text allows and how it is written. `type` names one; the editor finds it in the registry of the page, where the application registers it, as an object or as a loader that runs the first time an editor uses it. `plain` is always there.
+
+```js
+import { registerTextType } from 'k-meleon';
+
+// An object: there at once.
+import { bbcode } from './my-types/bbcode.js';
+registerTextType(bbcode);
+
+// A loader: the module is fetched when an editor first uses the type, once for all the editors of the page.
+registerTextType('markdown', () => import('k-meleon/types/markdown'));
+```
+
+```html
+<km-editor type="markdown" value="# Hello"></km-editor>
+```
+
+- **Names** are kebab-case (`markdown`, `block-builder`). Registering a name again replaces it for the editors that use it from then on (an editor keeps the type object it has until its `type` is set again); `plain` cannot be replaced. A loader gives the type itself, or a module with the type as its default export or as an export named after it (`markdown`, `blockBuilder`), and the type must have the name it was registered under.
+- **The registry is the page's**: it lives on `globalThis`, so `registerTextType()` from `k-meleon` reaches the editors of the lazy build and of the standalone components alike, whichever bundle each comes from.
+- **Loading**: while a type loads, the editor shows its `value` as plain text (class `--loading`, `aria-busy="true"` on the editable element) and `value` is unchanged; when the type arrives, the value is read in its syntax and `kmTypeChange` is emitted. A name nobody registered emits `kmError` (`type-unknown`), a loader that fails emits `kmError` (`type-load-failed`, `detail.cause` has the error): the editor uses `plain`. A failure is not remembered: setting `type` again loads again. Register a type before the editors that use it load, or set `type` again afterwards.
+- **Changing `type`** on a live editor reads the current `value` in the syntax of the new type (it does not convert the content: that is `convertTo()`, which comes later). It is a new state, not an edit: the undo history starts again, and the editor emits `kmTypeChange` (`detail.type`, `detail.previousType`), but no `kmInput` and no `kmChange`. The form value and the validity follow, and `value` stays the string it was until the user edits it.
+
+**One entry point per text type**: `k-meleon/types/<name>` (`k-meleon/types/plain`) gives the type as its default export and as a named export (`plain`), and imports only the core. Importing it registers nothing: the application calls `registerTextType()`, so a bundler includes only the types it registers. They are built by `npm run build` into `dist/text-types/`.
+
+**What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. Today the only built-in type is `plain`; the others (Markdown, HTML, RTF, screenplay, code) arrive with their tasks, one line each in `src/built-in-types.ts`.
+
 ### With a script tag
 
 The lazy build defines every component, and loads the code of each one when the page first uses it:
@@ -99,17 +127,18 @@ The editing engine, ProseMirror, is bundled in the component: an application tha
 
 ## npm scripts
 
-| Script                              | What it does                                                                  |
-| ----------------------------------- | ----------------------------------------------------------------------------- |
-| `npm run build`                     | Builds `dist/` (lazy build, standalone custom elements), `loader/` and `www/` |
-| `npm start`                         | Dev server (watch and serve `www/`)                                           |
-| `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                            |
-| `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM)                                  |
-| `npm run test:browser`              | Browser tests (Vitest, Chromium via Playwright; run `npm run build` first)    |
-| `npm run lint` / `npm run lint:fix` | ESLint                                                                        |
-| `npm run lint:css`                  | Stylelint on `src/**/*.scss`                                                  |
-| `npm run typecheck`                 | TypeScript, sources and tests                                                 |
-| `npm run format` / `format:check`   | Prettier, write or check                                                      |
+| Script                              | What it does                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `npm run build`                     | Builds `dist/` (lazy build, standalone custom elements, `dist/text-types/`), `loader/` and `www/` |
+| `npm run check:build`               | Checks that `k-meleon/types/<name>` resolves and imports in Node ESM (after a build)              |
+| `npm start`                         | Dev server (watch and serve `www/`)                                                               |
+| `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                |
+| `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM)                                                      |
+| `npm run test:browser`              | Browser tests (Vitest, Chromium via Playwright; run `npm run build` first)                        |
+| `npm run lint` / `npm run lint:fix` | ESLint                                                                                            |
+| `npm run lint:css`                  | Stylelint on `src/**/*.scss`                                                                      |
+| `npm run typecheck`                 | TypeScript, sources and tests                                                                     |
+| `npm run format` / `format:check`   | Prettier, write or check                                                                          |
 
 ## Project structure
 
@@ -120,7 +149,11 @@ src/
   engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it
   types/plain/            the plain text type
   index.ts                the package entry point
+  default-registry.ts     the registry of the page and registerTextType()
+  built-in-types.ts       the built-in types of the lazy build, as lazy loaders
+  global.ts               the Stencil global script: registers the built-in types
   index.html              the dev page
+scripts/                  the build of the text type entry points, and its check
 test/
   fixtures/               text types and a plugin written against the contracts (test-only)
   helpers/                helpers of the unit and browser tests

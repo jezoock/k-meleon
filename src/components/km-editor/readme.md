@@ -12,14 +12,23 @@
 </script>
 ```
 
-- **Content**: `value` is a string in the syntax of the text type. This version has one type, `plain` (the default): the text, one paragraph per line (`\n` between them; `\r\n` and `\r` are read as `\n`). `value` gives back the string it was set to until the content changes, then the content written in the canonical form (`\n`). `getDocument()` and `setDocument()` give and take the content as JSON (`KmDocument`).
+- **Content**: `value` is a string in the syntax of the text type. The type the package ships so far is `plain` (the default): the text, one paragraph per line (`\n` between them; `\r\n` and `\r` are read as `\n`). `value` gives back the string it was set to until the content changes, then the content written in the canonical form (`\n`). `getDocument()` and `setDocument()` give and take the content as JSON (`KmDocument`).
 - **Changes**: each change by the user (typing, pasting, a command, undo) emits `kmInput`, whose `detail.value` is written when it is read. A change from code (`value`, `setValue()`, `setDocument()`) emits nothing and starts the undo history again, unless its options say otherwise (`{ emit: true }`, `{ addToHistory: true }`); setting `value` to the value it already has does nothing, so a host can write back the value of each `kmInput`.
-- **Events**: see [Events](#events) below: `kmInput`, `kmChange` (the focus leaves with another value, as a native `change`), `kmFocus`, `kmBlur`, `kmSelectionChange`, `kmError`.
+- **Events**: see [Events](#events) below: `kmInput`, `kmChange` (the focus leaves with another value, as a native `change`), `kmFocus`, `kmBlur`, `kmSelectionChange`, `kmTypeChange`, `kmError`.
 - **States**: `readonly` (select and copy, no edit), `disabled`, `required`, `placeholder`; see [Forms](#forms).
 - **Commands**: `exec()` runs a command, `canExec()` tells whether it can run: `undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts. A command of this version that is not supported yet (`toggle-source`) rejects.
 - **Paste**: rich content (HTML) pastes as its text.
-- **Type**: `type` names the text type; a name other than `plain` emits `kmError` (`type-unknown`) and the editor stays plain text (the registry of text types comes later).
+- **Type**: see [Text types](#text-types) below.
 - **Moving it**: the element can be moved in the document (removed and added again): it keeps its content, selection and history.
+
+## Text types
+
+`type` names a text type of the registry of the page (`registerTextType()` of `k-meleon`: an object, or a loader that runs when an editor first uses the type; see the [README](../../../README.md#text-types)). `plain` is the default and is always there; the lazy build (`k-meleon/loader`, the script tag) also pre-registers its built-in types as lazy loaders, the standalone custom elements (`k-meleon/components`) do not.
+
+- **Loading**: while a lazy type loads, the editor shows its `value` as plain text, with the `--loading` class and `aria-busy="true"` on the editable element; the user can type, `value` and `getValue()` give the string as it is, and no event is emitted. Editors that use the same type load it once. When it arrives, the value (as it is then) is read in the syntax of the type, the editor shows it, and `kmTypeChange` is emitted (`previousType` is `plain`, or the type the editor had). A type that is there at the start (`plain`, a registered object, one loaded for another editor) is used at once, with no `kmTypeChange`.
+- **Errors**: a name nobody registered emits `kmError` with `code: 'type-unknown'`; a loader that rejects, or gives no text type of that name, emits `kmError` with `code: 'type-load-failed'` and the error in `detail.cause`. In both cases `detail.type` is the name, and the editor uses `plain` (a `kmTypeChange` when it had another type). The `type` property keeps the name given. Setting `type` again tries again: a failed load is not remembered, a type registered since is found.
+- **Changing `type`** on a live editor reads the current `value` in the syntax of the new type: `a;b` shown as one line in `plain` shows as two in a type where `;` separates the lines, and the reverse. It does not convert the content (`convertTo()`, later). The editor gets a new state: the undo history starts again (the new type's schema, key maps and plugins), the selection is at the start, the focus stays where it was; it is not an edit, so no `kmInput` and no `kmChange` (and a change made before the switch is not committed by a later blur: the focus compares with the content of the new state), only `kmTypeChange`. `value` is the string it was until the user edits it, then it is written in the syntax of the new type. The form value and `validity` follow (a value that is empty in the new syntax makes a `required` editor invalid), and a form reset gives back the same default value, read in the type of the moment. A change of `type` while another type loads cancels that load for this editor.
+- **Not there yet**: setting a `TextType` object directly on the element (a property) is not offered: register the object, then set `type`.
 
 ## Keyboard
 
@@ -71,7 +80,7 @@ The editable element (`.km-editor__content`, in the light DOM) is the control; t
 
 ## Styling
 
-- **Classes**: `km-editor` on `<km-editor>`, and `km-editor--<type>` (`km-editor--plain`); the states, as the controls of dot-stash have them: `--disabled`, `--readonly`, `--invalid` (see [Forms](#forms)), `--empty`; `:state(user-invalid)` is the same as `--invalid` for a stylesheet that does not use the classes; `km-editor__surface`, the element the editable element is in; `km-editor__content`, the editable element (`contenteditable`), created by the editing engine: style it, but do not change its content or attributes; `km-editor__placeholder`, the empty block while the placeholder is shown.
+- **Classes**: `km-editor` on `<km-editor>`, and `km-editor--<type>` (`km-editor--plain`; the class of the type shown, so `km-editor--plain` while another one loads); the states, as the controls of dot-stash have them: `--disabled`, `--readonly`, `--invalid` (see [Forms](#forms)), `--empty`, `--loading` (the text type is loading, see [Text types](#text-types)); `:state(user-invalid)` is the same as `--invalid` for a stylesheet that does not use the classes; `km-editor__surface`, the element the editable element is in; `km-editor__content`, the editable element (`contenteditable`), created by the editing engine: style it, but do not change its content or attributes; `km-editor__placeholder`, the empty block while the placeholder is shown.
 - **Structure** (`km-editor.scss`): a block box; the editable element keeps spaces and line ends as typed (`white-space: break-spaces`), and plain text has no space between its paragraphs.
 - **Custom properties**: `--km-editor-min-height` (default `1lh`), the height of an empty editor; `--km-editor-placeholder-color` (default `GrayText`); `--km-editor-disabled-opacity` (default `0.5`); `--km-editor-selected-node-outline` (default `2px solid Highlight`), the outline of a selected element of the content (an image, in the text types that have them).
 
