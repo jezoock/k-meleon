@@ -392,7 +392,12 @@ export class KmToolbar {
   private hadFocus = false;
 
   componentWillRender() {
-    this.hadFocus = this.hostContainer.contains(document.activeElement);
+    this.hadFocus = this.hostContainer.contains(this.activeElement());
+  }
+
+  /** The focused element of the toolbar's root (the document, or the shadow root of an application that holds it). */
+  private activeElement(): Element | null {
+    return (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement;
   }
 
   /** The focus leaves the toolbar: its open menu closes. */
@@ -488,7 +493,8 @@ export class KmToolbar {
   /** Once a menu is drawn: where it opens, and the focus in it. */
   componentDidRender() {
     // The button that had the focus is gone (a change of text type): the focus goes to the tab stop, not to the body.
-    if (this.hadFocus && (!document.activeElement || document.activeElement === document.body)) {
+    const active = this.activeElement();
+    if (this.hadFocus && (!active || active === document.body)) {
       this.hadFocus = false;
       this.hostContainer.querySelector<HTMLElement>('[data-km-item][tabindex="0"]')?.focus();
     }

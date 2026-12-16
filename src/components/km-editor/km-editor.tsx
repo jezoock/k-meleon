@@ -652,7 +652,7 @@ export class KmEditor {
     // the page does: the toolbar may give the focus to another button, so the session ends a frame later, if nobody did.
     if (!event.relatedTarget && event.target !== this.content) {
       requestAnimationFrame(() => {
-        if (this.focusSession && !this.isInSession(document.activeElement)) this.endFocusSession();
+        if (this.focusSession && !this.isInSession((this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement)) this.endFocusSession();
       });
       return;
     }
