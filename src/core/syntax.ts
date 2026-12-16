@@ -65,6 +65,11 @@ export interface PrefixBlockRule extends RuleBase {
   /** What starts the lines that continue the block: `'> '` for a blockquote, two spaces for a list item. */
   continuation?: string;
   /**
+   * With block content: what separates its child blocks (`'\n'` in a list item, so that a nested list follows its paragraph
+   * on the next line). Default: the `blockSeparator` of the syntax.
+   */
+  separator?: Separator;
+  /**
    * The container that consecutive blocks of this rule form, which has no syntax of its own: `bulletList` around `- ` items.
    * `numbering` names the container attribute that holds the first `{n}` (`start` of an ordered list).
    */
@@ -116,6 +121,8 @@ export interface TemplateBlockRule extends RuleBase {
   patterns?: PlaceholderPatterns;
   /** Default `'inline'`. */
   content?: ContentMode;
+  /** With block content: what separates its child blocks. Default: the `blockSeparator` of the syntax. */
+  separator?: Separator;
 }
 
 /**
