@@ -27,6 +27,8 @@ export const config: Config = {
       serviceWorker: null,
       // The theme of dot-stash, for the dev page of www/ (src/index.html), served by npm start.
       copy: [
+        // The theme of k-meleon, compiled by scripts/build-css.mjs --cache (`prebuild`, `prestart`).
+        { src: '../.stencil/k-meleon.css', dest: 'css/k-meleon.css' },
         { src: '../node_modules/dot-stash/dist/css/default.css', dest: 'css/default.css' },
         { src: '../node_modules/dot-stash/dist/css/LICENSE-icons.txt', dest: 'css/LICENSE-icons.txt' },
       ],

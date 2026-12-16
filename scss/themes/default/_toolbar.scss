@@ -1,0 +1,85 @@
+@use './tokens' as *;
+
+// km-toolbar: the bar, the buttons and their states, the separators, the groups, the menus and the mobile mode. The structure
+// (layout, sizes, the icons) is in km-toolbar.scss; the custom properties are documented in
+// src/components/km-toolbar/readme.md. Declared with :where() (no specificity), on the element.
+
+:where(km-toolbar) {
+  --km-toolbar-color: var(--km-color-text);
+  --km-toolbar-background: var(--km-color-surface-alt);
+  --km-toolbar-padding: #{ds-spacing(1) ds-spacing(2)};
+  --km-toolbar-separator-color: var(--km-color-separator);
+  --km-toolbar-button-radius: #{ds-radius(sm)};
+  --km-toolbar-button-hover-background: var(--km-color-hover);
+  --km-toolbar-button-pressed-background: var(--km-color-pressed);
+  --km-toolbar-button-pressed-border-color: var(--km-color-pressed-border);
+  --km-toolbar-focus-outline: #{ds-focus(width) ds-focus(style)} var(--km-color-accent);
+  --km-toolbar-menu-background: var(--km-color-menu-background);
+  --km-toolbar-menu-color: var(--km-color-text);
+  --km-toolbar-menu-border-color: var(--km-color-border);
+  --km-toolbar-menu-radius: #{ds-radius(sm)};
+  --km-toolbar-menu-shadow: 0 0.25rem 0.75rem var(--km-color-shadow);
+
+  color-scheme: var(--km-color-scheme);
+}
+
+km-toolbar {
+  font-family: var(--km-editor-font-family, #{ds-font-family(text, paragraph)});
+  font-size: 0.9375rem;
+}
+
+// A toolbar of its own (not inside an editor): a box, as the editor's.
+km-toolbar:not(km-editor > km-toolbar) {
+  border: 1px solid var(--km-color-border);
+  border-radius: #{ds-radius(sm)};
+}
+
+.km-toolbar__separator {
+  opacity: 1;
+}
+
+// An unavailable button shows no hover.
+.km-toolbar__button[aria-disabled='true']:hover,
+.km-toolbar__menu-item[aria-disabled='true']:hover {
+  background: transparent;
+}
+
+.km-toolbar__menu-item {
+  &:hover {
+    background: var(--km-toolbar-button-hover-background);
+  }
+
+  // Inside the menu: the ring would be cut by its edge.
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.km-toolbar__shortcut {
+  color: var(--km-color-text-muted);
+  opacity: 1;
+}
+
+km-toolbar.km-toolbar--mobile .km-toolbar__menu {
+  border-inline: 0;
+}
+
+@media (forced-colors: active) {
+  km-toolbar {
+    forced-color-adjust: auto;
+  }
+
+  .km-toolbar__button[aria-pressed='true'],
+  .km-toolbar__menu-item[aria-checked='true'] {
+    border-color: Highlight;
+  }
+
+  .km-toolbar__button:focus-visible,
+  .km-toolbar__menu-item:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .km-toolbar__menu {
+    border-color: CanvasText;
+  }
+}

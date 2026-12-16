@@ -1,0 +1,16 @@
+// The k-meleon theme, compiled to dist/css/k-meleon.css. It sets the `--km-*` custom properties of the components and the look
+// rules that cannot be custom properties; the structure is in the stylesheets of the components. Every value is a token of
+// dot-stash.
+
+@use './tokens' as *;
+@use './modes';
+@use './editor';
+@use './content';
+@use './toolbar';
+
+// The tokens the theme reads, so that it works on a page that does not load the theme of dot-stash. With :where() they have no
+// specificity: the theme of dot-stash, a configured copy of it or a rule of the page (`:root { --ds-color-primary-base: … }`)
+// wins, wherever it loads. The groups the theme does not read (colorset, breakpoints, gradients, icons) are left out.
+:where(:root) {
+  @include ds-tokens(color, font-size, font-family, font-style, space, radius, focus);
+}

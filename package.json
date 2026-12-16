@@ -45,6 +45,7 @@
       "import": "./dist/text-types/*.js"
     },
     "./dist/*": "./dist/*",
+    "./scss/*": "./scss/*",
     "./package.json": "./package.json"
   },
   "repository": {
@@ -54,6 +55,8 @@
   "files": [
     "dist/",
     "loader/",
+    "scss/",
+    "!scss/**/*.spec.ts",
     "CHANGELOG.md"
   ],
   "engines": {
@@ -68,17 +71,20 @@
     }
   },
   "scripts": {
-    "build": "stencil build --docs && npm run build:text-types",
+    "prebuild": "node scripts/build-css.mjs --cache",
+    "build": "stencil build --docs && npm run build:text-types && npm run build:css",
+    "build:css": "node scripts/build-css.mjs",
     "build:text-types": "node scripts/build-text-types.mjs",
     "check:build": "node --preserve-symlinks --no-experimental-detect-module scripts/check-text-types.mjs",
+    "prestart": "node scripts/build-css.mjs --cache",
     "start": "stencil build --dev --watch --serve",
     "clean": "node -e \"for (const dir of ['dist', 'www', '.stencil', 'loader']) require('fs').rmSync(dir, { recursive: true, force: true })\"",
-    "test": "vitest run --project unit",
-    "test:watch": "vitest --project unit",
+    "test": "vitest run --project unit --project styles",
+    "test:watch": "vitest --project unit --project styles",
     "test:browser": "vitest run --project browser",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "lint:css": "stylelint \"src/**/*.scss\"",
+    "lint:css": "stylelint \"src/**/*.scss\" \"scss/**/*.scss\"",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,mts,scss,json,html,yml,yaml,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,mts,scss,json,html,yml,yaml,md}\""
