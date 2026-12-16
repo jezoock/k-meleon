@@ -1,0 +1,23 @@
+{
+  "name": "k-meleon-example-vue",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "k-meleon in Vue 3 on Vite",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@stencil/core": "^4.45.2",
+    "k-meleon": "file:../.pack/k-meleon.tgz",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "typescript": "~5.8.3",
+    "vite": "^8.3.4",
+    "vue-tsc": "^3.0.0"
+  }
+}

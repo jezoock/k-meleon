@@ -1,0 +1,27 @@
+{
+  "name": "k-meleon-example-angular",
+  "private": true,
+  "version": "0.0.0",
+  "description": "k-meleon in a standalone Angular application",
+  "scripts": {
+    "start": "ng serve",
+    "build": "ng build"
+  },
+  "dependencies": {
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/forms": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@stencil/core": "^4.45.2",
+    "k-meleon": "file:../.pack/k-meleon.tgz",
+    "rxjs": "^7.8.0",
+    "tslib": "^2.8.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.0",
+    "@angular/cli": "^22.3.0",
+    "@angular/compiler-cli": "^22.3.0",
+    "typescript": "~6.0.0"
+  }
+}

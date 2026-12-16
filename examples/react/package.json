@@ -1,0 +1,25 @@
+{
+  "name": "k-meleon-example-react",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "k-meleon in React 19 on Vite",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@stencil/core": "^4.45.2",
+    "k-meleon": "file:../.pack/k-meleon.tgz",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~5.8.3",
+    "vite": "^8.3.4"
+  }
+}

@@ -75,6 +75,8 @@
     "build": "stencil build --docs && npm run build:text-types && npm run build:css",
     "build:css": "node scripts/build-css.mjs",
     "build:text-types": "node scripts/build-text-types.mjs",
+    "examples": "node scripts/examples.mjs",
+    "test:examples": "node scripts/test-examples-mobile.mjs",
     "check:build": "node --preserve-symlinks --no-experimental-detect-module scripts/check-text-types.mjs",
     "prestart": "node scripts/build-css.mjs --cache",
     "start": "stencil build --dev --watch --serve",

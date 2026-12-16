@@ -24,3 +24,9 @@ $RECYCLE.BIN/
 Thumbs.db
 UserInterfaceState.xcuserstate
 .env
+
+# The examples (examples/README.md): the packed archive, what npm installs and what the builds write. Their lockfiles are
+# not committed: the archive has a new hash with every build (scripts/examples.mjs installs without one).
+examples/.pack/
+examples/*/package-lock.json
+examples/angular/.angular/

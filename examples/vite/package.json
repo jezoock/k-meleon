@@ -1,0 +1,20 @@
+{
+  "name": "k-meleon-example-vite",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "k-meleon in vanilla TypeScript on Vite, with the tree-shaken custom elements",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@stencil/core": "^4.45.2",
+    "k-meleon": "file:../.pack/k-meleon.tgz"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.3",
+    "vite": "^8.3.4"
+  }
+}

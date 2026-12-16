@@ -1,0 +1,23 @@
+/* The page of the example: nothing here is needed by k-meleon (its look is in k-meleon.css). */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+body {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+  background: var(--km-color-surface, canvas);
+  color: var(--km-color-text, canvastext);
+}
+form {
+  display: grid;
+  gap: 0.5rem;
+}
+pre {
+  min-height: 1.5em;
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px dashed currentcolor;
+  white-space: pre-wrap;
+}

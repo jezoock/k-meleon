@@ -1,0 +1,12 @@
+{
+  "name": "k-meleon-example-html",
+  "private": true,
+  "version": "0.0.0",
+  "description": "k-meleon in a plain HTML page: no build step, any static server",
+  "scripts": {
+    "start": "npx --yes serve --listen 5170 ."
+  },
+  "dependencies": {
+    "k-meleon": "file:../.pack/k-meleon.tgz"
+  }
+}
