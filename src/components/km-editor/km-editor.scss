@@ -9,6 +9,12 @@ km-editor {
   position: relative;
 }
 
+// A disabled editor is dimmed: the theme may style `--disabled` (the class of dot-stash's disabled controls) instead.
+km-editor.--disabled {
+  opacity: var(--km-editor-disabled-opacity, 0.5);
+  cursor: not-allowed;
+}
+
 // The editable element, created by the engine.
 .km-editor__content {
   position: relative;
@@ -33,6 +39,15 @@ km-editor {
   [draggable][contenteditable='false'] {
     user-select: text;
   }
+}
+
+// The placeholder: the engine marks the empty block (`data-placeholder`); the text is drawn over it, takes no room and
+// no pointer, and is not selectable nor part of the content.
+.km-editor__placeholder::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  pointer-events: none;
+  color: var(--km-editor-placeholder-color, GrayText);
 }
 
 // One paragraph per line: plain text has no space between paragraphs.

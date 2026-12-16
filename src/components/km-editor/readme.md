@@ -14,6 +14,8 @@
 
 - **Content**: `value` is a string in the syntax of the text type. This version has one type, `plain` (the default): the text, one paragraph per line (`\n` between them; `\r\n` and `\r` are read as `\n`). `value` gives back the string it was set to until the content changes, then the content written in the canonical form (`\n`). `getDocument()` and `setDocument()` give and take the content as JSON (`KmDocument`).
 - **Changes**: each change by the user (typing, pasting, a command, undo) emits `kmInput`, whose `detail.value` is written when it is read. A change from code (`value`, `setValue()`, `setDocument()`) emits nothing and starts the undo history again, unless its options say otherwise (`{ emit: true }`, `{ addToHistory: true }`); setting `value` to the value it already has does nothing, so a host can write back the value of each `kmInput`.
+- **Events**: see [Events](#events) below: `kmInput`, `kmChange` (the focus leaves with another value, as a native `change`), `kmFocus`, `kmBlur`, `kmSelectionChange`, `kmError`.
+- **States**: `readonly` (select and copy, no edit), `disabled`, `required`, `placeholder`; see [Forms](#forms).
 - **Commands**: `exec()` runs a command, `canExec()` tells whether it can run: `undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts. A command of this version that is not supported yet (`toggle-source`) rejects.
 - **Paste**: rich content (HTML) pastes as its text.
 - **Type**: `type` names the text type; a name other than `plain` emits `kmError` (`type-unknown`) and the editor stays plain text (the registry of text types comes later).
@@ -31,11 +33,47 @@
 
 Mod is Cmd on Apple platforms, Ctrl elsewhere.
 
+## Forms
+
+`<km-editor>` is a form-associated custom element (`ElementInternals`), as a `<textarea>`: it belongs to the form around it (or the one its `form` attribute names), and the browser asks it for its value, its validity and its state.
+
+```html
+<form>
+  <label for="body">Message</label>
+  <km-editor id="body" name="body" required placeholder="Write here" labels='{"valueMissing": "Write a message."}'></km-editor>
+  <button>Send</button>
+</form>
+```
+
+- **Value**: the form data has `value` under `name` (the string in the syntax of the type: for `plain`, the lines joined by `\n`), as it is when the form is submitted; an editor without a `name`, or disabled, submits nothing. A `readonly` editor is submitted. The form value is written after each change, so a very large document pays for it at each keystroke (the string is cached for the next reader).
+- **`required`**: an empty editor (one empty block; a blank line is content) is invalid: `validity.valueMissing`, and `validationMessage` (the message of the browser for a required `textarea`, in its language, or `labels.valueMissing`). A submission is blocked; the browser shows the message at the editable element, which gets the focus. `checkValidity()` and `reportValidity()` do what the methods of a native control do, but, as every method of a Stencil component, they return a promise. A `readonly` or disabled editor is not validated (`willValidate` is `false`), as a native field.
+- **Invalid state shown**: the `--invalid` class, `:state(user-invalid)` and `aria-invalid="true"` come after an `invalid` event (a submission, `checkValidity()`, `reportValidity()`) or a change by the user, while the editor is empty and required, until a form reset. Before that, a required empty editor has `aria-invalid="false"`, so that the page is not announced as invalid from the start.
+- **Reset**: a form reset gives back the value the editor had before the first change by the user (as the default value of a `textarea`): the value of the `value` attribute, or the last one set from code before that change. It emits nothing and starts the undo history again, and the invalid state is not shown any more.
+- **Restore**: when the browser gives back a state (history navigation, autofill), the editor takes it as its value, without events.
+- **Disabled**: with the `disabled` attribute or property, or inside a disabled `<fieldset>` (the property stays as it is). A disabled editor shows `--disabled` (dimmed: `--km-editor-disabled-opacity`), cannot be edited nor focused, and loses the focus it had.
+- **Read-only**: `readonly` keeps the editor in the Tab order, its content selectable (mouse, Shift+arrows, Mod+A selects the content of the editor, not the page) and copyable; typing, pasting, cutting and the other edit keys do nothing. The `--readonly` class is on the element. The value can still be set from code. Code keeps its power over the content, as with a native read-only `textarea`, whose value a script can set: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.
+- **Placeholder**: `placeholder` is shown while the document is empty (a single empty block), by the stylesheet from a `data-placeholder` attribute of that block: it is not in the document nor in `value`, cannot be selected nor clicked, and is `aria-placeholder` of the editable element. The `--empty` class is on the element while it is empty. Style it with `--km-editor-placeholder-color`.
+- **Events**: `kmChange` once when the editable element loses focus with a value different from the one it had when it got focus (a change undone does not count), before `kmBlur`; a change from code that does not emit (`value`, `setValue()`, a form reset) during the focus becomes the value the focus is compared with, so it gives none; an editor removed from the document while it has the focus does not make up a `kmChange` (the event comes only if the browser fires the focus events of a removed element, as Chromium does), and its focus session is over; none for a change from code, unless `emit: true` (then `kmChange` follows `kmInput`, at once if the editor has not the focus, else when it loses it). `kmFocus` and `kmBlur` for the editable element (they bubble, unlike `focus` and `blur`). `kmSelectionChange`: `detail.selection` has `anchor`, `head`, `from`, `to`, `empty`, the names of the active `marks` and the `block` of the caret; the selection moves with typing too, and a change from code does not emit it.
+- **Focus**: `setFocus()` and `focus()` on the element put the focus in the editable element (`setFocus({ at: 'end' })` also moves the caret); a click on a `<label>` of the editor does the same, and so does a click on the padding of the element.
+
+## Accessibility
+
+The editable element (`.km-editor__content`, in the light DOM) is the control; the `<km-editor>` element delegates its focus to it (it has `tabindex="-1"` only so that `focus()` and a click on it land in the editable element; it is not in the Tab order).
+
+| Part                         | Role      | Properties                                                                                                             |
+| ---------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Editable element             | `textbox` | `aria-multiline="true"`, `aria-readonly`, `aria-disabled`, `aria-required`, `aria-invalid`, `aria-placeholder`, a name |
+
+- **Name** (required): the `label` property (`aria-label`); else a `<label>` element associated with the editor (`<label for="<id of the editor>">`, as `aria-labelledby`, or a `<label>` around it, its text without the editor's own, as `aria-label`); a click on the label focuses the editor. The labels are read at each render and when the editor gets the focus, so one added later names it from then on.
+- **States**: `aria-readonly="true"` while `readonly`; `aria-disabled="true"` while disabled, and then no `tabindex` nor `contenteditable`; `aria-required="true"` while `required` (not disabled); `aria-invalid` as described in [Forms](#forms) (`"false"` while required and empty, until the user should see it, then `"true"`); `aria-placeholder` with `placeholder`.
+- **Keys**: those of [Keyboard](#keyboard) (Tab is not used by the editor: it moves the focus out, Shift+Tab backwards). In a `readonly` editor only Mod+A (select the content), the arrows with Shift, and Mod+C act. The commands run from code (`exec()`, `undo()`, `redo()`) are not keys: they work in a read-only editor too.
+- **Focus**: the editable element is the only tab stop of the editor (`tabindex="0"` while enabled, also when read-only); the focus outline is the browser's, on that element.
+
 ## Styling
 
-- **Classes**: `km-editor` on `<km-editor>`, and `km-editor--<type>` (`km-editor--plain`); `km-editor__surface`, the element the editable element is in; `km-editor__content`, the editable element (`contenteditable`), created by the editing engine: style it, but do not change its content or attributes.
+- **Classes**: `km-editor` on `<km-editor>`, and `km-editor--<type>` (`km-editor--plain`); the states, as the controls of dot-stash have them: `--disabled`, `--readonly`, `--invalid` (see [Forms](#forms)), `--empty`; `:state(user-invalid)` is the same as `--invalid` for a stylesheet that does not use the classes; `km-editor__surface`, the element the editable element is in; `km-editor__content`, the editable element (`contenteditable`), created by the editing engine: style it, but do not change its content or attributes; `km-editor__placeholder`, the empty block while the placeholder is shown.
 - **Structure** (`km-editor.scss`): a block box; the editable element keeps spaces and line ends as typed (`white-space: break-spaces`), and plain text has no space between its paragraphs.
-- **Custom properties**: `--km-editor-min-height` (default `1lh`), the height of an empty editor; `--km-editor-selected-node-outline` (default `2px solid Highlight`), the outline of a selected element of the content (an image, in the text types that have them).
+- **Custom properties**: `--km-editor-min-height` (default `1lh`), the height of an empty editor; `--km-editor-placeholder-color` (default `GrayText`); `--km-editor-disabled-opacity` (default `0.5`); `--km-editor-selected-node-outline` (default `2px solid Highlight`), the outline of a selected element of the content (an image, in the text types that have them).
 
 <!-- Auto Generated Below -->
 
@@ -46,23 +84,39 @@ A text editor, for plain text and, as plugins, other kinds of text (text types).
 the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
 Each change by the user emits `kmInput`; a change from code (`value`, `setValue()`, `setDocument()`) does not, and starts
 the undo history again, unless its options say otherwise.
+It is a form field, as a `textarea`: form-associated (`name`, `required`, `disabled`, a disabled `<fieldset>`, a form
+reset), it submits its `value`, and a `<label>` names it. Its editable element is a `textbox` (`aria-multiline`).
 Light DOM, as every component of dot-stash: the theme styles it from the page. The editable element
 (`.km-editor__content`) belongs to the editing engine: do not change its content.
 
 ## Properties
 
-| Property | Attribute | Description                                                                                                                                                                                                                                                                                                                                                                                                                       | Type     | Default     |
-| -------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------- |
-| `type`   | `type`    | The name of the text type. Default `plain`, the only type of this version: any other name emits `kmError` (`type-unknown`), and the editor stays plain text.                                                                                                                                                                                                                                                                      | `string` | `'plain'`   |
-| `value`  | `value`   | The content, in the syntax of the text type: for `plain`, the text, one paragraph per line. It is the string it was set to until the content changes, then the content written in the canonical form of the syntax (written when read). Setting it replaces the content without `kmInput` and starts the undo history again (`setValue()` has options); setting the value it already has does nothing. Default: the empty string. | `string` | `undefined` |
+| Property            | Attribute            | Description                                                                                                                                                                                                                                                                                                                                                                                                                       | Type                     | Default     |
+| ------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------- |
+| `disabled`          | `disabled`           | The user cannot edit nor focus the editor (`aria-disabled`, the `--disabled` class), and its value is not submitted. A disabled `<fieldset>` around it disables it too, without changing this prop.                                                                                                                                                                                                                               | `boolean`                | `undefined` |
+| `label`             | `label`              | The accessible name of the editable element (`aria-label`). Without it, a `<label>` element names the editor: `<label for="<id of the editor>">` or a `<label>` around it (a click on it focuses the editor).                                                                                                                                                                                                                     | `string`                 | `undefined` |
+| `labels`            | `labels`             | The texts of the editor, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte."}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own.                                                                                                                                                                                                                      | `EditorLabels \| string` | `{}`        |
+| `name`              | `name`               | The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing).                                                                                                                                                                                                                                                                                                           | `string`                 | `undefined` |
+| `placeholder`       | `placeholder`        | Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`). It is not part of the content: it is not in `value`, and the document does not have it.                                                                                                                                                                                                                         | `string`                 | `undefined` |
+| `readonly`          | `readonly`           | The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.                                          | `boolean`                | `undefined` |
+| `required`          | `required`           | The editor must not be empty for its form to be submitted (`valueMissing`, `aria-required`): the browser shows a message at the editable element, which gets the focus. Not while it is `readonly` or disabled, as for a native field.                                                                                                                                                                                            | `boolean`                | `undefined` |
+| `type`              | `type`               | The name of the text type. Default `plain`, the only type of this version: any other name emits `kmError` (`type-unknown`), and the editor stays plain text.                                                                                                                                                                                                                                                                      | `string`                 | `'plain'`   |
+| `validationMessage` | `validation-message` | The message of an invalid editor, as the `validationMessage` of a native control (read-only): `labels.valueMissing`, else the browser's own.                                                                                                                                                                                                                                                                                      | `string`                 | `undefined` |
+| `validity`          | --                   | The validity of the editor, as the `validity` of a native control (read-only; once the component is loaded).                                                                                                                                                                                                                                                                                                                      | `ValidityState`          | `undefined` |
+| `value`             | `value`              | The content, in the syntax of the text type: for `plain`, the text, one paragraph per line. It is the string it was set to until the content changes, then the content written in the canonical form of the syntax (written when read). Setting it replaces the content without `kmInput` and starts the undo history again (`setValue()` has options); setting the value it already has does nothing. Default: the empty string. | `string`                 | `undefined` |
+| `willValidate`      | `will-validate`      | Whether the form validates the editor (read-only), as the browser tells it: not while it is disabled (its `disabled`, or a disabled fieldset) or `readonly`.                                                                                                                                                                                                                                                                      | `boolean`                | `undefined` |
 
 
 ## Events
 
-| Event     | Description                                                                                                       | Type                             |
-| --------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `kmError` | Something failed without an exception to catch: an unknown text type, content the type does not allow.            | `CustomEvent<EditorErrorDetail>` |
-| `kmInput` | After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value. | `CustomEvent<ValueChangeDetail>` |
+| Event               | Description                                                                                                                                         | Type                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `kmBlur`            | The editable element lost the focus.                                                                                                                | `CustomEvent<void>`                  |
+| `kmChange`          | The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value. | `CustomEvent<ValueChangeDetail>`     |
+| `kmError`           | Something failed without an exception to catch: an unknown text type, content the type does not allow.                                              | `CustomEvent<EditorErrorDetail>`     |
+| `kmFocus`           | The editable element got the focus.                                                                                                                 | `CustomEvent<void>`                  |
+| `kmInput`           | After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.                                   | `CustomEvent<ValueChangeDetail>`     |
+| `kmSelectionChange` | The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.                                 | `CustomEvent<SelectionChangeDetail>` |
 
 
 ## Methods
@@ -77,6 +131,16 @@ Whether a command can run now.
 | --------- | -------------------------------------- | ----------- |
 | `command` | `string`                               |             |
 | `args`    | `{ readonly [x: string]: JsonValue; }` |             |
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
+### `checkValidity() => Promise<boolean>`
+
+Whether the editor is valid; an invalid editor gets an `invalid` event (as the `checkValidity()` of a native control, but asynchronous).
 
 #### Returns
 
@@ -133,6 +197,16 @@ Type: `Promise<boolean>`
 
 
 
+### `reportValidity() => Promise<boolean>`
+
+As `checkValidity()`, and the browser shows the message of an invalid editor, at its editable element, which takes the focus.
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
 ### `setDocument(document: KmDocument, options?: SetContentOptions) => Promise<void>`
 
 Replaces the content with a JSON document, with the options of `setValue()`. What the schema of the text type does not
@@ -153,7 +227,7 @@ Type: `Promise<void>`
 
 ### `setFocus(options?: { at?: "start" | "end"; }) => Promise<void>`
 
-Focuses the editable element; `at` puts the caret at the start or the end of the content.
+Focuses the editable element; `at` puts the caret at the start or the end of the content. Nothing happens while the editor is disabled.
 
 #### Parameters
 
@@ -194,6 +268,13 @@ Undoes the last change; `false` when there is none.
 Type: `Promise<boolean>`
 
 
+
+
+## Custom States
+
+| State                  | Initial Value | Description                                                                                                                                    |
+| ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `:state(user-invalid)` | `false`       | The editor is invalid (`required` and empty) and the user should see it: after an `invalid` event or a change by the user, until a form reset. |
 
 
 ----------------------------------------------

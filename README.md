@@ -8,7 +8,7 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 ## Status
 
-Early: `<km-editor>` edits plain text (KM-03); form association, accessibility, the other text types and the toolbar come next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03) and is a form field with its events, states and accessibility (KM-04); the other text types and the toolbar come next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 ## Architecture
 
@@ -49,6 +49,28 @@ console.log(editor.value, await editor.getDocument()); // the string, and the JS
 ```
 
 See [the readme of km-editor](src/components/km-editor/readme.md) for its properties, methods, events, keys and styling.
+
+### Forms
+
+`<km-editor>` is a form field, as a `<textarea>`: with a `name`, its form submits its `value` (the string in the syntax of its text type). It can be `required` (an empty editor blocks the submission, with the message of the browser, or `labels.valueMissing`), `readonly` (selectable and copyable, submitted; code can still change its content, as with a native read-only field), `disabled` (or in a disabled `<fieldset>`: not editable, not focusable, not submitted), and show a `placeholder` while it is empty. A form reset gives back the value it had before the first change by the user. A `<label>` (`for` it, or around it) names it, and a click on the label focuses it.
+
+```html
+<form>
+  <label for="message">Message</label>
+  <km-editor id="message" name="message" required placeholder="Write here"></km-editor>
+  <button>Send</button>
+</form>
+```
+
+```js
+editor.addEventListener('kmChange', event => save(event.detail.value)); // the focus left with another value, as a native change
+editor.addEventListener('kmFocus', () => {});
+editor.addEventListener('kmBlur', () => {});
+editor.addEventListener('kmSelectionChange', event => console.log(event.detail.selection));
+await editor.reportValidity(); // as a native control, but asynchronous
+```
+
+The classes `--disabled`, `--readonly`, `--invalid` and `--empty`, and `:state(user-invalid)`, are the hooks of the theme. Details, and the accessibility of the editor (role `textbox`, `aria-multiline`, its name), are in [the readme of km-editor](src/components/km-editor/readme.md#forms).
 
 ### With a script tag
 

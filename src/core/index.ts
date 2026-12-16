@@ -30,6 +30,7 @@ export type {
   EditorErrorCode,
   EditorErrorDetail,
   EditorEventMap,
+  EditorLabels,
   EditorMethods,
   EditorMode,
   EditorProperties,

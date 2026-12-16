@@ -1,4 +1,23 @@
+import { commands } from 'vitest/browser';
+import type { AccessibleNode } from '../../vitest.config.mts';
+
 // The helpers of the browser tests (Chromium, with the build of the components: test/setup/browser.ts).
+
+declare module 'vitest/browser' {
+  interface BrowserCommands {
+    /** The node of an element in the accessibility tree of Chromium (CDP), `null` when it is not in the tree. */
+    accessibleNode: (selector: string) => Promise<AccessibleNode | null>;
+  }
+}
+
+export type { AccessibleNode };
+
+/**
+ * The node of the first element that matches a selector in the accessibility tree of Chromium, as assistive technologies
+ * get it: `role`, `name`, `description` and `properties` (`invalid`, `required`, `readonly`, `disabled`, `multiline`…).
+ * `null` when the element is not in the tree.
+ */
+export const accessibleNode = (selector: string) => commands.accessibleNode(selector);
 
 /** A component element: the method the Stencil runtime adds to it. */
 type ComponentElement = HTMLElement & { componentOnReady?: () => Promise<unknown> };

@@ -1,18 +1,55 @@
-import { Component, Element, Event, EventEmitter, Host, Method, Prop, Watch, h } from '@stencil/core';
-import type { CommandArgs, CommandId, EditorErrorDetail, KmDocument, SetContentOptions, TextType, TextTypeName, ValueChangeDetail } from '../../core';
+import { AttachInternals, Component, Element, Event, EventEmitter, Host, Listen, Method, Prop, State, Watch, h } from '@stencil/core';
+import type {
+  CommandArgs,
+  CommandId,
+  EditorErrorDetail,
+  EditorLabels,
+  KmDocument,
+  SelectionChangeDetail,
+  SelectionInfo,
+  SetContentOptions,
+  TextType,
+  TextTypeName,
+  ValueChangeDetail,
+} from '../../core';
 import { EditorEngine } from '../../engine';
-import type { ContentChange } from '../../engine';
+import type { ContentChange, ContentSnapshot } from '../../engine';
 import { plain } from '../../types/plain';
+import {
+  checkValidity,
+  getLabelIds,
+  getLabels,
+  getLabelText,
+  getValidationMessage,
+  getValidity,
+  getValueMissingMessage,
+  getWillValidate,
+  reportValidity,
+  resolveLabels,
+  setCustomState,
+  setFormValue,
+  setValueMissing,
+} from './form';
 
 /** The text types this version knows: `plain` only (the registry comes with KM-05). */
 // A Map, not an object: a name such as `constructor` is not a type.
 const TEXT_TYPES: ReadonlyMap<TextTypeName, TextType> = new Map([['plain', plain]]);
+
+/** The custom state of an editor whose invalid state the user should see (`:state(user-invalid)`). */
+const USER_INVALID_STATE = 'user-invalid';
+
+/** The class of the editable element, created by the engine. */
+const CONTENT_SELECTOR = '.km-editor__content';
+
+let nextId = 0;
 
 /**
  * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
  * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
  * Each change by the user emits `kmInput`; a change from code (`value`, `setValue()`, `setDocument()`) does not, and starts
  * the undo history again, unless its options say otherwise.
+ * It is a form field, as a `textarea`: form-associated (`name`, `required`, `disabled`, a disabled `<fieldset>`, a form
+ * reset), it submits its `value`, and a `<label>` names it. Its editable element is a `textbox` (`aria-multiline`).
  * Light DOM, as every component of dot-stash: the theme styles it from the page. The editable element
  * (`.km-editor__content`) belongs to the editing engine: do not change its content.
  */
@@ -20,9 +57,20 @@ const TEXT_TYPES: ReadonlyMap<TextTypeName, TextType> = new Map([['plain', plain
   tag: 'km-editor',
   styleUrl: 'km-editor.scss',
   shadow: false,
+  formAssociated: true,
 })
 export class KmEditor {
   @Element() hostContainer: HTMLKmEditorElement;
+
+  @AttachInternals({
+    states: {
+      /** The editor is invalid (`required` and empty) and the user should see it: after an `invalid` event or a change by the user, until a form reset. */
+      'user-invalid': false,
+    },
+  })
+  internals: ElementInternals;
+
+  private readonly rootId = `km-editor-${++nextId}`;
 
   /** The value set before the editor exists. */
   private pendingValue = '';
@@ -52,11 +100,97 @@ export class KmEditor {
    */
   @Prop() type: TextTypeName = 'plain';
 
+  /** The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing). */
+  @Prop({ reflect: true }) name: string;
+
+  /**
+   * Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`).
+   * It is not part of the content: it is not in `value`, and the document does not have it.
+   */
+  @Prop() placeholder: string;
+
+  /**
+   * The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is
+   * submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its
+   * power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()`
+   * and `redo()` still change it.
+   */
+  @Prop({ reflect: true }) readonly: boolean;
+
+  /**
+   * The user cannot edit nor focus the editor (`aria-disabled`, the `--disabled` class), and its value is not submitted.
+   * A disabled `<fieldset>` around it disables it too, without changing this prop.
+   */
+  @Prop({ reflect: true }) disabled: boolean;
+
+  /**
+   * The editor must not be empty for its form to be submitted (`valueMissing`, `aria-required`): the browser shows a
+   * message at the editable element, which gets the focus. Not while it is `readonly` or disabled, as for a native field.
+   */
+  @Prop({ reflect: true }) required: boolean;
+
+  /**
+   * The accessible name of the editable element (`aria-label`). Without it, a `<label>` element names the editor:
+   * `<label for="<id of the editor>">` or a `<label>` around it (a click on it focuses the editor).
+   */
+  @Prop() label: string;
+
+  /**
+   * The texts of the editor, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte."}`).
+   * `valueMissing`: the message of a required editor left empty, instead of the browser's own.
+   */
+  @Prop() labels: EditorLabels | string = {};
+
+  /** The validity of the editor, as the `validity` of a native control (read-only; once the component is loaded). */
+  @Prop() get validity(): ValidityState {
+    return getValidity(this.internals);
+  }
+
+  /** The message of an invalid editor, as the `validationMessage` of a native control (read-only): `labels.valueMissing`, else the browser's own. */
+  @Prop() get validationMessage(): string {
+    return getValidationMessage(this.internals);
+  }
+
+  /** Whether the form validates the editor (read-only), as the browser tells it: not while it is disabled (its `disabled`, or a disabled fieldset) or `readonly`. */
+  @Prop() get willValidate(): boolean {
+    return getWillValidate(this.internals);
+  }
+
+  /** Disabled by its form: a disabled `<fieldset>` around it, or its own `disabled` attribute (`formDisabledCallback`). */
+  @State() formDisabled = false;
+  /** Whether the validity is shown (`aria-invalid`, `--invalid`): after an `invalid` event or a change by the user, until a form reset. */
+  @State() isValidityShown = false;
+  /** Whether the document is empty (one empty block). */
+  @State() isEmpty = true;
+
+  /** The value a form reset gives back: the one set before the first edit by the user (as the default value of a `textarea`). */
+  private defaultValue = '';
+  /** Whether the user changed the content since the load or the last reset. */
+  private userEdited = false;
+  /** The focus the editable element has now: the content when it got it, and whether the value may have changed since. */
+  private focusSession: { snapshot: ContentSnapshot; changed: boolean } | undefined;
+  /** Whether the value is being put back by a form reset or a restore: it is not a new default value. */
+  private restoring = false;
+  /** The attributes last given to the editable element, as text. */
+  private contentAttributes = '';
+
   /** The active text type: the one the content is read and written in (always `plain` until the registry, KM-05). */
   private activeType: TextType = plain;
 
   /** After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmInput: EventEmitter<ValueChangeDetail>;
+
+  /** The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value. */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmChange: EventEmitter<ValueChangeDetail>;
+
+  /** The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where. */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmSelectionChange: EventEmitter<SelectionChangeDetail>;
+
+  /** The editable element got the focus. */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmFocus: EventEmitter<void>;
+
+  /** The editable element lost the focus. */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmBlur: EventEmitter<void>;
 
   /** Something failed without an exception to catch: an unknown text type, content the type does not allow. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmError: EventEmitter<EditorErrorDetail>;
@@ -66,6 +200,13 @@ export class KmEditor {
   componentWillLoad() {
     this.typeWatcher(this.type);
     this.ensureEngine();
+    this.isEmpty = this.engine.isEmpty;
+    this.updateFormState();
+  }
+
+  /** The state of the content the properties decide: its attributes, whether it can be edited, its placeholder. */
+  componentDidRender() {
+    this.syncContent();
   }
 
   componentDidLoad() {
@@ -79,19 +220,33 @@ export class KmEditor {
 
   /** Out of the document: the view goes (its listeners with it); the content, selection and history stay. */
   disconnectedCallback() {
+    this.focusSession = undefined;
     this.engine?.unmount();
   }
 
   private mount() {
-    if (this.engine && this.surface && this.hostContainer.isConnected) this.engine.mount(this.surface);
+    if (this.engine && this.surface && this.hostContainer.isConnected) {
+      this.engine.mount(this.surface);
+      // The editable element exists now: its attributes, and the anchor of the validity.
+      this.contentAttributes = '';
+      this.syncContent();
+      this.updateFormState();
+    }
+  }
+
+  /** The editable element, once the engine has mounted. */
+  private get content(): HTMLElement | null {
+    return this.hostContainer.querySelector<HTMLElement>(CONTENT_SELECTOR);
   }
 
   /** The engine, created on first use with the value set so far (a method can be called before the element loads). */
   private ensureEngine(): EditorEngine {
+    if (!this.engine) this.defaultValue = this.pendingValue;
     this.engine ??= new EditorEngine({
       textType: this.activeType,
       value: this.pendingValue,
       onChange: this.changeHandler,
+      onSelectionChange: this.selectionHandler,
       onContentDropped: losses =>
         this.kmError.emit({
           code: 'content-dropped',
@@ -104,13 +259,35 @@ export class KmEditor {
   }
 
   private changeHandler = (change: ContentChange) => {
-    if (!change.emit) return;
+    if (change.origin === 'user') {
+      this.userEdited = true;
+      // Changed by the user: its validity shows (as :user-invalid).
+      this.isValidityShown = true;
+    } else if (!this.userEdited && !this.restoring) {
+      // A value from code before the first edit is the default one (not the one a form reset or a restore puts back).
+      this.defaultValue = change.value;
+    }
+    this.isEmpty = this.engine.isEmpty;
+    this.updateFormState();
+    if (!change.emit) {
+      // A change from code that does not emit (a value, a form reset, a restore) is not one the user commits: it is the value the
+      // focus session compares with from now on.
+      if (change.origin === 'api' && this.focusSession) this.focusSession = { snapshot: this.engine.snapshot(), changed: false };
+      return;
+    }
     // The value is written when the listener reads it.
     this.kmInput.emit({
       get value() {
         return change.value;
       },
     });
+    // The change is to be committed when the focus leaves; without the focus, it is at once.
+    if (this.focusSession) this.focusSession.changed = true;
+    else this.kmChange.emit({ value: change.value });
+  };
+
+  private selectionHandler = (selection: SelectionInfo) => {
+    this.kmSelectionChange.emit({ selection });
   };
 
   @Watch('type')
@@ -183,18 +360,222 @@ export class KmEditor {
     return this.ensureEngine().redo();
   }
 
-  /** Focuses the editable element; `at` puts the caret at the start or the end of the content. */
+  /** Whether the editor is valid; an invalid editor gets an `invalid` event (as the `checkValidity()` of a native control, but asynchronous). */
+  @Method()
+  async checkValidity(): Promise<boolean> {
+    this.updateFormState();
+    return checkValidity(this.internals);
+  }
+
+  /** As `checkValidity()`, and the browser shows the message of an invalid editor, at its editable element, which takes the focus. */
+  @Method()
+  async reportValidity(): Promise<boolean> {
+    this.updateFormState();
+    return reportValidity(this.internals);
+  }
+
+  /** Focuses the editable element; `at` puts the caret at the start or the end of the content. Nothing happens while the editor is disabled. */
   @Method()
   async setFocus(options?: { at?: 'start' | 'end' }): Promise<void> {
-    this.ensureEngine().focus(options?.at);
+    if (!this.isDisabled) this.ensureEngine().focus(options?.at);
+  }
+
+  //#endregion
+
+  //#region FORM
+
+  /** Disabled by its own prop, or by its form (a disabled `<fieldset>`). */
+  private get isDisabled(): boolean {
+    return !!(this.disabled || this.formDisabled);
+  }
+
+  /** Required, empty, and the user could fill it: not disabled nor read-only. */
+  private get isValueMissing(): boolean {
+    return !!this.required && this.isEmpty && !this.isDisabled && !this.readonly;
+  }
+
+  @Watch('required')
+  @Watch('readonly')
+  @Watch('disabled')
+  @Watch('labels')
+  @Watch('formDisabled')
+  @Watch('isValidityShown')
+  formStateWatcher() {
+    this.updateFormState();
+  }
+
+  /** The form value (none while disabled; the state the browser restores is the value), the validity and the custom state. */
+  private updateFormState() {
+    if (!this.engine) return;
+    const value = this.engine.getValue();
+    const isMissing = this.isValueMissing;
+    setFormValue(this.internals, this.isDisabled ? null : value, value);
+    setValueMissing(this.internals, this.hostContainer, isMissing, resolveLabels(this.labels).valueMissing || getValueMissingMessage(), this.content);
+    setCustomState(this.internals, USER_INVALID_STATE, this.isValidityShown && isMissing);
+  }
+
+  /** A form reset: the value set before the first edit, and the validity no longer shown. */
+  formResetCallback() {
+    // The engine first: it takes the default value from the value set so far.
+    this.ensureEngine();
+    this.userEdited = false;
+    this.isValidityShown = false;
+    this.putBack(this.defaultValue);
+  }
+
+  /** Sets the value for a reset or a restore, which leave the default value as it is. */
+  private putBack(value: string) {
+    this.restoring = true;
+    try {
+      this.ensureEngine().setValue(value);
+    } finally {
+      this.restoring = false;
+    }
+  }
+
+  /** The browser gives back the value (history navigation, autofill). */
+  formStateRestoreCallback(state: unknown) {
+    if (typeof state === 'string') this.putBack(state);
+  }
+
+  /** A disabled `<fieldset>` around the editor, or its own `disabled` attribute. */
+  formDisabledCallback(isDisabled: boolean) {
+    this.formDisabled = isDisabled;
+  }
+
+  /** `checkValidity()` or `reportValidity()` of the editor or of its form, or a submission, found it invalid: it shows it. */
+  @Listen('invalid')
+  invalidHandler({ target }: { target: EventTarget | null }) {
+    if (target === this.hostContainer) this.isValidityShown = true;
+  }
+
+  //#endregion
+
+  //#region FOCUS AND ACCESSIBILITY
+
+  /** The focus enters the editable element: a session of the focus starts. The element itself delegates its focus to it. */
+  @Listen('focusin')
+  focusInHandler(event: FocusEvent) {
+    if (event.target === this.hostContainer) {
+      if (!this.isDisabled) this.ensureEngine().focus();
+      return;
+    }
+    if (event.target !== this.content || this.focusSession) return;
+    this.focusSession = { snapshot: this.ensureEngine().snapshot(), changed: false };
+    // A label may have come since the last render.
+    this.syncContent();
+    this.kmFocus.emit();
+  }
+
+  /** The focus leaves the editable element: `kmChange` when the user changed the value since it got it, then `kmBlur`. */
+  @Listen('focusout')
+  focusOutHandler(event: FocusEvent) {
+    if (event.target !== this.content) return;
+    // The focus goes to the element itself (a click on its padding), which gives it back: the session goes on.
+    if (event.relatedTarget === this.hostContainer) return;
+    const session = this.focusSession;
+    this.focusSession = undefined;
+    if (session?.changed && this.engine.differsFrom(session.snapshot)) this.kmChange.emit({ value: this.engine.getValue() });
+    this.kmBlur.emit();
+  }
+
+  /**
+   * A press on the element itself (its padding) would move the focus to it, and out of the editable element: the editable
+   * element keeps it, or takes it.
+   */
+  @Listen('mousedown')
+  hostMouseDownHandler(event: MouseEvent) {
+    if (event.target !== this.hostContainer || this.isDisabled) return;
+    event.preventDefault();
+    this.ensureEngine().focus();
+  }
+
+  /** A click on the element itself, not on its content: its `<label>` was clicked, or its padding. The editable element takes the focus. */
+  @Listen('click')
+  hostClickHandler(event: MouseEvent) {
+    if (event.target === this.hostContainer && !this.isDisabled) this.ensureEngine().focus();
+  }
+
+  /** Select all in a read-only editor selects its content only (the browser would select the page). */
+  @Listen('keydown')
+  keyDownHandler(event: KeyboardEvent) {
+    const content = this.content;
+    if (
+      this.readonly &&
+      !this.isDisabled &&
+      event.target === content &&
+      content &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'a'
+    ) {
+      event.preventDefault();
+      content.ownerDocument.getSelection()?.selectAllChildren(content);
+    }
+  }
+
+  /**
+   * Gives the editable element what the properties decide: whether it can be edited, its placeholder, and its attributes:
+   * the role, and the ARIA states and name. The element is the engine's: it is set through it.
+   */
+  private syncContent() {
+    const engine = this.engine;
+    const content = this.content;
+    if (!engine || !content) return;
+    const isDisabled = this.isDisabled;
+    const isMissing = this.isValueMissing;
+    const attributes: Record<string, string> = { 'role': 'textbox', 'aria-multiline': 'true' };
+
+    // The name: `label`, else the `<label>` elements (the ids of those that are not around the editor; the text of those that are).
+    const labels = this.label ? [] : getLabels(this.internals);
+    const around = labels.filter(label => label.contains(this.hostContainer));
+    const labelIds = around.length ? undefined : getLabelIds(labels, this.rootId);
+    const labelText = around
+      .map(label => getLabelText(label, this.hostContainer))
+      .filter(Boolean)
+      .join(' ');
+    if (this.label) attributes['aria-label'] = this.label;
+    else if (labelIds) attributes['aria-labelledby'] = labelIds;
+    else if (labelText) attributes['aria-label'] = labelText;
+
+    if (this.placeholder) attributes['aria-placeholder'] = this.placeholder;
+    if (isDisabled) attributes['aria-disabled'] = 'true';
+    else attributes.tabindex = '0';
+    if (this.readonly && !isDisabled) attributes['aria-readonly'] = 'true';
+    if (this.required && !isDisabled) attributes['aria-required'] = 'true';
+    // Invalid but not shown yet: "false", as the browser would tell assistive technologies it is invalid from the start.
+    if (isMissing) attributes['aria-invalid'] = this.isValidityShown ? 'true' : 'false';
+
+    const text = JSON.stringify(attributes);
+    if (text !== this.contentAttributes) {
+      this.contentAttributes = text;
+      engine.setAttributes(attributes);
+    }
+    engine.setEditable(!isDisabled && !this.readonly);
+    engine.setPlaceholder(this.placeholder);
+    // A disabled editor cannot keep the focus.
+    if (isDisabled && content.ownerDocument.activeElement === content) content.blur();
   }
 
   //#endregion
 
   render() {
     const type = this.activeType;
+    const isDisabled = this.isDisabled;
     return (
-      <Host class={`km-editor ${type.className ?? `km-editor--${type.name}`}`}>
+      <Host
+        class={{
+          'km-editor': true,
+          [type.className ?? `km-editor--${type.name}`]: true,
+          '--disabled': isDisabled,
+          '--readonly': !!this.readonly && !isDisabled,
+          '--invalid': this.isValidityShown && this.isValueMissing,
+          '--empty': this.isEmpty,
+        }}
+        // The element takes the focus (a script's `focus()`, a click on its padding) and gives it to the editable element.
+        tabindex={isDisabled ? undefined : '-1'}
+      >
         {/* Stencil renders no child in the surface: the engine owns what is in it. */}
         <div class="km-editor__surface" ref={element => (this.surface = element)}></div>
       </Host>

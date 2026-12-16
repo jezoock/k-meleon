@@ -5,14 +5,16 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
-import { CommandArgs, CommandId, EditorErrorDetail, KmDocument, SetContentOptions, TextTypeName, ValueChangeDetail } from "./core";
-export { CommandArgs, CommandId, EditorErrorDetail, KmDocument, SetContentOptions, TextTypeName, ValueChangeDetail } from "./core";
+import { CommandArgs, CommandId, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, ValueChangeDetail } from "./core";
+export { CommandArgs, CommandId, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, ValueChangeDetail } from "./core";
 export namespace Components {
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
      * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
      * Each change by the user emits `kmInput`; a change from code (`value`, `setValue()`, `setDocument()`) does not, and starts
      * the undo history again, unless its options say otherwise.
+     * It is a form field, as a `textarea`: form-associated (`name`, `required`, `disabled`, a disabled `<fieldset>`, a form
+     * reset), it submits its `value`, and a `<label>` names it. Its editable element is a `textbox` (`aria-multiline`).
      * Light DOM, as every component of dot-stash: the theme styles it from the page. The editable element
      * (`.km-editor__content`) belongs to the editing engine: do not change its content.
      */
@@ -21,6 +23,14 @@ export namespace Components {
           * Whether a command can run now.
          */
         "canExec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
+        /**
+          * Whether the editor is valid; an invalid editor gets an `invalid` event (as the `checkValidity()` of a native control, but asynchronous).
+         */
+        "checkValidity": () => Promise<boolean>;
+        /**
+          * The user cannot edit nor focus the editor (`aria-disabled`, the `--disabled` class), and its value is not submitted. A disabled `<fieldset>` around it disables it too, without changing this prop.
+         */
+        "disabled": boolean;
         /**
           * Runs a command: one of the core (`undo`, `redo`, `select-all`) or of the text type, as the user would (it emits `kmInput`). `false` when it cannot run now, or is unknown. Rejects for a command this version does not support yet (`toggle-source`).
          */
@@ -34,15 +44,44 @@ export namespace Components {
          */
         "getValue": () => Promise<string>;
         /**
+          * The accessible name of the editable element (`aria-label`). Without it, a `<label>` element names the editor: `<label for="<id of the editor>">` or a `<label>` around it (a click on it focuses the editor).
+         */
+        "label": string;
+        /**
+          * The texts of the editor, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte."}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own.
+          * @default {}
+         */
+        "labels": EditorLabels | string;
+        /**
+          * The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing).
+         */
+        "name": string;
+        /**
+          * Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`). It is not part of the content: it is not in `value`, and the document does not have it.
+         */
+        "placeholder": string;
+        /**
+          * The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.
+         */
+        "readonly": boolean;
+        /**
           * Redoes the last undone change; `false` when there is none.
          */
         "redo": () => Promise<boolean>;
+        /**
+          * As `checkValidity()`, and the browser shows the message of an invalid editor, at its editable element, which takes the focus.
+         */
+        "reportValidity": () => Promise<boolean>;
+        /**
+          * The editor must not be empty for its form to be submitted (`valueMissing`, `aria-required`): the browser shows a message at the editable element, which gets the focus. Not while it is `readonly` or disabled, as for a native field.
+         */
+        "required": boolean;
         /**
           * Replaces the content with a JSON document, with the options of `setValue()`. What the schema of the text type does not allow is dropped (a mark) or kept as text (a block, an atom), and `kmError` (`content-dropped`) lists it.
          */
         "setDocument": (document: KmDocument, options?: SetContentOptions) => Promise<void>;
         /**
-          * Focuses the editable element; `at` puts the caret at the start or the end of the content.
+          * Focuses the editable element; `at` puts the caret at the start or the end of the content. Nothing happens while the editor is disabled.
          */
         "setFocus": (options?: { at?: "start" | "end"; }) => Promise<void>;
         /**
@@ -59,9 +98,24 @@ export namespace Components {
          */
         "undo": () => Promise<boolean>;
         /**
+          * The message of an invalid editor, as the `validationMessage` of a native control (read-only): `labels.valueMissing`, else the browser's own.
+          * @readonly
+         */
+        "validationMessage": string;
+        /**
+          * The validity of the editor, as the `validity` of a native control (read-only; once the component is loaded).
+          * @readonly
+         */
+        "validity": ValidityState;
+        /**
           * The content, in the syntax of the text type: for `plain`, the text, one paragraph per line. It is the string it was set to until the content changes, then the content written in the canonical form of the syntax (written when read). Setting it replaces the content without `kmInput` and starts the undo history again (`setValue()` has options); setting the value it already has does nothing. Default: the empty string.
          */
         "value": string;
+        /**
+          * Whether the form validates the editor (read-only), as the browser tells it: not while it is disabled (its `disabled`, or a disabled fieldset) or `readonly`.
+          * @readonly
+         */
+        "willValidate": boolean;
     }
 }
 export interface KmEditorCustomEvent<T> extends CustomEvent<T> {
@@ -71,6 +125,10 @@ export interface KmEditorCustomEvent<T> extends CustomEvent<T> {
 declare global {
     interface HTMLKmEditorElementEventMap {
         "kmInput": ValueChangeDetail;
+        "kmChange": ValueChangeDetail;
+        "kmSelectionChange": SelectionChangeDetail;
+        "kmFocus": void;
+        "kmBlur": void;
         "kmError": EditorErrorDetail;
     }
     /**
@@ -78,6 +136,8 @@ declare global {
      * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
      * Each change by the user emits `kmInput`; a change from code (`value`, `setValue()`, `setDocument()`) does not, and starts
      * the undo history again, unless its options say otherwise.
+     * It is a form field, as a `textarea`: form-associated (`name`, `required`, `disabled`, a disabled `<fieldset>`, a form
+     * reset), it submits its `value`, and a `<label>` names it. Its editable element is a `textbox` (`aria-multiline`).
      * Light DOM, as every component of dot-stash: the theme styles it from the page. The editable element
      * (`.km-editor__content`) belongs to the editing engine: do not change its content.
      */
@@ -105,32 +165,107 @@ declare namespace LocalJSX {
      * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
      * Each change by the user emits `kmInput`; a change from code (`value`, `setValue()`, `setDocument()`) does not, and starts
      * the undo history again, unless its options say otherwise.
+     * It is a form field, as a `textarea`: form-associated (`name`, `required`, `disabled`, a disabled `<fieldset>`, a form
+     * reset), it submits its `value`, and a `<label>` names it. Its editable element is a `textbox` (`aria-multiline`).
      * Light DOM, as every component of dot-stash: the theme styles it from the page. The editable element
      * (`.km-editor__content`) belongs to the editing engine: do not change its content.
      */
     interface KmEditor {
         /**
+          * The user cannot edit nor focus the editor (`aria-disabled`, the `--disabled` class), and its value is not submitted. A disabled `<fieldset>` around it disables it too, without changing this prop.
+         */
+        "disabled"?: boolean;
+        /**
+          * The `id` of a `<form>` element to associate this element with.
+         */
+        "form"?: string;
+        /**
+          * The accessible name of the editable element (`aria-label`). Without it, a `<label>` element names the editor: `<label for="<id of the editor>">` or a `<label>` around it (a click on it focuses the editor).
+         */
+        "label"?: string;
+        /**
+          * The texts of the editor, to translate them: an object or a JSON string (`{"valueMissing": "Écrivez un texte."}`). `valueMissing`: the message of a required editor left empty, instead of the browser's own.
+          * @default {}
+         */
+        "labels"?: EditorLabels | string;
+        /**
+          * The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing).
+         */
+        "name"?: string;
+        /**
+          * The editable element lost the focus.
+         */
+        "onKmBlur"?: (event: KmEditorCustomEvent<void>) => void;
+        /**
+          * The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value.
+         */
+        "onKmChange"?: (event: KmEditorCustomEvent<ValueChangeDetail>) => void;
+        /**
           * Something failed without an exception to catch: an unknown text type, content the type does not allow.
          */
         "onKmError"?: (event: KmEditorCustomEvent<EditorErrorDetail>) => void;
         /**
+          * The editable element got the focus.
+         */
+        "onKmFocus"?: (event: KmEditorCustomEvent<void>) => void;
+        /**
           * After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.
          */
         "onKmInput"?: (event: KmEditorCustomEvent<ValueChangeDetail>) => void;
+        /**
+          * The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.
+         */
+        "onKmSelectionChange"?: (event: KmEditorCustomEvent<SelectionChangeDetail>) => void;
+        /**
+          * Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`). It is not part of the content: it is not in `value`, and the document does not have it.
+         */
+        "placeholder"?: string;
+        /**
+          * The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.
+         */
+        "readonly"?: boolean;
+        /**
+          * The editor must not be empty for its form to be submitted (`valueMissing`, `aria-required`): the browser shows a message at the editable element, which gets the focus. Not while it is `readonly` or disabled, as for a native field.
+         */
+        "required"?: boolean;
         /**
           * The name of the text type. Default `plain`, the only type of this version: any other name emits `kmError` (`type-unknown`), and the editor stays plain text.
           * @default 'plain'
          */
         "type"?: TextTypeName;
         /**
+          * The message of an invalid editor, as the `validationMessage` of a native control (read-only): `labels.valueMissing`, else the browser's own.
+          * @readonly
+         */
+        "validationMessage"?: string;
+        /**
+          * The validity of the editor, as the `validity` of a native control (read-only; once the component is loaded).
+          * @readonly
+         */
+        "validity"?: ValidityState;
+        /**
           * The content, in the syntax of the text type: for `plain`, the text, one paragraph per line. It is the string it was set to until the content changes, then the content written in the canonical form of the syntax (written when read). Setting it replaces the content without `kmInput` and starts the undo history again (`setValue()` has options); setting the value it already has does nothing. Default: the empty string.
          */
         "value"?: string;
+        /**
+          * Whether the form validates the editor (read-only), as the browser tells it: not while it is disabled (its `disabled`, or a disabled fieldset) or `readonly`.
+          * @readonly
+         */
+        "willValidate"?: boolean;
     }
 
     interface KmEditorAttributes {
         "value": string;
         "type": TextTypeName;
+        "name": string;
+        "placeholder": string;
+        "readonly": boolean;
+        "disabled": boolean;
+        "required": boolean;
+        "label": string;
+        "labels": EditorLabels | string;
+        "validationMessage": string;
+        "willValidate": boolean;
     }
 
     interface IntrinsicElements {
@@ -146,6 +281,8 @@ declare module "@stencil/core" {
              * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
              * Each change by the user emits `kmInput`; a change from code (`value`, `setValue()`, `setDocument()`) does not, and starts
              * the undo history again, unless its options say otherwise.
+             * It is a form field, as a `textarea`: form-associated (`name`, `required`, `disabled`, a disabled `<fieldset>`, a form
+             * reset), it submits its `value`, and a `<label>` names it. Its editable element is a `textbox` (`aria-multiline`).
              * Light DOM, as every component of dot-stash: the theme styles it from the page. The editable element
              * (`.km-editor__content`) belongs to the editing engine: do not change its content.
              */

@@ -82,9 +82,35 @@ jobs:
       - name: Build
         run: npm run build
 
-      # The Chromium of the Playwright version of package-lock.json, with the system libraries it needs.
+      # The browsers of Playwright, kept between runs: a new version of Playwright (package-lock.json) downloads them again.
+      - name: Get the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # The Chromium of the Playwright version of package-lock.json (not downloaded when the cache has it), with the system
+      # libraries it needs: the runner's package sources can fail for a moment (a 403 from packages.microsoft.com made
+      # `apt-get update` fail once), so the whole installation is tried again, with a pause. It still fails the job when
+      # the last try fails: a missing library must not go unseen.
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: |
+          attempts=4
+          for attempt in $(seq 1 "$attempts"); do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            if [ "$attempt" -lt "$attempts" ]; then
+              echo "::warning::Installing Chromium failed (attempt $attempt of $attempts), trying again in $((attempt * 20)) seconds"
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "::error::Chromium and its system dependencies could not be installed after $attempts attempts"
+          exit 1
 
       - name: Browser tests
         run: npm run test:browser

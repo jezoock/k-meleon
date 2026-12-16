@@ -9,6 +9,12 @@ import type { TextTypeName } from './text-type';
 /** The view of the editor: the rendered text (`rich`, default) or its source in the syntax of the type (`source`). */
 export type EditorMode = 'rich' | 'source';
 
+/** The texts `<km-editor>` gives to the browser and to assistive technologies, to translate them (its `labels` property). */
+export interface EditorLabels {
+  /** The message of a `required` editor left empty (`validationMessage`). Default: the browser's own, in its language. */
+  valueMissing?: string;
+}
+
 /** The properties of `<km-editor>` (and their attributes, in kebab-case). */
 export interface EditorProperties {
   /** The content, written in the syntax of the active text type (docs/adr/0002-document-model-and-value.md). */
@@ -20,19 +26,33 @@ export interface EditorProperties {
   name?: string;
   /** Shown while the editor is empty. */
   placeholder?: string;
-  /** The user can read, select and copy, but not edit; the value is submitted with the form. */
+  /**
+   * The user can read, select and copy, but not edit; the value is submitted with the form. Code can still change the
+   * content (`value`, `setValue()`, `setDocument()`, `exec()`, `undo()`, `redo()`), as with a native read-only field.
+   */
   readonly: boolean;
   /** The user cannot edit nor focus; the value is not submitted. */
   disabled: boolean;
   /** The form is invalid while the editor is empty. */
   required: boolean;
-  /** The accessible name of the editable area, when no `<label>` names the element. */
+  /** The accessible name of the editable area: it comes before the `<label>` elements of the editor. */
   label?: string;
+  /** The texts of the editor, as an object or a JSON string; the English or browser's ones for what is missing. */
+  labels?: EditorLabels | string;
+  /** The validity, as the `validity` of a native control (read-only). */
+  readonly validity: ValidityState;
+  /** The message of an invalid editor, as the `validationMessage` of a native control (read-only). */
+  readonly validationMessage: string;
+  /** Whether the form validates the editor (read-only): not while it is disabled or readonly. */
+  readonly willValidate: boolean;
 }
 
 /** Options of `setValue()` and `setDocument()`. */
 export interface SetContentOptions {
-  /** Emit `kmInput` (and `kmChange`), as a user edit would. Default `false`. */
+  /**
+   * Emit `kmInput` (and `kmChange`), as a user edit would: `kmChange` follows when the editor loses focus with a value
+   * different from the one it had when it got focus, at once when it does not have the focus. Default `false`.
+   */
   emit?: boolean;
   /** Keep the undo history (the change is one undo step). Default `false`: the history starts again. */
   addToHistory?: boolean;
@@ -76,6 +96,10 @@ export interface EditorMethods {
   canExec(command: CommandId, args?: CommandArgs): Promise<boolean>;
   undo(): Promise<boolean>;
   redo(): Promise<boolean>;
+  /** Whether the editor is valid; an invalid editor gets an `invalid` event (as `checkValidity()` of a native control, but asynchronous). */
+  checkValidity(): Promise<boolean>;
+  /** As `checkValidity()`, and the browser shows the message of an invalid editor, whose editable area takes the focus. */
+  reportValidity(): Promise<boolean>;
   /** Focuses the editable area (`focus` is a reserved name of elements in Stencil). */
   setFocus(options?: { at?: 'start' | 'end' }): Promise<void>;
   /**
@@ -126,8 +150,8 @@ export interface EditorErrorDetail {
  * The events of `<km-editor>`, by name: `CustomEvent`s that bubble and cross shadow roots (`composed`).
  * - `kmInput`: after every change of the content by the user (as `input`).
  * - `kmChange`: when the user commits a change: the editor loses focus with a value different from the one it had when it
- *   got focus (as `change`). Changes from code do not emit either, unless `emit` asks for it.
- * - `kmSelectionChange`: the selection moved, or the marks at the caret changed.
+ *   got focus (as `change`), once per focus. Changes from code do not emit either, unless `emit` asks for it.
+ * - `kmSelectionChange`: the selection moved, or the marks at the caret changed (not for a change from code).
  * - `kmFocus`, `kmBlur`: the editable area got or lost focus.
  * - `kmTypeChange`, `kmModeChange`: the text type or the view changed.
  * - `kmError`: see `EditorErrorDetail`.
