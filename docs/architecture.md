@@ -125,7 +125,7 @@ The KM-10 engine reads and writes any definition. When a format needs context a 
 
 ## Rich view, source view, conversion
 
-- **Rich view** (`mode="rich"`, default): the engine renders the document; each node renders from its `RenderSpec` (a tag, classes, attributes), with defaults for the standard vocabulary. The toolbar (`<km-toolbar>`, dot-stash components) is generated from the type's `toolbar` items, commands and key bindings.
+- **Rich view** (`mode="rich"`, default): the engine renders the document; each node renders from its `RenderSpec` (a tag, classes, attributes), with defaults for the standard vocabulary. The toolbar (`<km-toolbar>`) is generated from the type's `toolbar` items, commands and key bindings: it asks the editor for them as data (`getToolbar()`, `ToolbarSpec`) and for the state of its commands (`getCommandStates()`: `enabled`, `active`, `toggle`), so it never sees the engine; it draws its icons with the SCSS engine of dot-stash.
 - **Source view** (`mode="source"`, or the `toggle-source` command): a plain-text editor of the value. Entering it serializes the document; leaving it parses the source. The source view has its own undo history while it is open; going back to the rich view applies the whole source edit as one undo step of the rich history ([ADR 0002](adr/0002-document-model-and-value.md)).
 - **Conversion** (`convertTo(type)`): the document is mapped into the target schema by name. Shared names (the standard vocabulary) carry over with their attributes; a block the target lacks becomes its default block, keeping its text; a mark it lacks is dropped; an atom it lacks becomes its plain `text` (an entity keeps its label). The `ConversionReport` lists what was lost, and `{ dryRun: true }` gives it before anything changes, so the UI can warn. Setting `type` alone does not convert: it reads the current value in the new syntax.
 - **Clipboard**: each type says what it writes and reads (`ClipboardSpec`): its source, plain text, the rich view's HTML, or another type's syntax (`text/rtf` from RTF when that type is registered).
@@ -142,18 +142,18 @@ The KM-10 engine reads and writes any definition. When a format needs context a 
 
 ## The contracts
 
-| File              | Contents                                                                                       |
-| ----------------- | ---------------------------------------------------------------------------------------------- |
-| `document.ts`     | `KmDocument`, `KmNode`, `KmMark`, `Attrs`, `JsonValue`, `Position`                             |
-| `vocabulary.ts`   | The standard blocks, marks and atoms, with their attributes                                    |
-| `schema.ts`       | `TextTypeSchema`, `BlockSpec`, `MarkSpec`, `AtomSpec`, `AttrSpec`, `RenderSpec`                |
-| `syntax.ts`       | `SyntaxDefinition`, the rule kinds, `Template`, `Separator`, `EscapeRules`, `WhitespacePolicy` |
-| `commands.ts`     | `CommandSpec`, `EditOperation`, `StateQuery`, key bindings, `InputRule`, `CORE_COMMAND_IDS`    |
-| `context.ts`      | `EditorContext`, `SelectionInfo`                                                               |
-| `text-type.ts`    | `TextType`, `TextCodec`, toolbar items, `ClipboardSpec`, behaviours, `Highlighter`             |
-| `plugin.ts`       | `EditorPlugin`, `PluginContext`, `Decoration`                                                  |
-| `registry.ts`     | `TextTypeRegistry`, `TextTypeLoader`                                                           |
-| `editor.ts`       | `EditorProperties`, `EditorMethods`, `ConversionReport`, event details, `EditorEventMap`       |
-| `autocomplete.ts` | `DataProvider`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                      |
+| File              | Contents                                                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `document.ts`     | `KmDocument`, `KmNode`, `KmMark`, `Attrs`, `JsonValue`, `Position`                                                      |
+| `vocabulary.ts`   | The standard blocks, marks and atoms, with their attributes                                                             |
+| `schema.ts`       | `TextTypeSchema`, `BlockSpec`, `MarkSpec`, `AtomSpec`, `AttrSpec`, `RenderSpec`                                         |
+| `syntax.ts`       | `SyntaxDefinition`, the rule kinds, `Template`, `Separator`, `EscapeRules`, `WhitespacePolicy`                          |
+| `commands.ts`     | `CommandSpec`, `EditOperation`, `StateQuery`, key bindings, `InputRule`, `CORE_COMMAND_IDS`                             |
+| `context.ts`      | `EditorContext`, `SelectionInfo`                                                                                        |
+| `text-type.ts`    | `TextType`, `TextCodec`, toolbar items, `ClipboardSpec`, behaviours, `Highlighter`                                      |
+| `plugin.ts`       | `EditorPlugin`, `PluginContext`, `Decoration`                                                                           |
+| `registry.ts`     | `TextTypeRegistry`, `TextTypeLoader`                                                                                    |
+| `editor.ts`       | `EditorProperties`, `EditorMethods`, `CommandState`, `ToolbarSpec`, `ConversionReport`, event details, `EditorEventMap` |
+| `autocomplete.ts` | `DataProvider`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                                               |
 
 They are types only (but `VERSION` and `CORE_COMMAND_IDS`), so they add nothing to the bundle. `test/fixtures/text-types/` holds the proof that they can express the planned types, as data; `src/core/contracts.spec.ts` checks it.
