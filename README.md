@@ -183,7 +183,7 @@ To use your own dot-stash configuration (colors, fonts, radii), copy the theme f
 
 ### Accessibility
 
-The text and placeholder of the editor have a contrast of at least 4.5:1 with their background, and its border, the focus ring and the pressed buttons at least 3:1, in both modes (checked by `scss/themes/default/theme.spec.ts`). The focus ring is dot-stash's (width, style and offset tokens) around the editor while the focus is in it or its toolbar; outlines are never removed. With `forced-colors: active` the theme leaves the colors to the system, and keeps borders and outlines visible.
+The text and placeholder of the editor have a contrast of at least 4.5:1 with their background, and its border, the focus ring and the pressed buttons at least 3:1, in both modes (checked by `scss/themes/default/theme.spec.ts`). The focus ring is dot-stash's (width, style and offset tokens) around the editor while the focus is in it or its toolbar; an outline is removed only where another focus style replaces it. With `forced-colors: active` the theme leaves the colors to the system, and keeps borders and outlines visible.
 
 ## npm scripts
 
