@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>k-meleon on Vite</title>
+  </head>
+  <body>
+    <h1>k-meleon on Vite (vanilla TypeScript)</h1>
+
+    <p><button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button></p>
+
+    <form id="form">
+      <label for="message">Message</label>
+      <km-toolbar for="message"></km-toolbar>
+      <km-editor id="message" name="message" type="notes" required placeholder="Write here" value="Hello from Vite"></km-editor>
+      <div><button type="submit">Send</button></div>
+    </form>
+
+    <h2>Bound value (kmInput)</h2>
+    <pre id="bound"></pre>
+
+    <h2>Submitted value</h2>
+    <pre id="submitted"></pre>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

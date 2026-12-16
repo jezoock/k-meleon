@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>k-meleon in plain HTML</title>
+    <!-- The theme of k-meleon: colors, borders, focus ring, light and dark. It also works without the theme of dot-stash. -->
+    <link rel="stylesheet" href="node_modules/k-meleon/dist/css/k-meleon.css" />
+    <link rel="stylesheet" href="example.css" />
+    <!--
+      The lazy build: it defines <km-editor> and <km-toolbar> and loads the code of each when the page first uses it.
+      The same through the loader: import { defineCustomElements } from './node_modules/k-meleon/loader/index.js'; defineCustomElements();
+    -->
+    <!-- Module scripts run in order: the text type is registered before the editors load. -->
+    <script type="module" src="types.js"></script>
+    <script type="module" src="node_modules/k-meleon/dist/k-meleon/k-meleon.esm.js"></script>
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <h1>k-meleon in plain HTML</h1>
+
+    <!-- Dark mode: .km-theme-dark (or .km-theme-light) on an ancestor of the editor beats prefers-color-scheme. -->
+    <p><button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button></p>
+
+    <form id="form">
+      <label for="message">Message</label>
+      <km-toolbar for="message"></km-toolbar>
+      <!-- name: the editor is a form field, its form submits its value. type: "notes" is registered by types.js. -->
+      <km-editor id="message" name="message" type="notes" required placeholder="Write here" value="Hello from plain HTML"></km-editor>
+      <div><button type="submit">Send</button></div>
+    </form>
+
+    <h2>Bound value (kmInput)</h2>
+    <pre id="bound"></pre>
+
+    <h2>Submitted value</h2>
+    <pre id="submitted"></pre>
+  </body>
+</html>
