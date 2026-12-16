@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   {
-    ignores: ['dist/', 'www/', 'loader/', '.stencil/', 'src/components.d.ts'],
+    ignores: ['dist/', 'www/', 'loader/', '.stencil/', 'src/components.d.ts', 'examples/**/dist/', 'examples/**/.angular/', 'examples/.pack/'],
   },
   eslint.configs.recommended,
   tseslint.configs.recommended,
@@ -18,6 +18,14 @@ export default defineConfig(
     rules: {
       // `h` is the JSX factory: it must be imported even though the source never calls it.
       '@typescript-eslint/no-unused-vars': ['error', { varsIgnorePattern: '^h$' }],
+    },
+  },
+  {
+    // The examples (examples/): browser code, JavaScript included (examples/html). Each one has its own package.json and
+    // tsconfig.json, and is type-checked by its own build (`npm run examples`); the root `npm run typecheck` leaves them out.
+    files: ['examples/**/*.{js,ts,tsx}'],
+    languageOptions: {
+      globals: globals.browser,
     },
   },
   {
@@ -49,6 +57,13 @@ export default defineConfig(
     files: ['*.mjs', '*.mts', 'scripts/**/*.mjs', 'stencil.config.ts'],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  {
+    // The mobile test of the examples: Node, with callbacks that Playwright runs in the page (`page.evaluate()`).
+    files: ['scripts/test-examples-mobile.mjs'],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
     },
   },
 );
