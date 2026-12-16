@@ -40,6 +40,10 @@
       "types": "./dist/components/*.d.ts",
       "import": "./dist/components/*.js"
     },
+    "./types/*": {
+      "types": "./dist/text-types/*.d.ts",
+      "import": "./dist/text-types/*.js"
+    },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   },
@@ -64,7 +68,9 @@
     }
   },
   "scripts": {
-    "build": "stencil build --docs",
+    "build": "stencil build --docs && npm run build:text-types",
+    "build:text-types": "node scripts/build-text-types.mjs",
+    "check:build": "node --preserve-symlinks --no-experimental-detect-module scripts/check-text-types.mjs",
     "start": "stencil build --dev --watch --serve",
     "clean": "node -e \"for (const dir of ['dist', 'www', '.stencil', 'loader']) require('fs').rmSync(dir, { recursive: true, force: true })\"",
     "test": "vitest run --project unit",

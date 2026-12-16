@@ -45,8 +45,8 @@ export default defineConfig(
     },
   },
   {
-    // The configuration files, run by Node.
-    files: ['*.mjs', '*.mts', 'stencil.config.ts'],
+    // The configuration files and the build scripts, run by Node.
+    files: ['*.mjs', '*.mts', 'scripts/**/*.mjs', 'stencil.config.ts'],
     languageOptions: {
       globals: globals.node,
     },

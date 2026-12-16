@@ -4,6 +4,9 @@ import { sass } from '@stencil/sass';
 export const config: Config = {
   namespace: 'k-meleon',
   srcDir: './src',
+  // Runs once before the components load, in the lazy builds (`dist`, `www`): pre-registers the built-in text types as lazy
+  // loaders (src/global.ts). The `dist-custom-elements` target would also run it, from its index module: see `includeGlobalScripts`.
+  globalScript: 'src/global.ts',
   // tsconfig.json without the tests (tsconfig.build.json): the build compiles every TypeScript file of the program it gets,
   // and would publish the test helpers (test/) that the test files import. tsconfig.json, which covers the tests too, is
   // the one of the editors and of `npm run typecheck`. Both resolve modules as a bundler does (`exports` of package.json):
@@ -43,6 +46,9 @@ export const config: Config = {
       externalRuntime: true,
       // No registration as a side effect of an import: the project defines what it uses.
       customElementsExportBehavior: 'default',
+      // Without the global script, which this target would run as a side effect of importing `k-meleon/components` (its index
+      // module): the application registers the text types it uses, so that its bundler includes only those (ADR 0005).
+      includeGlobalScripts: false,
       // dist/components/<tag>.d.ts, typed with dist/types/components.d.ts.
       generateTypeDeclarations: true,
     },

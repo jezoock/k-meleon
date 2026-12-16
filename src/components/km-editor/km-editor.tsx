@@ -10,8 +10,10 @@ import type {
   SetContentOptions,
   TextType,
   TextTypeName,
+  TypeChangeDetail,
   ValueChangeDetail,
 } from '../../core';
+import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine } from '../../engine';
 import type { ContentChange, ContentSnapshot } from '../../engine';
 import { plain } from '../../types/plain';
@@ -30,10 +32,6 @@ import {
   setFormValue,
   setValueMissing,
 } from './form';
-
-/** The text types this version knows: `plain` only (the registry comes with KM-05). */
-// A Map, not an object: a name such as `constructor` is not a type.
-const TEXT_TYPES: ReadonlyMap<TextTypeName, TextType> = new Map([['plain', plain]]);
 
 /** The custom state of an editor whose invalid state the user should see (`:state(user-invalid)`). */
 const USER_INVALID_STATE = 'user-invalid';
@@ -95,8 +93,14 @@ export class KmEditor {
   }
 
   /**
-   * The name of the text type. Default `plain`, the only type of this version: any other name emits `kmError`
-   * (`type-unknown`), and the editor stays plain text.
+   * The name of the text type, one of the registry (`registerTextType()`): `plain` (default) or a type the page registered;
+   * the lazy build (`k-meleon/loader`) also knows its built-in types. A type registered as a loader loads when an editor
+   * first uses it, once for all the editors. While it loads the editor shows its value as the type it has reads it (`--loading`,
+   * `aria-busy`), and `value` is unchanged. A name nobody registered emits `kmError` (`type-unknown`), a type that fails to
+   * load `kmError` (`type-load-failed`): the editor keeps the type it has (`plain` at the start), so this property names the
+   * type asked for, and the class `km-editor--<name>` the one in use. Setting `type` on a live editor reads the current `value`
+   * in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the
+   * caret goes to the start. It does not convert the content (`convertTo()` does).
    */
   @Prop() type: TextTypeName = 'plain';
 
@@ -174,8 +178,18 @@ export class KmEditor {
   /** The attributes last given to the editable element, as text. */
   private contentAttributes = '';
 
-  /** The active text type: the one the content is read and written in (always `plain` until the registry, KM-05). */
-  private activeType: TextType = plain;
+  /** The active text type: the one the content is read and written in. `plain` until the type of `type` is there. */
+  @State() activeType: TextType = plain;
+  /** Whether the text type `type` names is loading: the editor shows its value as the active type reads it, until it is there. */
+  @State() isLoadingType = false;
+  /** The number of the last change of `type`: a type that arrives for an older one is ignored. */
+  private typeRequest = 0;
+  /** Whether `type` has been looked at (before the first engine is made). */
+  private typeStarted = false;
+  /** The type being loaded when the element left the document: asked for again when it is back. */
+  private interruptedType: TextTypeName | undefined;
+  /** Whether the engine is being replaced: the focus events it causes are not the user's. */
+  private switching = false;
 
   /** After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmInput: EventEmitter<ValueChangeDetail>;
@@ -192,13 +206,19 @@ export class KmEditor {
   /** The editable element lost the focus. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmBlur: EventEmitter<void>;
 
-  /** Something failed without an exception to catch: an unknown text type, content the type does not allow. */
+  /** Something failed without an exception to catch: an unknown text type, a type that did not load, content the type does not allow. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmError: EventEmitter<EditorErrorDetail>;
+
+  /**
+   * The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of
+   * `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load
+   * (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once.
+   */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmTypeChange: EventEmitter<TypeChangeDetail>;
 
   //#region LIFECYCLE
 
   componentWillLoad() {
-    this.typeWatcher(this.type);
     this.ensureEngine();
     this.isEmpty = this.engine.isEmpty;
     this.updateFormState();
@@ -216,10 +236,17 @@ export class KmEditor {
   /** Back in the document after a move: the engine shows the content it kept. */
   connectedCallback() {
     this.mount();
+    if (this.interruptedType !== undefined) this.requestType(this.interruptedType);
   }
 
   /** Out of the document: the view goes (its listeners with it); the content, selection and history stay. */
   disconnectedCallback() {
+    // A type still loading is not waited for: the editor is not shown as loading, and asks again when it is back.
+    if (this.isLoadingType) {
+      this.interruptedType = this.type || 'plain';
+      this.typeRequest++;
+      this.isLoadingType = false;
+    }
     this.focusSession = undefined;
     this.engine?.unmount();
   }
@@ -241,21 +268,31 @@ export class KmEditor {
 
   /** The engine, created on first use with the value set so far (a method can be called before the element loads). */
   private ensureEngine(): EditorEngine {
-    if (!this.engine) this.defaultValue = this.pendingValue;
-    this.engine ??= new EditorEngine({
-      textType: this.activeType,
-      value: this.pendingValue,
+    if (!this.engine) {
+      this.defaultValue = this.pendingValue;
+      // The type is looked at first: one that is there already (`plain`, a registered object, a loaded one) is the one the value is read in.
+      if (!this.typeStarted) this.requestType(this.type);
+      this.engine = this.createEngine(this.pendingValue);
+    }
+    return this.engine;
+  }
+
+  /** An engine for the active type, with the value read in its syntax. */
+  private createEngine(value: string): EditorEngine {
+    const textType = this.activeType;
+    return new EditorEngine({
+      textType,
+      value,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onContentDropped: losses =>
         this.kmError.emit({
           code: 'content-dropped',
-          message: `Content the text type "${this.activeType.name}" does not allow was dropped: ${losses.map(loss => `${loss.count} ${loss.kind} "${loss.name}"`).join(', ')}.`,
-          type: this.activeType.name,
+          message: `Content the text type "${textType.name}" does not allow was dropped: ${losses.map(loss => `${loss.count} ${loss.kind} "${loss.name}"`).join(', ')}.`,
+          type: textType.name,
           cause: losses,
         }),
     });
-    return this.engine;
   }
 
   private changeHandler = (change: ContentChange) => {
@@ -292,10 +329,85 @@ export class KmEditor {
 
   @Watch('type')
   typeWatcher(name: TextTypeName) {
-    const known = TEXT_TYPES.get(name || 'plain');
-    if (!known) {
-      this.kmError.emit({ code: 'type-unknown', message: `The text type "${name}" is not known: the editor uses "plain".`, type: name });
+    this.requestType(name);
+  }
+
+  /**
+   * Makes the type of `type` the active one: at once when it is there (`plain`, an object, a type loaded before), else when
+   * it has loaded, the editor going on meanwhile. A name nobody registered, or a type that fails to load, emits `kmError` and
+   * the editor keeps the type it has (`plain` at the start), whatever `type` says. A change of `type` before a load ends cancels it.
+   */
+  private requestType(name: TextTypeName) {
+    this.typeStarted = true;
+    this.interruptedType = undefined;
+    const target = name || 'plain';
+    const request = ++this.typeRequest;
+    this.isLoadingType = false;
+    const registry = getDefaultRegistry();
+    const loaded = registry.get(target);
+    if (loaded) {
+      this.activateType(loaded);
+    } else if (!registry.has(target)) {
+      // The editor stays as it is: on the type it has, which is `plain` when it starts.
+      this.kmError.emit({ code: 'type-unknown', message: `The text type "${target}" is not registered: the editor keeps "${this.activeType.name}".`, type: target });
+    } else {
+      this.isLoadingType = true;
+      registry.load(target).then(
+        type => {
+          if (request !== this.typeRequest) return;
+          this.isLoadingType = false;
+          this.activateType(type);
+        },
+        error => {
+          // A load nobody waits for any more is not reported: the editor has moved on.
+          if (request !== this.typeRequest) return;
+          this.isLoadingType = false;
+          this.kmError.emit({
+            code: 'type-load-failed',
+            message: `The text type "${target}" could not be loaded${error instanceof Error ? `: ${error.message}` : ''}. The editor keeps "${this.activeType.name}".`,
+            type: target,
+            cause: error,
+          });
+        },
+      );
     }
+  }
+
+  /**
+   * Switches the editor to a text type: the current value is read in its syntax, in a new engine (its schema, history and key
+   * maps are the type's). It is a new state, not an edit by the user: no `kmInput`, no `kmChange`, the value as a form field
+   * follows. Before the editor has an engine, it only decides the type the first one is made with.
+   */
+  private activateType(type: TextType) {
+    const previous = this.activeType;
+    if (type === previous) return;
+    const old = this.engine;
+    if (!old) {
+      this.activeType = type;
+      return;
+    }
+    const hadFocus = !!this.focusSession;
+    const wasMounted = old.mounted;
+    // The value as it is now (the string it was set to, until the user edited it), read again in the syntax of the new type.
+    const value = old.getValue();
+    // Removing the focused element makes the browser fire its focus events: they are not the user leaving the editor.
+    this.switching = true;
+    try {
+      this.focusSession = undefined;
+      old.unmount();
+      this.activeType = type;
+      this.engine = this.createEngine(value);
+      if (wasMounted) this.mount();
+      if (hadFocus) {
+        this.engine.focus();
+        this.focusSession = { snapshot: this.engine.snapshot(), changed: false };
+      }
+    } finally {
+      this.switching = false;
+    }
+    this.isEmpty = this.engine.isEmpty;
+    this.updateFormState();
+    this.kmTypeChange.emit({ type: type.name, previousType: previous.name });
   }
 
   //#endregion
@@ -456,6 +568,7 @@ export class KmEditor {
   /** The focus enters the editable element: a session of the focus starts. The element itself delegates its focus to it. */
   @Listen('focusin')
   focusInHandler(event: FocusEvent) {
+    if (this.switching) return;
     if (event.target === this.hostContainer) {
       if (!this.isDisabled) this.ensureEngine().focus();
       return;
@@ -470,7 +583,7 @@ export class KmEditor {
   /** The focus leaves the editable element: `kmChange` when the user changed the value since it got it, then `kmBlur`. */
   @Listen('focusout')
   focusOutHandler(event: FocusEvent) {
-    if (event.target !== this.content) return;
+    if (this.switching || event.target !== this.content) return;
     // The focus goes to the element itself (a click on its padding), which gives it back: the session goes on.
     if (event.relatedTarget === this.hostContainer) return;
     const session = this.focusSession;
@@ -540,6 +653,8 @@ export class KmEditor {
     else if (labelText) attributes['aria-label'] = labelText;
 
     if (this.placeholder) attributes['aria-placeholder'] = this.placeholder;
+    // The text type is loading: the content is shown in the type the editor has until it is there.
+    if (this.isLoadingType) attributes['aria-busy'] = 'true';
     if (isDisabled) attributes['aria-disabled'] = 'true';
     else attributes.tabindex = '0';
     if (this.readonly && !isDisabled) attributes['aria-readonly'] = 'true';
@@ -572,6 +687,7 @@ export class KmEditor {
           '--readonly': !!this.readonly && !isDisabled,
           '--invalid': this.isValidityShown && this.isValueMissing,
           '--empty': this.isEmpty,
+          '--loading': this.isLoadingType,
         }}
         // The element takes the focus (a script's `focus()`, a click on its padding) and gives it to the editable element.
         tabindex={isDisabled ? undefined : '-1'}

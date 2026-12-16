@@ -14,17 +14,124 @@ export type TextTypeLoader = () => Promise<TextType | { default: TextType } | Re
 export interface TextTypeRegistry {
   /**
    * Registers a type, or a loader for a type of that name, loaded when an editor first uses it. Registering a name again
-   * replaces it for the editors that use it from then on.
+   * replaces it for the editors that use it from then on (an editor that already uses the old one keeps it until its `type`
+   * is set again). The name is kebab-case (`TEXT_TYPE_NAME`), else it throws a `TypeError`; the built-in types (`plain`)
+   * cannot be replaced.
    */
   register(type: TextType): void;
   register(name: TextTypeName, loader: TextTypeLoader): void;
   /** Whether a type (or its loader) is registered. */
   has(name: TextTypeName): boolean;
-  /** The type, loaded once: the loader runs on the first call only. Rejects for an unknown name or a failed load. */
+  /** The type, when it is already there: registered as an object, or loaded. `undefined` for an unknown name or a type not loaded yet. */
+  get(name: TextTypeName): TextType | undefined;
+  /**
+   * The type, loaded once: the loader runs on the first call only, and calls made while it runs share it. Rejects for an
+   * unknown name, a failed load (the loader's error, or a `TypeError` when the module gives no text type of that name):
+   * a failure is not remembered, the next call runs the loader again.
+   */
   load(name: TextTypeName): Promise<TextType>;
-  /** The registered names, loaded or not. */
+  /** The registered names, loaded or not: the built-in ones first, then in order of registration. */
   names(): TextTypeName[];
 }
 
 /** The signature of `registerTextType()`, the default registry's `register`. */
 export type RegisterTextType = TextTypeRegistry['register'];
+
+/** The names a text type may have: kebab-case, starting with a letter (`plain`, `screenplay`, `block-builder`). */
+export const TEXT_TYPE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/** Whether a value has the shape of a text type: a name and a schema (KM-15 validates the rest). */
+const isTextType = (value: unknown): value is TextType =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as TextType).name === 'string' &&
+  typeof (value as TextType).schema === 'object' &&
+  (value as TextType).schema !== null;
+
+/** `block-builder` → `blockBuilder`: the name of the export of a type module whose name is not an identifier. */
+const camelCase = (name: string) => name.replace(/-([a-z0-9])/g, (_, letter: string) => letter.toUpperCase());
+
+/**
+ * The text type a loader gave: the type itself, or a module whose default export is the type, or whose export is named
+ * after it (`markdown`, `blockBuilder`). Throws a `TypeError` when it is none of them, or is a type of another name.
+ */
+export const resolveTextType = (name: TextTypeName, loaded: unknown): TextType => {
+  const module = typeof loaded === 'object' && loaded !== null ? (loaded as Record<string, unknown>) : {};
+  const type = [loaded, module.default, module[name], module[camelCase(name)]].find(isTextType);
+  if (!type)
+    throw new TypeError(
+      `The loader of the text type "${name}" gave no text type: expected the type, or a module with it as its default export or as an export named "${camelCase(name)}".`,
+    );
+  if (type.name !== name) throw new TypeError(`The loader of the text type "${name}" gave the text type "${type.name}".`);
+  return type;
+};
+
+/** A registered name: the type once there, and the loader and the load in progress, until then. */
+interface Entry {
+  type?: TextType;
+  loader?: TextTypeLoader;
+  loading?: Promise<TextType>;
+}
+
+/**
+ * Creates a registry of text types, with built-in ones that are always there and cannot be replaced. The default registry
+ * of a page (the one `registerTextType()` and every `<km-editor>` use) has `plain`: see `src/default-registry.ts`.
+ */
+export const createTextTypeRegistry = (builtIns: readonly TextType[] = []): TextTypeRegistry => {
+  // A Map, not an object: a name such as `constructor` is not a type.
+  const entries = new Map<TextTypeName, Entry>(builtIns.map(type => [type.name, { type }]));
+  const reserved = new Set(entries.keys());
+
+  function checkName(name: string): void {
+    if (!TEXT_TYPE_NAME.test(name)) throw new TypeError(`"${name}" is not a name for a text type: use kebab-case (plain, markdown, block-builder).`);
+    if (reserved.has(name)) throw new Error(`The text type "${name}" is built in and cannot be replaced.`);
+  }
+
+  function register(type: TextType): void;
+  function register(name: TextTypeName, loader: TextTypeLoader): void;
+  function register(first: TextType | TextTypeName, loader?: TextTypeLoader): void {
+    if (typeof first === 'string') {
+      checkName(first);
+      if (typeof loader !== 'function') throw new TypeError(`The loader of the text type "${first}" is not a function.`);
+      entries.set(first, { loader });
+    } else {
+      if (!isTextType(first)) throw new TypeError('A text type needs a name and a schema.');
+      checkName(first.name);
+      entries.set(first.name, { type: first });
+    }
+  }
+
+  const load = (name: TextTypeName): Promise<TextType> => {
+    const entry = entries.get(name);
+    if (!entry) return Promise.reject(new Error(`The text type "${name}" is not registered.`));
+    if (entry.type) return Promise.resolve(entry.type);
+    if (entry.loading) return entry.loading;
+    const loader = entry.loader as TextTypeLoader;
+    // The loader may throw, or return something that is not a promise: both are a failed load.
+    const loading = Promise.resolve()
+      .then(loader)
+      .then(loaded => resolveTextType(name, loaded))
+      .then(
+        type => {
+          // Registered again while it loaded: those who asked got this one, the new registration is not touched.
+          entry.loading = undefined;
+          entry.type = type;
+          return type;
+        },
+        error => {
+          entry.loading = undefined;
+          throw error;
+        },
+      );
+    entry.loading = loading;
+    return loading;
+  };
+
+  return {
+    register,
+    has: name => entries.has(name),
+    get: name => entries.get(name)?.type,
+    load,
+    names: () => [...entries.keys()],
+  };
+};
