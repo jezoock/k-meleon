@@ -22,7 +22,7 @@ npm pack                          # writes k-meleon-0.0.0.tgz
 npm install ../k-meleon/k-meleon-0.0.0.tgz   # in your application
 ```
 
-Node.js 22 or later is needed to build, not to use the archive. Requirements of the browser are in [Mobile and desktop shells](#mobile-and-desktop-shells).
+Node.js 22 or later is needed to build, not to use the archive (the Angular example needs Node.js 22.22.3 or later, as Angular does). Requirements of the browser are in [Mobile and desktop shells](#mobile-and-desktop-shells).
 
 ## Choosing an entry point
 
