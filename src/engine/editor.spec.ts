@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TextType } from '../core';
+import type { SelectionInfo, TextType } from '../core';
 import { NotSupportedError } from '../core/format';
 import { markdown } from '../../test/fixtures/text-types';
 import { plain } from '../types/plain';
@@ -225,11 +225,89 @@ describe('EditorEngine (state, without a view)', () => {
     });
   });
 
+  describe('emptiness and snapshots', () => {
+    it('is empty with one empty default block, and only then', () => {
+      const { engine } = create();
+      expect(engine.isEmpty).toBe(true);
+      typeAtEnd(engine, 'a');
+      expect(engine.isEmpty).toBe(false);
+      engine.setValue('\n');
+      expect(engine.isEmpty).toBe(false);
+      engine.setValue('');
+      expect(engine.isEmpty).toBe(true);
+      expect(create('x').engine.isEmpty).toBe(false);
+    });
+
+    it('tells whether the content differs from a snapshot, by what it holds, not by its history', () => {
+      const { engine } = create('a');
+      const snapshot = engine.snapshot();
+      expect(engine.differsFrom(snapshot)).toBe(false);
+      typeAtEnd(engine, 'b');
+      expect(engine.differsFrom(snapshot)).toBe(true);
+      engine.undo();
+      expect(engine.differsFrom(snapshot)).toBe(false);
+      engine.setValue('a');
+      expect(engine.differsFrom(snapshot)).toBe(false);
+      engine.setValue('c');
+      expect(engine.differsFrom(snapshot)).toBe(true);
+    });
+  });
+
+  describe('selection', () => {
+    const create2 = (value: string) => {
+      const selections: SelectionInfo[] = [];
+      const engine = new EditorEngine({ textType: plain, value, onSelectionChange: selection => selections.push(selection) });
+      return { engine, selections };
+    };
+
+    it('describes the selection, its marks and its block', () => {
+      const { engine } = create2('abc');
+      engine.apply([{ op: 'select', anchor: 3, head: 1 }]);
+      expect(engine.selectionInfo).toEqual({ anchor: 3, head: 1, from: 1, to: 3, empty: false, marks: [], block: { type: 'paragraph', attrs: {} } });
+    });
+
+    it('reports a move of the selection, once, not a change that leaves it where it is', () => {
+      const { engine, selections } = create2('abc');
+      engine.apply([{ op: 'select', anchor: 2 }]);
+      expect(selections).toHaveLength(1);
+      expect(selections[0]).toMatchObject({ anchor: 2, head: 2, empty: true });
+      engine.apply([{ op: 'select', anchor: 2 }]);
+      expect(selections).toHaveLength(1);
+      engine.apply([{ op: 'select', anchor: 2, head: 3 }]);
+      expect(selections).toHaveLength(2);
+    });
+
+    it('reports the caret that moves with typing', () => {
+      const { engine, selections } = create2('a');
+      engine.apply([{ op: 'select', anchor: 2 }]);
+      selections.length = 0;
+      engine.apply([{ op: 'insertText', text: 'b' }]);
+      expect(selections).toHaveLength(1);
+      expect(selections[0]).toMatchObject({ anchor: 3, head: 3 });
+    });
+
+    it('does not report a change from code, unless it emits', () => {
+      const { engine, selections } = create2('abc');
+      engine.setValue('def');
+      engine.setDocument({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'g' }] }] });
+      engine.setValue('hij', { addToHistory: true });
+      expect(selections).toEqual([]);
+      engine.setValue('klm', { addToHistory: true, emit: true });
+      expect(selections.length).toBeLessThanOrEqual(1);
+    });
+  });
+
   describe('view', () => {
     it('is not mounted until mount(); focus does nothing without a view', () => {
       const { engine } = create('a');
       expect(engine.mounted).toBe(false);
       expect(() => engine.focus('end')).not.toThrow();
+      // The state of the editable element and the placeholder are kept for the view, and change nothing without one.
+      expect(() => {
+        engine.setEditable(false);
+        engine.setAttributes({ role: 'textbox' });
+        engine.setPlaceholder('Write');
+      }).not.toThrow();
       engine.unmount();
       expect(engine.getValue()).toBe('a');
     });

@@ -10,12 +10,13 @@ import { EditorState, Selection } from 'prosemirror-state';
 import type { Command, Plugin, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { CORE_COMMAND_IDS } from '../core';
-import type { CommandArgs, CommandId, CommandSpec, ContentLoss, EditOperation, KeyBindings, KmDocument, SetContentOptions, TextType } from '../core';
-import { NotSupportedError, readValue, writeValue } from '../core/format';
+import type { CommandArgs, CommandId, CommandSpec, ContentLoss, EditOperation, KeyBindings, KmDocument, SelectionInfo, SetContentOptions, TextType } from '../core';
+import { NotSupportedError, defaultBlockOf, readValue, writeValue } from '../core/format';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { applyOperations } from './operations';
+import { isEmptyDocument, placeholderPlugin } from './placeholder';
 import { compileSchema } from './schema';
 
 /** The meta key of the transactions made by the API (`setValue()`, `setDocument()`), with whether they emit. */
@@ -37,8 +38,15 @@ export interface EditorEngineOptions {
   value?: string;
   /** Called after each change of the content. */
   onChange?(change: ContentChange): void;
+  /** Called when the selection moved, or the marks at the caret changed (not for a change from code that does not emit). */
+  onSelectionChange?(selection: SelectionInfo): void;
   /** Called when content is dropped, because the schema of the type does not allow it. */
   onContentDropped?(losses: ContentLoss[]): void;
+}
+
+/** The content of the editor at a moment, to tell later whether it changed (`EditorEngine.snapshot()`). Opaque. */
+export interface ContentSnapshot {
+  readonly __snapshot: never;
 }
 
 /** A text type compiled for the engine, once per type object. */
@@ -68,6 +76,7 @@ export class EditorEngine {
   private view: EditorView | undefined;
   private readonly commands: Map<CommandId, CommandSpec>;
   private readonly onChange: EditorEngineOptions['onChange'];
+  private readonly onSelectionChange: EditorEngineOptions['onSelectionChange'];
   private readonly onContentDropped: EditorEngineOptions['onContentDropped'];
   /** The string the content was set to, while the document is the one it gave (ADR 0002: kept until the first edit). */
   private source: { doc: Node; value: string } | undefined;
@@ -75,12 +84,19 @@ export class EditorEngine {
   private written: { doc: Node; value: string } | undefined;
   /** The plugins of every state of this editor: history, key bindings, clipboard. */
   private plugins: Plugin[] | undefined;
+  /** What the user can do: edit (default), or only read and select. */
+  private editable = true;
+  /** The attributes of the editable element, besides its class. */
+  private attributes: Readonly<Record<string, string>> = {};
+  /** The text shown while the document is empty. */
+  private placeholder: string | undefined;
 
   constructor(options: EditorEngineOptions) {
     this.textType = options.textType;
     this.schema = compile(options.textType).schema;
     this.commands = commandsOf(options.textType);
     this.onChange = options.onChange;
+    this.onSelectionChange = options.onSelectionChange;
     this.onContentDropped = options.onContentDropped;
     const value = options.value ?? '';
     this.state = this.createState(this.parse(value));
@@ -99,6 +115,21 @@ export class EditorEngine {
     const doc = this.parse(value);
     this.replaceDocument(doc, options);
     this.source = { doc: this.state.doc, value };
+  }
+
+  /** Whether the document is empty: one default block, with nothing in it. */
+  get isEmpty(): boolean {
+    return isEmptyDocument(this.state.doc, this.schema.nodes[defaultBlockOf(this.textType)]);
+  }
+
+  /** The content now, to compare later with `differsFrom()` (as a value, without writing it). */
+  snapshot(): ContentSnapshot {
+    return this.state.doc as unknown as ContentSnapshot;
+  }
+
+  /** Whether the content is not the one of a snapshot. */
+  differsFrom(snapshot: ContentSnapshot): boolean {
+    return !this.state.doc.eq(snapshot as unknown as Node);
   }
 
   /** The document, as JSON (a copy). */
@@ -173,16 +204,28 @@ export class EditorEngine {
       // A line break where the type has no binding for it: a new block, as Enter.
       keymap({ ...baseKeymap, 'Shift-Enter': baseKeymap.Enter }),
       clipboardPlugin(type, this.schema),
+      placeholderPlugin(() => this.placeholder, this.schema.nodes[defaultBlockOf(type)]),
     ];
   }
 
   /** Applies a transaction: from the view (the user), a command, or the API (its meta). */
   private dispatch = (tr: Transaction) => {
     const api = tr.getMeta(API_ORIGIN) as { emit: boolean } | undefined;
-    this.state = this.state.apply(tr);
+    const previous = this.state;
+    this.state = previous.apply(tr);
     this.view?.updateState(this.state);
     if (tr.docChanged) this.notify(this.state.doc, api ? 'api' : 'user', api ? api.emit : true);
+    if ((!api || api.emit) && this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
   };
+
+  /** Whether the selection, or the marks typed text would get, are not the same in two states. */
+  private selectionMoved(previous: EditorState, next: EditorState): boolean {
+    return !previous.selection.eq(next.selection) || this.marksAt(previous).join() !== this.marksAt(next).join();
+  }
+
+  private marksAt(state: EditorState): string[] {
+    return (state.storedMarks ?? state.selection.$from.marks()).map(mark => mark.type.name);
+  }
 
   private notify(doc: Node, origin: ContentChange['origin'], emit: boolean) {
     if (!this.onChange) return;
@@ -255,8 +298,29 @@ export class EditorEngine {
     this.view = new EditorView(place, {
       state: this.state,
       dispatchTransaction: this.dispatch,
-      attributes: { class: 'km-editor__content' },
+      editable: () => this.editable,
+      attributes: () => ({ class: 'km-editor__content', ...this.attributes }),
     });
+  }
+
+  /** Whether the user can edit (default), or only read and select; the editable element is `contenteditable` or not. */
+  setEditable(editable: boolean): void {
+    if (this.editable === editable) return;
+    this.editable = editable;
+    this.view?.setProps({ editable: () => this.editable });
+  }
+
+  /** Sets the attributes of the editable element (ARIA, `tabindex`…), besides its class and `contenteditable`; the former ones go. */
+  setAttributes(attributes: Readonly<Record<string, string>>): void {
+    this.attributes = attributes;
+    this.view?.setProps({ attributes: () => ({ class: 'km-editor__content', ...this.attributes }) });
+  }
+
+  /** Sets the text shown while the document is empty (none: `undefined` or `''`). It is not part of the content. */
+  setPlaceholder(text: string | undefined): void {
+    if (this.placeholder === (text || undefined)) return;
+    this.placeholder = text || undefined;
+    this.view?.updateState(this.state);
   }
 
   /** Removes the view (its element and listeners); the content, selection and history stay, for a later `mount()`. */
@@ -273,12 +337,28 @@ export class EditorEngine {
       this.dispatch(this.state.tr.setSelection(at === 'start' ? Selection.atStart(doc) : Selection.atEnd(doc)).scrollIntoView());
     }
     this.view.focus();
+    // A view that is not editable does not take the focus itself: its element can be focused (readonly), so it does.
+    if (!this.view.editable) (this.view.dom as HTMLElement).focus({ preventScroll: true });
   }
 
   /** The selection, as positions (for tests and the contexts). */
   get selection(): { anchor: number; head: number } {
     const { anchor, head } = this.state.selection;
     return { anchor, head };
+  }
+
+  /** The selection, and the marks and the block at the caret. */
+  get selectionInfo(): SelectionInfo {
+    const { anchor, head, from, to, empty, $head } = this.state.selection;
+    return {
+      anchor,
+      head,
+      from,
+      to,
+      empty,
+      marks: this.marksAt(this.state),
+      block: { type: $head.parent.type.name, attrs: { ...$head.parent.attrs } as SelectionInfo['block']['attrs'] },
+    };
   }
 
   /** Applies edit operations as one transaction (one undo step), as the user; `false`, changing nothing, when one does not apply. */
