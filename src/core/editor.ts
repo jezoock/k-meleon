@@ -26,7 +26,10 @@ export interface EditorProperties {
   name?: string;
   /** Shown while the editor is empty. */
   placeholder?: string;
-  /** The user can read, select and copy, but not edit; the value is submitted with the form. */
+  /**
+   * The user can read, select and copy, but not edit; the value is submitted with the form. Code can still change the
+   * content (`value`, `setValue()`, `setDocument()`, `exec()`, `undo()`, `redo()`), as with a native read-only field.
+   */
   readonly: boolean;
   /** The user cannot edit nor focus; the value is not submitted. */
   disabled: boolean;

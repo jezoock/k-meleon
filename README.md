@@ -52,7 +52,7 @@ See [the readme of km-editor](src/components/km-editor/readme.md) for its proper
 
 ### Forms
 
-`<km-editor>` is a form field, as a `<textarea>`: with a `name`, its form submits its `value` (the string in the syntax of its text type). It can be `required` (an empty editor blocks the submission, with the message of the browser, or `labels.valueMissing`), `readonly` (selectable and copyable, submitted), `disabled` (or in a disabled `<fieldset>`: not editable, not focusable, not submitted), and show a `placeholder` while it is empty. A form reset gives back the value it had before the first change by the user. A `<label>` (`for` it, or around it) names it, and a click on the label focuses it.
+`<km-editor>` is a form field, as a `<textarea>`: with a `name`, its form submits its `value` (the string in the syntax of its text type). It can be `required` (an empty editor blocks the submission, with the message of the browser, or `labels.valueMissing`), `readonly` (selectable and copyable, submitted; code can still change its content, as with a native read-only field), `disabled` (or in a disabled `<fieldset>`: not editable, not focusable, not submitted), and show a `placeholder` while it is empty. A form reset gives back the value it had before the first change by the user. A `<label>` (`for` it, or around it) names it, and a click on the label focuses it.
 
 ```html
 <form>
