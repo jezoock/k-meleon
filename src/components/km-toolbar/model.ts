@@ -84,8 +84,13 @@ export const commandsOf = (items: readonly ToolbarItemModel[]): CommandId[] => {
 
 /** The items of the toolbar of a text type, ready to draw; the text of a label, icon and shortcut resolved. */
 export const buildToolbar = (spec: ToolbarSpec, { labels, apple, warn = warnUnknownCommand }: BuildOptions): ToolbarItemModel[] => {
-  let counter = 0;
-  const nextKey = () => `km-toolbar-item-${++counter}`;
+  // Keys come from what the item is, not where it is: the tab stop survives a rebuild (a change of text type) that keeps the command.
+  const used = new Map<string, number>();
+  const uniqueKey = (base: string) => {
+    const count = (used.get(base) ?? 0) + 1;
+    used.set(base, count);
+    return count === 1 ? base : `${base}~${count}`;
+  };
   const text = (keys: readonly (LabelKey | undefined)[], fallback: string) => resolveText(keys, labels, fallback);
 
   const button = (item: ToolbarButton): ToolbarButtonModel | undefined => {
@@ -103,7 +108,7 @@ export const buildToolbar = (spec: ToolbarSpec, { labels, apple, warn = warnUnkn
       .join(' ');
     return {
       kind: 'button',
-      key: nextKey(),
+      key: uniqueKey(`command:${item.command}`),
       command: item.command,
       label,
       ...(isToolbarIcon(item.icon) ? { icon: item.icon } : {}),
@@ -121,13 +126,13 @@ export const buildToolbar = (spec: ToolbarSpec, { labels, apple, warn = warnUnkn
   };
   for (const item of spec.items) {
     if (item === 'separator') {
-      add({ kind: 'separator', key: nextKey() });
+      add({ kind: 'separator', key: uniqueKey('separator') });
     } else if (isGroup(item)) {
       const items = item.items.map(button).filter((model): model is ToolbarButtonModel => !!model);
       if (!items.length) continue;
       const label = text([item.label], humanize(item.label));
-      if (item.display === 'menu') add({ kind: 'menu', key: nextKey(), label, ...(isToolbarIcon(item.icon) ? { icon: item.icon } : {}), items });
-      else add({ kind: 'group', key: nextKey(), label, items });
+      if (item.display === 'menu') add({ kind: 'menu', key: uniqueKey(`menu:${item.label}`), label, ...(isToolbarIcon(item.icon) ? { icon: item.icon } : {}), items });
+      else add({ kind: 'group', key: uniqueKey(`group:${item.label}`), label, items });
     } else {
       const model = button(item);
       if (model) add(model);

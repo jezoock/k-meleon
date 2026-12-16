@@ -286,12 +286,9 @@ export class EditorEngine {
     const spec = this.commands.get(id);
     if (spec) {
       if (typeof spec.run === 'function') throw new NotSupportedError(`The command "${id}" is a function: commands as functions are not supported yet.`);
-      if (spec.isEnabled) {
-        if (typeof spec.isEnabled === 'function') throw new NotSupportedError(`The command "${id}" has an isEnabled function: they are not supported yet.`);
-        // A state query replaces the dry run: the command can run where it holds.
-        if (!matchesQuery(this.state, spec.isEnabled)) return false;
-        if (!apply) return true;
-      }
+      // A state query can only disable a command: where it holds, the operations still have to apply (a dry run). An
+      // `isEnabled` function needs an `EditorContext`, which the engine cannot build yet: it is ignored, as before.
+      if (spec.isEnabled && typeof spec.isEnabled !== 'function' && !matchesQuery(this.state, spec.isEnabled)) return false;
       const tr = this.state.tr;
       if (!applyOperations(tr, spec.run, args)) return false;
       dispatch?.(tr.scrollIntoView());

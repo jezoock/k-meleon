@@ -670,4 +670,126 @@ describe('km-toolbar in a browser', () => {
       expect(rect.top).toBeGreaterThanOrEqual(0);
     });
   });
+
+  describe('the focus session of the editor and its toolbars', () => {
+    /** The events of focus and content an editor emits, by name, in order. */
+    const record = (editor: Element) => {
+      const events: string[] = [];
+      for (const name of ['kmFocus', 'kmBlur', 'kmChange', 'kmInput']) editor.addEventListener(name, () => events.push(name));
+      return events;
+    };
+    const withInput = async (html: string) => {
+      const typeName = register();
+      const root = await mount<HTMLDivElement>(`<div>${html.split('TYPE').join(typeName)}<input id="out" /></div>`);
+      const toolbar = root.querySelector('km-toolbar') as Toolbar;
+      const editor = root.querySelector('km-editor') as Editor;
+      await vi.waitFor(() => expect(toolbar.querySelector('.km-toolbar__button')).not.toBeNull());
+      await editor.setFocus({ at: 'end' });
+      await userEvent.keyboard('x');
+      return { root, toolbar, editor, events: record(editor) };
+    };
+    const outside = () => userEvent.click(document.getElementById('out') as HTMLElement);
+
+    it('stays one session when a menu is opened with the mouse and an item chosen', async () => {
+      const { toolbar, events } = await withInput('<km-toolbar for="ed"></km-toolbar><km-editor id="ed" type="TYPE"></km-editor>');
+      await userEvent.click(menuButton(toolbar));
+      await vi.waitFor(() => expect(menu(toolbar)).not.toBeNull());
+      expect(events).toEqual([]);
+      await userEvent.click(toolbar.querySelector('[data-command="heading-1"]') as HTMLElement);
+      await vi.waitFor(() => expect(menu(toolbar)).toBeNull());
+      expect(events).toEqual(['kmInput']);
+      await outside();
+      expect(events).toEqual(['kmInput', 'kmChange', 'kmBlur']);
+    });
+
+    it('stays one session with a menu opened and used from the keyboard', async () => {
+      const { toolbar, events } = await withInput('<km-toolbar for="ed"></km-toolbar><km-editor id="ed" type="TYPE"></km-editor>');
+      await userEvent.keyboard('{Alt>}{F10}{/Alt}{ArrowRight}{ArrowRight}{ArrowDown}');
+      await vi.waitFor(() => expect(menu(toolbar)).not.toBeNull());
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+      await vi.waitFor(() => expect(menu(toolbar)).toBeNull());
+      expect(events).toEqual(['kmInput']);
+    });
+
+    it('stays one session with Alt+F10 and Escape', async () => {
+      const { editor, events } = await withInput('<km-toolbar for="ed"></km-toolbar><km-editor id="ed" type="TYPE"></km-editor>');
+      await userEvent.keyboard('{Alt>}{F10}{/Alt}');
+      await userEvent.keyboard('{Escape}');
+      expect(document.activeElement).toBe(content(editor));
+      expect(events).toEqual([]);
+    });
+
+    it('ends once, with kmChange then kmBlur, when Tab leaves the toolbar for an outside field', async () => {
+      const { toolbar, events } = await withInput('<km-editor id="ed" type="TYPE"></km-editor><km-toolbar for="ed"></km-toolbar>');
+      await userEvent.keyboard('{Alt>}{F10}{/Alt}');
+      expect(toolbar.contains(document.activeElement)).toBe(true);
+      expect(events).toEqual([]);
+      await userEvent.keyboard('{Tab}');
+      expect(document.activeElement?.id).toBe('out');
+      expect(events).toEqual(['kmChange', 'kmBlur']);
+    });
+
+    it('includes the toolbar rendered by the editor', async () => {
+      const typeName = register();
+      const editor = await mount<Editor>(`<km-editor toolbar type="${typeName}"></km-editor>`);
+      const toolbar = editor.querySelector('km-toolbar') as Toolbar;
+      await vi.waitFor(() => expect(toolbar.querySelector('.km-toolbar__button')).not.toBeNull());
+      await editor.setFocus({ at: 'end' });
+      await userEvent.keyboard('x');
+      const events = record(editor);
+      await userEvent.click(menuButton(toolbar));
+      await vi.waitFor(() => expect(menu(toolbar)).not.toBeNull());
+      await userEvent.keyboard('{Escape}{Escape}');
+      expect(document.activeElement).toBe(content(editor));
+      expect(events).toEqual([]);
+    });
+
+    it('does not take the focus from a toolbar when the type changes', async () => {
+      const { toolbar, editor, events } = await withInput('<km-toolbar for="ed"></km-toolbar><km-editor id="ed" type="TYPE"></km-editor>');
+      await userEvent.keyboard('{Alt>}{F10}{/Alt}');
+      editor.type = register(toolbarType([{ command: 'bold', icon: 'bold' }]));
+      await settle();
+      expect(toolbar.contains(document.activeElement)).toBe(true);
+      expect(events).toEqual([]);
+    });
+  });
+
+  describe('the tab stop across rebuilds', () => {
+    it('stays on the same command after a change of type, and on the first available one when it is gone', async () => {
+      const second = register(
+        toolbarType([
+          { command: 'undo', icon: 'undo' },
+          { command: 'italic', icon: 'italic' },
+        ]),
+      );
+      const { toolbar, editor } = await create();
+      button(toolbar, 'italic').focus();
+      await settle();
+      content(editor).focus();
+      editor.type = second;
+      await vi.waitFor(() => expect(toolbar.querySelector('[data-command="bold"]')).toBeNull());
+      await settle();
+      expect(tabStops(toolbar)).toEqual([button(toolbar, 'italic')]);
+
+      // Gone with the type: the first available one.
+      const third = register(toolbarType([{ command: 'strip' }, { command: 'undo' }, { command: 'bold', icon: 'bold' }]));
+      editor.type = third;
+      await vi.waitFor(() => expect(toolbar.querySelector('[data-command="strip"]')).not.toBeNull());
+      await settle();
+      expect(tabStops(toolbar)).toEqual([button(toolbar, 'bold')]);
+    });
+
+    it('moves the focus to the tab stop when the button that has it goes', async () => {
+      const second = register(toolbarType([{ command: 'italic', icon: 'italic' }]));
+      const { toolbar, editor } = await create();
+      await userEvent.keyboard('{Alt>}{F10}{/Alt}');
+      await editor.setFocus();
+      button(toolbar, 'bold').focus();
+      expect(document.activeElement).toBe(button(toolbar, 'bold'));
+      editor.type = second;
+      await vi.waitFor(() => expect(toolbar.querySelector('[data-command="bold"]')).toBeNull());
+      await settle();
+      expect(document.activeElement).toBe(button(toolbar, 'italic'));
+    });
+  });
 });

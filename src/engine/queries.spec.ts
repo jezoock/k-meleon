@@ -98,10 +98,9 @@ describe('commandStates', () => {
 
   it('is disabled, not an error, for what the engine does not support yet: toggle operations, functions, the source view', () => {
     const engine = create(9);
-    expect(engine.commandStates(['bold', 'by-function', 'enabled-function', 'toggle-source'])).toEqual({
+    expect(engine.commandStates(['bold', 'by-function', 'toggle-source'])).toEqual({
       'bold': { enabled: false, active: true, toggle: true },
       'by-function': { enabled: false, active: false, toggle: false },
-      'enabled-function': { enabled: false, active: false, toggle: false },
       'toggle-source': { enabled: false, active: false, toggle: false },
     });
   });
@@ -157,8 +156,21 @@ describe('exec and canExec with a state query as isEnabled', () => {
     expect(engine.getValue()).toContain('Tit-le');
   });
 
-  it('still refuses an isEnabled function, as the commands that are functions', () => {
+  it('ignores an isEnabled function: the operations decide, and nothing throws from commandStates', () => {
     const engine = create(3);
-    expect(() => engine.canExec('enabled-function')).toThrow(NotSupportedError);
+    expect(engine.canExec('enabled-function')).toBe(true);
+    expect(engine.exec('enabled-function')).toBe(true);
+    expect(engine.commandStates(['enabled-function', 'by-function'])).toMatchObject({ 'enabled-function': { enabled: true }, 'by-function': { enabled: false } });
+  });
+
+  it('does not enable a command whose operations are not supported, even where its state query holds', () => {
+    const engine = create(3);
+    // `sink` is not supported yet; the query holds in a paragraph.
+    const sinking: TextType = { ...type, name: 'sinking', commands: [{ id: 'sink', run: [{ op: 'sink' }], isEnabled: { block: 'paragraph' } }] };
+    const other = new EditorEngine({ textType: sinking });
+    expect(other.commandStates(['sink']).sink.enabled).toBe(false);
+    expect(() => other.exec('sink')).toThrow(NotSupportedError);
+    // A supported command whose query holds is enabled.
+    expect(engine.commandStates(['in-heading'])['in-heading'].enabled).toBe(false);
   });
 });

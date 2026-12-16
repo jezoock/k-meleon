@@ -148,6 +148,7 @@ export class KmToolbar {
   private attach(editor: HTMLKmEditorElement | undefined) {
     if (editor === this.current) return;
     const previous = this.current;
+    this.announce(previous, false);
     if (previous) {
       previous.removeEventListener('kmTypeChange', this.typeChanged);
       previous.removeEventListener('keydown', this.editorKeyDown);
@@ -180,6 +181,8 @@ export class KmToolbar {
       if (editor.localName.includes('-')) await customElements.whenDefined(editor.localName);
       await (editor as { componentOnReady?: () => Promise<unknown> }).componentOnReady?.();
       if (request !== this.specRequest || editor !== this.current) return;
+      // The editor counts the focus in this toolbar as its own.
+      this.announce(editor, true);
       if (typeof editor.getToolbar !== 'function') {
         console.warn('[km-toolbar] The element it is connected to is not a km-editor (it has no getToolbar()).');
         return;
@@ -192,6 +195,15 @@ export class KmToolbar {
       return;
     }
     await this.loadStates();
+  }
+
+  private announced: HTMLElement | undefined;
+
+  /** Tells the editor that this toolbar is connected to it (or no longer): the focus moving between them is one session of the focus. */
+  private announce(editor: HTMLElement | undefined, attached: boolean) {
+    if (!editor || (attached ? this.announced === editor : this.announced !== editor)) return;
+    this.announced = attached ? editor : undefined;
+    editor.dispatchEvent(new CustomEvent('kmToolbarAttach', { detail: { toolbar: this.hostContainer, attached } }));
   }
 
   private typeChanged = (event: Event) => {
@@ -376,6 +388,13 @@ export class KmToolbar {
     event.preventDefault();
   };
 
+  /** Whether the focus was in the toolbar before this render: a rebuild that removes the button that has it must not lose the focus. */
+  private hadFocus = false;
+
+  componentWillRender() {
+    this.hadFocus = this.hostContainer.contains(document.activeElement);
+  }
+
   /** The focus leaves the toolbar: its open menu closes. */
   @Listen('focusout')
   focusOutHandler(event: FocusEvent) {
@@ -468,6 +487,11 @@ export class KmToolbar {
 
   /** Once a menu is drawn: where it opens, and the focus in it. */
   componentDidRender() {
+    // The button that had the focus is gone (a change of text type): the focus goes to the tab stop, not to the body.
+    if (this.hadFocus && (!document.activeElement || document.activeElement === document.body)) {
+      this.hadFocus = false;
+      this.hostContainer.querySelector<HTMLElement>('[data-km-item][tabindex="0"]')?.focus();
+    }
     const menu = this.openMenu ? this.hostContainer.querySelector<HTMLElement>('.km-toolbar__menu') : null;
     if (!menu) {
       this.pendingMenuFocus = undefined;
@@ -504,6 +528,7 @@ export class KmToolbar {
     const disabled = this.isDisabled(button);
     return (
       <button
+        key={button.key}
         type="button"
         class="km-toolbar__button"
         data-km-item={button.key}
@@ -529,7 +554,7 @@ export class KmToolbar {
     const showText = !!active || !menu.icon;
     const text = active?.label ?? menu.label;
     return (
-      <div class="km-toolbar__menu-wrapper">
+      <div class="km-toolbar__menu-wrapper" key={menu.key}>
         <button
           type="button"
           class="km-toolbar__button km-toolbar__menu-button"
@@ -567,8 +592,8 @@ export class KmToolbar {
                     onClick={event => {
                       event.preventDefault();
                       if (disabled) return;
-                      this.closeMenu();
-                      void this.run(button.command, true);
+                      // The focus goes to the editor before the menu goes: the item that has it is not removed from under it.
+                      void this.run(button.command, true).then(() => this.closeMenu());
                     }}
                   >
                     {this.renderIcon(button.icon)}
@@ -607,10 +632,10 @@ export class KmToolbar {
         {items.map(item => {
           switch (item.kind) {
             case 'separator':
-              return <div class="km-toolbar__separator" role="separator" aria-orientation="vertical"></div>;
+              return <div class="km-toolbar__separator" key={item.key} role="separator" aria-orientation="vertical"></div>;
             case 'group':
               return (
-                <div class="km-toolbar__group" role="group" aria-label={item.label}>
+                <div class="km-toolbar__group" key={item.key} role="group" aria-label={item.label}>
                   {item.items.map(button => this.renderButton(button, tabStop))}
                 </div>
               );

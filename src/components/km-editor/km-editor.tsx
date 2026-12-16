@@ -396,6 +396,8 @@ export class KmEditor {
       return;
     }
     const hadFocus = !!this.focusSession;
+    // The focus may be in a toolbar of the editor, which a change of type does not take it from.
+    const contentFocused = !!this.content && this.content.ownerDocument.activeElement === this.content;
     const wasMounted = old.mounted;
     // The value as it is now (the string it was set to, until the user edited it), read again in the syntax of the new type.
     const value = old.getValue();
@@ -408,7 +410,7 @@ export class KmEditor {
       this.engine = this.createEngine(value);
       if (wasMounted) this.mount();
       if (hadFocus) {
-        this.engine.focus();
+        if (contentFocused) this.engine.focus();
         this.focusSession = { snapshot: this.engine.snapshot(), changed: false };
       }
     } finally {
@@ -590,7 +592,39 @@ export class KmEditor {
 
   //#region FOCUS AND ACCESSIBILITY
 
-  /** The focus enters the editable element: a session of the focus starts. The element itself delegates its focus to it. */
+  /** Whether a node is in the editor or in one of its connected toolbars: together they are one focus session. */
+  private isInSession(node: EventTarget | null): boolean {
+    return node instanceof Node && (this.hostContainer.contains(node) || Array.from(this.toolbars).some(toolbar => toolbar.contains(node)));
+  }
+
+  /** The toolbars connected to the editor (`<km-toolbar>` tells it, with an internal event): the ones outside it have listeners for the focus. */
+  private toolbars = new Set<HTMLElement>();
+  private toolbarFocusIn = (event: FocusEvent) => this.focusInHandler(event);
+  private toolbarFocusOut = (event: FocusEvent) => this.focusOutHandler(event);
+
+  /** A `<km-toolbar>` connects to, or lets go of, this editor: the focus moving between them is not the user leaving. */
+  @Listen('kmToolbarAttach')
+  toolbarAttachHandler(event: CustomEvent<{ toolbar: HTMLElement; attached: boolean }>) {
+    event.stopPropagation();
+    const { toolbar, attached } = event.detail;
+    const outside = !this.hostContainer.contains(toolbar);
+    if (attached) {
+      if (this.toolbars.has(toolbar)) return;
+      this.toolbars.add(toolbar);
+      if (outside) {
+        toolbar.addEventListener('focusin', this.toolbarFocusIn);
+        toolbar.addEventListener('focusout', this.toolbarFocusOut);
+      }
+    } else if (this.toolbars.delete(toolbar) && outside) {
+      toolbar.removeEventListener('focusin', this.toolbarFocusIn);
+      toolbar.removeEventListener('focusout', this.toolbarFocusOut);
+    }
+  }
+
+  /**
+   * The focus enters the editable element or a toolbar of the editor: a session of the focus starts, unless there is one (the
+   * focus moves between them). The element itself delegates its focus to the editable element.
+   */
   @Listen('focusin')
   focusInHandler(event: FocusEvent) {
     if (this.switching) return;
@@ -598,19 +632,35 @@ export class KmEditor {
       if (!this.isDisabled) this.ensureEngine().focus();
       return;
     }
-    if (event.target !== this.content || this.focusSession) return;
+    if (!this.isInSession(event.target) || this.focusSession) return;
     this.focusSession = { snapshot: this.ensureEngine().snapshot(), changed: false };
     // A label may have come since the last render.
     this.syncContent();
     this.kmFocus.emit();
   }
 
-  /** The focus leaves the editable element: `kmChange` when the user changed the value since it got it, then `kmBlur`. */
+  /**
+   * The focus leaves the editable element or a toolbar for something that is neither the editor nor one of its toolbars:
+   * `kmChange` when the user changed the value since the session started, then `kmBlur`.
+   */
   @Listen('focusout')
   focusOutHandler(event: FocusEvent) {
-    if (this.switching || event.target !== this.content) return;
-    // The focus goes to the element itself (a click on its padding), which gives it back: the session goes on.
-    if (event.relatedTarget === this.hostContainer) return;
+    if (this.switching || !this.isInSession(event.target)) return;
+    // The focus goes to the element itself (a click on its padding), to the editable element or to a toolbar: the session goes on.
+    if (this.isInSession(event.relatedTarget)) return;
+    // A button of a toolbar that was removed (the toolbar was rebuilt) loses the focus without a related target, as a click on
+    // the page does: the toolbar may give the focus to another button, so the session ends a frame later, if nobody did.
+    if (!event.relatedTarget && event.target !== this.content) {
+      requestAnimationFrame(() => {
+        if (this.focusSession && !this.isInSession(document.activeElement)) this.endFocusSession();
+      });
+      return;
+    }
+    this.endFocusSession();
+  }
+
+  /** The focus session ends: `kmChange` when the user changed the value since it started, then `kmBlur`. */
+  private endFocusSession() {
     const session = this.focusSession;
     this.focusSession = undefined;
     if (session?.changed && this.engine.differsFrom(session.snapshot)) this.kmChange.emit({ value: this.engine.getValue() });
