@@ -25,21 +25,26 @@ const textDocument = (type: TextType, text: string): KmDocument => {
 };
 
 /** What a paste of some content inserts: a document, or `undefined` to let the engine read it (HTML). */
-const pasted = (type: TextType, content: ClipboardContent, data: string): KmDocument | undefined => {
+const pasted = (type: TextType, content: ClipboardContent, data: string, resolveType: ResolveType): KmDocument | undefined => {
   if (content === 'html') return undefined;
-  if (content === 'source') return readValue(type, data);
-  // 'text', and another type's syntax (not read yet: as text).
+  if (content === 'source') return readValue(type, data, { resolveType });
+  // Another type's syntax: read with that type (what this one does not allow is dropped later); unknown, as text.
+  const other = content === 'text' ? undefined : resolveType?.(content);
+  if (other) return readValue(other, data, { resolveType });
   return textDocument(type, data);
 };
 
+/** Finds a registered text type by name (for the content of another type's syntax, and embedded documents). */
+export type ResolveType = ((name: string) => TextType | undefined) | undefined;
+
 /** The plugin of a text type's clipboard. */
-export const clipboardPlugin = (type: TextType, schema: Schema): Plugin => {
+export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: ResolveType): Plugin => {
   const read = type.clipboard?.read ?? DEFAULT_READ;
   const readsHtml = read.some(entry => entry.as === 'html');
   const writeText = type.clipboard?.write?.['text/plain'] ?? 'text';
   // How plain text is read: as the type says for text/plain, else as text.
   const plainText = read.find(entry => entry.format === 'text/plain')?.as ?? 'text';
-  const readPlainText = (text: string): KmDocument => pasted(type, plainText, text) ?? textDocument(type, text);
+  const readPlainText = (text: string): KmDocument => pasted(type, plainText, text, resolveType) ?? textDocument(type, text);
 
   return new Plugin({
     props: {
@@ -49,7 +54,7 @@ export const clipboardPlugin = (type: TextType, schema: Schema): Plugin => {
         const entry = data && read.find(({ format }) => data.types.includes(format));
         if (entry && data) {
           const text = data.getData(entry.format);
-          document = entry.format === 'text/plain' ? readPlainText(text) : pasted(type, entry.as, text);
+          document = entry.format === 'text/plain' ? readPlainText(text) : pasted(type, entry.as, text, resolveType);
           if (!document) return false;
         } else if (readsHtml) {
           return false;
@@ -69,7 +74,9 @@ export const clipboardPlugin = (type: TextType, schema: Schema): Plugin => {
       // Copy and cut: the plain text of the selection, as the type writes it.
       clipboardTextSerializer(slice) {
         const document: KmDocument = { type: 'doc', content: fragmentJSON(slice.content) };
-        if (writeText === 'source') return writeValue(type, document);
+        if (writeText === 'source') return writeValue(type, document, { resolveType });
+        const other = writeText === 'text' || writeText === 'html' ? undefined : resolveType?.(writeText);
+        if (other) return writeValue(other, document, { resolveType });
         return slice.content.textBetween(0, slice.content.size, '\n');
       },
     },

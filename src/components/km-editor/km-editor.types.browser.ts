@@ -3,6 +3,7 @@ import { userEvent } from 'vitest/browser';
 import type { EditorErrorDetail, KmDocument, KmElementNode, TextType, TypeChangeDetail, ValueChangeDetail } from '../../core';
 import { registerTextType } from '../../default-registry';
 import { mount, nextFrame } from '../../../test/helpers/browser';
+import { markdown } from '../../../test/fixtures/text-types';
 
 // The text types of the registry in the editor (KM-05): `type` resolves through the registry, loads on demand, and can change
 // on a live editor. The registry is the page's (`registerTextType()` of the sources reaches the build the browser loaded, as
@@ -447,6 +448,52 @@ describe('km-editor, text types of the registry', () => {
       expect(editor.classList.contains('--loading')).toBe(false);
       expect(content(editor).hasAttribute('aria-busy')).toBe(false);
       expect(recorder.events).toEqual([]);
+    });
+
+    it('a type whose syntax the engine cannot honour does not load: kmError names the rule and the reason', async () => {
+      const known = uniqueName();
+      const broken = uniqueName();
+      registerTextType(items(known));
+      registerTextType({ name: broken, label: broken, schema: { blocks: { paragraph: {} } }, syntax: { marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '**' }] } });
+      const editor = await mount<Editor>(`<km-editor type="${known}" value="a;b"></km-editor>`);
+      const errors = recordErrors();
+      editor.type = broken;
+      await nextFrame();
+      errors.stop();
+      expect(errors.errors.map(error => [error.code, error.type])).toEqual([['type-load-failed', broken]]);
+      expect(errors.errors[0].message).toContain('marks[0] (delimiter rule of "bold"): the schema has no mark "bold"');
+      expect(editor.value).toBe('a;b');
+      expect(editor.classList.contains(`km-editor--${known}`)).toBe(true);
+    });
+  });
+
+  describe('a type with a declarative syntax (the syntax engine)', () => {
+    it('reads and writes its syntax: the value as it was set until the first edit, then as the type writes it', async () => {
+      const name = uniqueName();
+      registerTextType({ ...markdown, name });
+      const editor = await mount<Editor>(`<km-editor type="${name}"></km-editor>`);
+      editor.value = '__bold__  and *it*\n\n\n* item';
+      await nextFrame();
+      expect(content(editor).querySelector('strong')?.textContent).toBe('bold');
+      expect(content(editor).querySelector('ul li')?.textContent).toBe('item');
+      expect(editor.value).toBe('__bold__  and *it*\n\n\n* item');
+      await focusEnd(editor);
+      await userEvent.keyboard('!');
+      expect(editor.value).toBe('**bold**  and *it*\n\n- item!');
+    });
+
+    it('reads the value again in the syntax of the type it switches to', async () => {
+      const name = uniqueName();
+      registerTextType({ ...markdown, name });
+      const editor = await mount<Editor>('<km-editor value="# Title"></km-editor>');
+      expect(lines(editor)).toEqual(['# Title']);
+      editor.type = name;
+      await nextFrame();
+      expect(content(editor).querySelector('h1')?.textContent).toBe('Title');
+      expect(editor.value).toBe('# Title');
+      editor.type = 'plain';
+      await nextFrame();
+      expect(lines(editor)).toEqual(['# Title']);
     });
   });
 

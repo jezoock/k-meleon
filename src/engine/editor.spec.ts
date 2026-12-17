@@ -282,13 +282,14 @@ describe('EditorEngine (state, without a view)', () => {
     });
 
     it('runs the commands of the type, whose operations are supported', () => {
-      const { engine } = create('a', richLines);
+      const { engine } = create('ab', richLines);
       // `hard-break` inserts a hardBreak atom (insertNode).
       engine.apply([{ op: 'select', anchor: 2 }]);
       expect(engine.canExec('hard-break')).toBe(true);
       expect(engine.exec('hard-break')).toBe(true);
-      expect(engine.getDocument().content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }] });
-      expect(engine.getValue()).toBe('a\n');
+      expect(engine.getDocument().content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }, { type: 'text', text: 'b' }] });
+      // A syntax without a rule for it writes the atom as its text.
+      expect(engine.getValue()).toBe('a\nb');
     });
 
     it('is false for an unknown command', () => {
@@ -297,8 +298,20 @@ describe('EditorEngine (state, without a view)', () => {
       expect(engine.canExec('bold')).toBe(false);
     });
 
-    it('refuses a type whose syntax it does not read yet', () => {
-      expect(() => create('a', markdown)).toThrow(NotSupportedError);
+    it('reads and writes the syntax of the type, the value as it was set until the first edit', () => {
+      const value = '#  Title\n\n\n__bold__';
+      const { engine } = create(value, markdown);
+      expect(engine.getDocument().content).toEqual([
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: ' Title' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'bold', marks: [{ type: 'bold' }] }] },
+      ]);
+      expect(engine.getValue()).toBe(value);
+      engine.apply([
+        { op: 'select', anchor: 3 },
+        { op: 'insertText', text: '*' },
+      ]);
+      // Written in the first form of each rule; the star reads as text, it needs no escape.
+      expect(engine.getValue()).toBe('#  T*itle\n\n**bold**');
     });
 
     it('throws NotSupportedError for what later tasks implement', () => {

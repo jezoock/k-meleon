@@ -15,6 +15,7 @@ import type {
   TypeChangeDetail,
   ValueChangeDetail,
 } from '../../core';
+import { checkSyntax } from '../../core/format';
 import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine, buildToolbarSpec } from '../../engine';
 import type { ContentChange, ContentSnapshot } from '../../engine';
@@ -292,6 +293,7 @@ export class KmEditor {
     return new EditorEngine({
       textType,
       value,
+      resolveType: name => getDefaultRegistry().get(name),
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onContentDropped: losses =>
@@ -390,6 +392,18 @@ export class KmEditor {
   private activateType(type: TextType) {
     const previous = this.activeType;
     if (type === previous) return;
+    try {
+      checkSyntax(type);
+    } catch (error) {
+      // A syntax the engine cannot honour: the type does not load, the editor keeps the one it has.
+      this.kmError.emit({
+        code: 'type-load-failed',
+        message: `The text type "${type.name}" could not be loaded: ${(error as Error).message} The editor keeps "${previous.name}".`,
+        type: type.name,
+        cause: error,
+      });
+      return;
+    }
     const old = this.engine;
     if (!old) {
       this.activeType = type;

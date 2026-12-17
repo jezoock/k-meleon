@@ -40,6 +40,8 @@ export interface EditorEngineOptions {
   onSelectionChange?(selection: SelectionInfo): void;
   /** Called when content is dropped, because the schema of the type does not allow it. */
   onContentDropped?(losses: ContentLoss[]): void;
+  /** Finds a text type by name: for documents of another type in a value (embedded) or on the clipboard. */
+  resolveType?(name: string): TextType | undefined;
 }
 
 /** The content of the editor at a moment, to tell later whether it changed (`EditorEngine.snapshot()`). Opaque. */
@@ -76,6 +78,7 @@ export class EditorEngine {
   private readonly onChange: EditorEngineOptions['onChange'];
   private readonly onSelectionChange: EditorEngineOptions['onSelectionChange'];
   private readonly onContentDropped: EditorEngineOptions['onContentDropped'];
+  private readonly resolveType: EditorEngineOptions['resolveType'];
   /** The string the content was set to, while the document is the one it gave (ADR 0002: kept until the first edit). */
   private source: { doc: Node; value: string } | undefined;
   /** The last serialization, by document. */
@@ -96,6 +99,7 @@ export class EditorEngine {
     this.onChange = options.onChange;
     this.onSelectionChange = options.onSelectionChange;
     this.onContentDropped = options.onContentDropped;
+    this.resolveType = options.resolveType;
     const value = options.value ?? '';
     this.state = this.createState(this.parse(value));
     this.source = { doc: this.state.doc, value };
@@ -144,12 +148,12 @@ export class EditorEngine {
   /** The value of a document of this editor (one it had: the detail of a change), written when read. */
   private valueOf(doc: Node): string {
     if (this.source?.doc === doc) return this.source.value;
-    if (this.written?.doc !== doc) this.written = { doc, value: writeValue(this.textType, fromEngineDocument(doc)) };
+    if (this.written?.doc !== doc) this.written = { doc, value: writeValue(this.textType, fromEngineDocument(doc), { resolveType: this.resolveType }) };
     return this.written.value;
   }
 
   private parse(value: string): Node {
-    const { node, losses } = toEngineDocument(this.schema, readValue(this.textType, value));
+    const { node, losses } = toEngineDocument(this.schema, readValue(this.textType, value, { resolveType: this.resolveType }));
     if (losses.length) this.onContentDropped?.(losses);
     return node;
   }
@@ -206,7 +210,7 @@ export class EditorEngine {
       keymap(bindings(CORE_KEYMAP)),
       // A line break where the type has no binding for it: a new block, as Enter.
       keymap({ ...baseKeymap, 'Shift-Enter': baseKeymap.Enter }),
-      clipboardPlugin(type, this.schema),
+      clipboardPlugin(type, this.schema, this.resolveType),
       placeholderPlugin(() => this.placeholder, this.schema.nodes[defaultBlockOf(type)]),
     ];
   }
