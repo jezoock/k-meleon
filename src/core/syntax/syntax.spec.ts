@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bbcode, blockBuilder, html, htmlWithMentions, markdown, markdownWithMentions, plain, rtf } from '../../../test/fixtures/text-types';
 import type { KmDocument, SyntaxDefinition, TextType } from '../index';
-import { compileSyntax, readSyntax, SyntaxDefinitionError, writeSyntax } from './index';
+import { compileSyntax, EMBED_DEPTH, readSyntax, SyntaxDefinitionError, writeSyntax } from './index';
+import { parseMarkup } from './markup-parser';
 
 const read = (type: TextType, source: string, syntax = type.syntax as SyntaxDefinition) => readSyntax(type, syntax, source, { resolveType: name => types[name] });
 const write = (type: TextType, document: KmDocument, syntax = type.syntax as SyntaxDefinition) => writeSyntax(type, syntax, document, { resolveType: name => types[name] });
@@ -35,6 +36,11 @@ describe('Markdown (the fixture)', () => {
     ['escapes', '\\# not a heading\n\n1\\. not a list\n\n\\- not an item\n\n\\> not a quote'],
     ['text that reads as text', 'un*closed and [open, a * b, snake_case_name'],
   ])('reads and writes back %s', (_name, source) => expectStable(markdown, source));
+
+  it('reads a soft break as a space, as CommonMark shows it: one paragraph', () => {
+    expect(read(markdown, 'line one\nline two')).toEqual(doc(p(t('line one line two'))));
+    expect(read(markdown, '> a\n> b')).toEqual(doc({ type: 'blockquote', content: [p(t('a b'))] }));
+  });
 
   it('reads into the schema', () => {
     expect(read(markdown, '# T\n\n- a\n  - b\n\n> q\n\n```js\nx\n```')).toEqual(
@@ -219,6 +225,40 @@ describe('comment rules and embedded documents (block builder)', () => {
     expect(write(blockBuilder, document)).toBe('<!-- km:heading {"level":3} --><h3>T</h3><!-- /km:heading -->\n<!-- km:text {"textType":"nope"} -->a\nb<!-- /km:text -->');
   });
 
+  it('reads and writes embedded documents with their syntax up to a depth, and deeper ones as text', () => {
+    const resolveType = (name: string) => (name === 'block-builder-html' ? blockBuilder : undefined);
+    const open = '<!-- km:text {"textType":"block-builder-html"} -->';
+    const close = '<!-- /km:text -->';
+    const leaf = '<!-- km:paragraph --><p>x</p><!-- /km:paragraph -->';
+    for (const depth of [3, EMBED_DEPTH + 1, 2000]) {
+      const source = open.repeat(depth) + leaf + close.repeat(depth);
+      const document = readSyntax(blockBuilder, blockBuilder.syntax as SyntaxDefinition, source, { resolveType });
+      // Down to the deepest embedded document: read with a syntax up to EMBED_DEPTH, the next one as text.
+      let inner = document;
+      for (let level = 0; level < Math.min(depth, EMBED_DEPTH + 1); level++) inner = (inner.content[0] as unknown as { attrs: { document: KmDocument } }).attrs.document;
+      const rest = depth - EMBED_DEPTH - 1;
+      expect(inner).toEqual(depth <= EMBED_DEPTH ? doc(p(t('x'))) : doc(p(t(open.repeat(rest) + leaf + close.repeat(rest)))));
+      expect(writeSyntax(blockBuilder, blockBuilder.syntax as SyntaxDefinition, document, { resolveType })).toBe(source);
+    }
+  });
+
+  it('keeps the text of an embedded document whose type has a syntax the engine cannot honour', () => {
+    const broken = { ...markdown, name: 'broken', syntax: { ...markdown.syntax, marks: [{ kind: 'delimiter', mark: 'nope', delimiter: '**' }] } } as TextType;
+    const resolveType = (name: string) => (name === 'broken' ? broken : undefined);
+    const source = '<!-- km:text {"textType":"broken"} -->a **b**\nc<!-- /km:text -->';
+    const document = readSyntax(blockBuilder, blockBuilder.syntax as SyntaxDefinition, source, { resolveType });
+    expect(document.content[0]).toEqual({ type: 'text', attrs: { textType: 'broken', document: doc(p(t('a **b**')), p(t('c'))) } });
+    expect(writeSyntax(blockBuilder, blockBuilder.syntax as SyntaxDefinition, document, { resolveType })).toBe(source);
+  });
+
+  it('reads comments in linear time, closed or not', () => {
+    for (const source of ['<!-- km:text {}'.repeat(50_000), '<!--'.repeat(100_000) + '-->', '<!-- km:paragraph --><p>a</p>'.repeat(20_000)]) {
+      const start = performance.now();
+      read(blockBuilder, source);
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
+  });
+
   it('writes JSON that a comment can hold', () => {
     const document = doc({ type: 'heading', attrs: { level: 2 }, content: [t('x')] });
     const type = {
@@ -250,6 +290,14 @@ describe('mentions (template atoms)', () => {
 describe('plain', () => {
   it('reads and writes the text as it is', () => {
     for (const value of ['', 'a', 'a\n', '\n\na\n\n', '# not *markdown*', '  a\t b  ']) expectStable(plain, value);
+  });
+});
+
+describe('the model of a schema', () => {
+  it('gives code blocks text only by default, as the engine schema does', () => {
+    const { model } = compileSyntax(markdownWithMentions, markdownWithMentions.syntax as SyntaxDefinition);
+    expect([...(model.blocks.get('codeBlock')?.content?.alphabet ?? [])]).toEqual(['text']);
+    expect(model.blocks.get('paragraph')?.content?.alphabet.has('hardBreak')).toBe(true);
   });
 });
 
@@ -323,6 +371,27 @@ describe('adversarial input', () => {
 
   it('reads line ends of any kind', () => {
     expect(read(markdown, '# a\r\n\r\nb\rc')).toEqual(read(markdown, '# a\n\nb\nc'));
+  });
+
+  it.each(all.map(type => [type.name, type] as const))('%s: writes documents nested deeper than the stack allows, and stably', (_name, type) => {
+    const nested = (wrap: (node: object) => object) => {
+      let node: object = p(t('x'));
+      for (let i = 0; i < 20_000; i++) node = wrap(node);
+      return doc(node);
+    };
+    for (const document of [
+      nested(node => ({ type: 'blockquote', content: [node] })),
+      nested(node => ({ type: 'unknown', content: [node] })),
+      nested(node => ({ type: 'bulletList', content: [{ type: 'listItem', content: [p(t('y')), node] }] })),
+      // Embedded documents (the block builder's `text` blocks), of a type with a syntax and of one without.
+      ...(type === blockBuilder
+        ? ['markdown', 'unknown'].map(textType => doc({ type: 'text', attrs: { textType, document: nested(node => ({ type: 'blockquote', content: [node] })) } }))
+        : []),
+    ]) {
+      const written = write(type, document);
+      expect(written).toContain('x');
+      expect(write(type, read(type, written))).toBe(written);
+    }
   });
 });
 
@@ -511,6 +580,42 @@ describe('performance', () => {
     expect(timed(markdownWithMentions, '[a](user:'.repeat(22_000))).toBeLessThan(1000);
     expect(timed(markdownWithMentions, '[' + ']('.repeat(100_000))).toBeLessThan(1000);
     expect(timed(markdownWithMentions, '['.repeat(100_000) + '](')).toBeLessThan(1000);
+  });
+
+  it('pairs nested template blocks once for all the blocks they hold', () => {
+    expect(timed(bbcode, '[quote]\n[quote]\nx\n[/quote]\n[/quote]\n'.repeat(3000))).toBeLessThan(1000);
+    expect(timed(bbcode, '[quote]\n[code]\nx\n[/quote]\n'.repeat(5000))).toBeLessThan(1000);
+    expect(timed(bbcode, '[quote]\n'.repeat(10_000) + 'x' + '\n[/quote]'.repeat(10_000))).toBeLessThan(1000);
+  });
+
+  it('finds the closing of raw template marks once for the openings that never close', () => {
+    const withCode = {
+      ...bbcode,
+      name: 'bbcode-code',
+      schema: { ...bbcode.schema, marks: { ...bbcode.schema.marks, code: { label: 'code' } } },
+      syntax: { ...bbcode.syntax, marks: [...bbcode.syntax.marks, { kind: 'template', mark: 'code', open: '[c]', close: '[/c]', content: 'raw' }] },
+    } as TextType;
+    expect(timed(withCode, '[c]'.repeat(40_000))).toBeLessThan(1000);
+    expect(timed(withCode, '[c]'.repeat(20_000) + '[/'.repeat(20_000))).toBeLessThan(1000);
+    expect(read(withCode, '[c]a[c]b[/c] [c]c[/c] [c]')).toEqual(doc(p(t('a[c]b', 'code'), t(' '), t('c', 'code'), t(' [c]'))));
+  });
+
+  it('parses markup in linear time: tags that never end, and implied ends that reach no element', () => {
+    for (const source of [
+      '<a '.repeat(40_000),
+      '<a "'.repeat(30_000),
+      '<a '.repeat(40_000) + '">',
+      '<a'.repeat(60_000),
+      '<span>'.repeat(20_000) + '<h1>'.repeat(20_000),
+      '<span>'.repeat(20_000) + '</i>'.repeat(20_000),
+      '<p><button>' + '<span>'.repeat(20_000) + '<h1>'.repeat(20_000),
+    ]) {
+      for (const xml of [false, true]) {
+        const start = performance.now();
+        parseMarkup(source, xml);
+        expect(performance.now() - start, source.slice(0, 20)).toBeLessThan(1000);
+      }
+    }
   });
 
   it('reads pathological input fast', () => {

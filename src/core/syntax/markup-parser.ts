@@ -54,6 +54,10 @@ const CLOSES_P = new Set([
   'dd',
   'dt',
 ]);
+/** The elements that an implied end of `<p>`, `<li>`, `<dd>` and `<dt>` does not reach out of. */
+const P_SCOPE: ReadonlySet<string> = new Set(['blockquote', 'li', 'td', 'th', 'div', 'section', 'article', 'button']);
+const LI_SCOPE: ReadonlySet<string> = new Set(['ul', 'ol', 'menu']);
+const DL_SCOPE: ReadonlySet<string> = new Set(['dl']);
 /** The elements whose first line end is not content. */
 const DROPS_FIRST_NEWLINE = new Set(['pre', 'textarea', 'listing']);
 
@@ -100,7 +104,6 @@ export const decodeEntities = (text: string, xml: boolean): string =>
         return String.fromCodePoint(code);
       });
 
-const TAG = /<(\/?)([A-Za-z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/y;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
 const parseAttrs = (text: string, xml: boolean): Record<string, string> => {
@@ -112,6 +115,95 @@ const parseAttrs = (text: string, xml: boolean): Record<string, string> => {
   }
   return attrs;
 };
+
+/** The positions of the characters of a source that a test accepts, in order. */
+const positionsOf = (source: string, test: RegExp): number[] => {
+  const positions: number[] = [];
+  for (const match of source.matchAll(test)) positions.push(match.index);
+  return positions;
+};
+
+/** The first position at or after `from` in a sorted list, or -1. */
+const firstFrom = (positions: number[], from: number): number => {
+  let low = 0;
+  let high = positions.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (positions[middle] < from) low = middle + 1;
+    else high = middle;
+  }
+  return low < positions.length ? positions[low] : -1;
+};
+
+/** A tag: `<name attributes>` or `</name>`, its attributes as text. */
+interface Tag {
+  closing: boolean;
+  name: string;
+  rest: string;
+  end: number;
+}
+
+/**
+ * Finds the tags of a source in linear time overall: a tag is `<`, an optional `/`, a name (a letter, then up to a space,
+ * `/` or `>`), then attributes up to the first `>` that is not in a quoted value. Where a tag ends depends only on the
+ * first `>`, `"` or `'` after its name: that end is remembered, so a run of `<` that open no tag is not read again for
+ * each of them.
+ */
+class TagScanner {
+  private readonly source: string;
+  /** The positions of the characters that end a name (spaces, `/`, `>`), and of those that end attributes or start a quoted value. */
+  private readonly nameEnds: number[];
+  private readonly specials: number[];
+  /** Where the attributes that reach a `>`, `"` or `'` in their unquoted part end (after the `>`), by its position; -1 for none. */
+  private readonly ends = new Map<number, number>();
+
+  constructor(source: string) {
+    this.source = source;
+    this.nameEnds = positionsOf(source, /[\s/>]/g);
+    this.specials = positionsOf(source, /[>"']/g);
+  }
+
+  /** The tag at a position (a `<`), or `null`. */
+  at(position: number): Tag | null {
+    const source = this.source;
+    let start = position + 1;
+    const closing = source[start] === '/';
+    if (closing) start++;
+    const first = source.charCodeAt(start) | 0x20;
+    if (first < 0x61 || first > 0x7a) return null;
+    let nameEnd = firstFrom(this.nameEnds, start + 1);
+    if (nameEnd === -1) nameEnd = source.length;
+    const end = this.attributesEnd(nameEnd);
+    if (end === -1) return null;
+    return { closing, name: source.slice(start, nameEnd), rest: source.slice(nameEnd, end - 1), end };
+  }
+
+  /** Where attributes from a position end (after their `>`), or -1 when no `>` ends them. */
+  private attributesEnd(from: number): number {
+    const source = this.source;
+    const visited: number[] = [];
+    let end = -1;
+    for (let at = from; ;) {
+      const special = firstFrom(this.specials, at);
+      if (special === -1) break;
+      const known = this.ends.get(special);
+      if (known !== undefined) {
+        end = known;
+        break;
+      }
+      visited.push(special);
+      if (source[special] === '>') {
+        end = special + 1;
+        break;
+      }
+      const quote = source.indexOf(source[special], special + 1);
+      if (quote === -1) break;
+      at = quote + 1;
+    }
+    for (const special of visited) this.ends.set(special, end);
+    return end;
+  }
+}
 
 /** Parses markup into a tree (the children of a root). */
 export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
@@ -125,18 +217,29 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
     if (last?.kind === 'text') last.text += text;
     else children.push({ kind: 'text', text });
   };
+  // Where the open elements of each name are in the stack, innermost last: closing one takes no walk down the stack.
+  const opened = new Map<string, number[]>();
+  const open = (element: MarkupElement) => {
+    const indexes = opened.get(element.name);
+    if (indexes) indexes.push(stack.length);
+    else opened.set(element.name, [stack.length]);
+    stack.push(element);
+  };
+  const innermost = (name: string) => {
+    const indexes = opened.get(name);
+    return indexes?.length ? indexes[indexes.length - 1] : 0;
+  };
+  /** Closes the innermost open element of a name and those in it, unless an element of the scope is in it. */
   const closeTo = (name: string, scope?: ReadonlySet<string>): boolean => {
-    for (let i = stack.length - 1; i > 0; i--) {
-      if (stack[i].name === name) {
-        stack.length = i;
-        return true;
-      }
-      if (scope?.has(stack[i].name)) return false;
-    }
-    return false;
+    const at = innermost(name);
+    if (!at) return false;
+    if (scope) for (const other of scope) if (innermost(other) > at) return false;
+    while (stack.length > at) opened.get((stack.pop() as MarkupElement).name)?.pop();
+    return true;
   };
   const length = source.length;
   const lower = xml ? source : source.toLowerCase();
+  const tags = new TagScanner(source);
   let position = 0;
   let dropNewline = false;
   while (position < length) {
@@ -166,31 +269,30 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
       position = end === -1 ? length : end + 1;
       continue;
     }
-    TAG.lastIndex = position;
-    const match = TAG.exec(source);
-    if (!match) {
+    const tag = tags.at(position);
+    if (!tag) {
       // A `<` that starts no tag is text.
       pushText('<');
       position++;
       continue;
     }
-    position = TAG.lastIndex;
-    const name = xml ? match[2] : match[2].toLowerCase();
-    if (match[1]) {
+    position = tag.end;
+    const name = xml ? tag.name : tag.name.toLowerCase();
+    if (tag.closing) {
       if (xml) closeTo(name);
       else if (name === 'p' && !closeTo('p')) top().children.push({ kind: 'element', name: 'p', attrs: {}, children: [] });
       else if (name === 'br') top().children.push({ kind: 'element', name: 'br', attrs: {}, children: [] });
       else closeTo(name);
       continue;
     }
-    const rest = match[3];
+    const rest = tag.rest;
     const selfClosing = /\/\s*$/.test(rest);
     const element: MarkupElement = { kind: 'element', name, attrs: parseAttrs(selfClosing ? rest.replace(/\/\s*$/, '') : rest, xml), children: [] };
     if (!xml) {
-      if (CLOSES_P.has(name)) closeTo('p', new Set(['#root', 'blockquote', 'li', 'td', 'th', 'div', 'section', 'article', 'button']));
-      if (name === 'li') closeTo('li', new Set(['ul', 'ol', 'menu']));
+      if (CLOSES_P.has(name)) closeTo('p', P_SCOPE);
+      if (name === 'li') closeTo('li', LI_SCOPE);
       if (name === 'dd' || name === 'dt') {
-        if (!closeTo('dd', new Set(['dl']))) closeTo('dt', new Set(['dl']));
+        if (!closeTo('dd', DL_SCOPE)) closeTo('dt', DL_SCOPE);
       }
     }
     top().children.push(element);
@@ -209,7 +311,7 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
       // `<div/>` is a start tag in HTML; read it as an empty element all the same, as authors mean.
       continue;
     }
-    stack.push(element);
+    open(element);
     dropNewline = !xml && DROPS_FIRST_NEWLINE.has(name);
   }
   return root.children;

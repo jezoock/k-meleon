@@ -16,6 +16,8 @@ import type { CompiledCommentRule, CompiledSyntax } from './compile';
 import { MarkupReader, MarkupWriter } from './markup';
 import type { BlockInfo, Draft } from './model';
 
+import { SyntaxDefinitionError } from './errors';
+
 export { compileSyntax } from './compile';
 export { SyntaxDefinitionError } from './errors';
 
@@ -23,7 +25,15 @@ export { SyntaxDefinitionError } from './errors';
 export interface SyntaxOptions {
   /** The text type of a document embedded in a block (`<!-- km:text {"textType":"markdown"} -->`), by name. */
   resolveType?: (name: string) => TextType | undefined;
+  /**
+   * How many embedded documents the source read or the document written is in (0, the default, for the value itself).
+   * Past `EMBED_DEPTH`, an embedded document is read and written as text, with its type's syntax ignored.
+   */
+  depth?: number;
 }
+
+/** How deep embedded documents are read and written with their type's syntax; deeper ones are kept as text. */
+export const EMBED_DEPTH = 8;
 
 interface CommentSegment {
   start: number;
@@ -49,14 +59,20 @@ const commentSegments = (syntax: CompiledSyntax, source: string): CommentSegment
   let regex = commentRegexes.get(syntax);
   if (!regex) {
     const namespaces = [...new Set(rules.map(rule => escapeRegExp(rule.namespace)))].join('|');
-    regex = new RegExp(`<!--[ \\t\\n]*(\\/?)(${namespaces}):([A-Za-z][\\w-]*)(?:[ \\t\\n]+(\\{[^]*?\\}))?[ \\t\\n]*(\\/?)-->`, 'g');
+    regex = new RegExp(`^<!--[ \\t\\n]*(\\/?)(${namespaces}):([A-Za-z][\\w-]*)(?:[ \\t\\n]+(\\{[^]*\\}))?[ \\t\\n]*(\\/?)-->$`);
     commentRegexes.set(syntax, regex);
   }
   type Tag = { start: number; end: number; closing: boolean; selfClosing: boolean; namespace: string; name: string; json?: string };
   const tags: Tag[] = [];
-  regex.lastIndex = 0;
-  for (let match = regex.exec(source); match; match = regex.exec(source)) {
-    tags.push({ start: match.index, end: regex.lastIndex, closing: !!match[1], selfClosing: !!match[5], namespace: match[2], name: match[3], json: match[4] });
+  // A comment ends at the first `-->` after it opens (as in HTML): each one is matched on its own, and the scan goes on
+  // after it, so that reading the comments takes linear time.
+  for (let start = source.indexOf('<!--'); start !== -1;) {
+    const close = source.indexOf('-->', start + 4);
+    if (close === -1) break;
+    const end = close + 3;
+    const match = regex.exec(source.slice(start, end));
+    if (match) tags.push({ start, end, closing: !!match[1], selfClosing: !!match[5], namespace: match[2], name: match[3], json: match[4] });
+    start = source.indexOf('<!--', end);
   }
   // Pairs each opening comment with its closing one, nested ones of the same name counted.
   const closes = new Map<Tag, Tag>();
@@ -64,8 +80,11 @@ const commentSegments = (syntax: CompiledSyntax, source: string): CommentSegment
   for (const tag of tags) {
     const key = `${tag.namespace}:${tag.name}`;
     if (tag.selfClosing && !tag.closing) continue;
-    if (!tag.closing) open.set(key, [...(open.get(key) ?? []), tag]);
-    else {
+    if (!tag.closing) {
+      const stack = open.get(key);
+      if (stack) stack.push(tag);
+      else open.set(key, [tag]);
+    } else {
       const stack = open.get(key);
       const opener = stack?.pop();
       if (opener) closes.set(opener, tag);
@@ -134,6 +153,19 @@ const readDrafts = (syntax: CompiledSyntax, source: string, options: SyntaxOptio
   return drafts;
 };
 
+/**
+ * What reading or writing with another type's syntax gives, or `undefined` when the engine cannot honour that syntax: an
+ * embedded document of a broken type is kept as text rather than make reading or writing throw.
+ */
+const withoutBrokenSyntax = <T>(run: () => T): T | undefined => {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof SyntaxDefinitionError) return undefined;
+    throw error;
+  }
+};
+
 /** The block a comment encloses: the block named, its attributes from the JSON (which wins) and from what it encloses. */
 const readComment = (syntax: CompiledSyntax, segment: CommentSegment, readSource: (part: string) => Draft[], options: SyntaxOptions): Draft[] => {
   const { rule, name, attrs } = segment;
@@ -142,9 +174,10 @@ const readComment = (syntax: CompiledSyntax, segment: CommentSegment, readSource
     const typeName = attrs[rule.embed.typeAttr];
     const embedded = typeof typeName === 'string' ? options.resolveType?.(typeName) : undefined;
     const inner = segment.inner ?? '';
-    let document: KmDocument;
-    if (embedded?.syntax) document = readSyntax(embedded, embedded.syntax, inner, options);
-    else document = { type: 'doc', content: inner.split('\n').map(line => (line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' })) };
+    const depth = (options.depth ?? 0) + 1;
+    let document: KmDocument | undefined;
+    if (embedded?.syntax && depth <= EMBED_DEPTH) document = withoutBrokenSyntax(() => readSyntax(embedded, embedded.syntax as SyntaxDefinition, inner, { ...options, depth }));
+    document ??= { type: 'doc', content: inner.split('\n').map(line => (line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' })) };
     return [{ type: name, attrs: { ...attrs, [rule.embed.documentAttr]: document as unknown as JsonValue } }];
   }
   if (segment.inner === null || !info.content) return [{ type: name, attrs }];
@@ -197,7 +230,12 @@ const writeComment = (syntax: CompiledSyntax, rules: CompiledCommentRule[], node
     const document = element.attrs?.[rule.embed.documentAttr] as unknown as KmDocument | null | undefined;
     let text = '';
     if (document && typeof document === 'object' && Array.isArray(document.content)) {
-      text = embedded?.syntax ? writeSyntax(embedded, embedded.syntax, document, options) : document.content.map(block => syntax.model.textOf(block as Draft)).join('\n');
+      const depth = (options.depth ?? 0) + 1;
+      const written =
+        embedded?.syntax && depth <= EMBED_DEPTH
+          ? withoutBrokenSyntax(() => writeSyntax(embedded, embedded.syntax as SyntaxDefinition, document, { ...options, depth }))
+          : undefined;
+      text = written ?? document.content.map(block => syntax.model.textOf(block as Draft)).join('\n');
     }
     return `<!-- ${tag}${json} -->${text}<!-- /${tag} -->`;
   }

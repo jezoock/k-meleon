@@ -337,28 +337,55 @@ export class MarkupWriter {
     return out;
   }
 
-  writeBlocks(nodes: readonly KmNode[], separator: string): string {
-    return nodes.map(node => this.writeBlock(node as KmElementNode)).join(separator);
+  /** Blocks, separated by a separator. */
+  writeBlocks(nodes: readonly KmNode[], separator: string, depth = 0): string {
+    return this.writeParts(nodes, depth)
+      .map(part => part.written)
+      .join(separator);
   }
 
+  /** A block (one that holds blocks without a rule: its blocks, separated). */
   writeBlock(node: KmElementNode): string {
+    return this.writeBlocks([node], this.syntax.separator.write);
+  }
+
+  /**
+   * Blocks written, one part each. A block that holds blocks and has no rule (or is nested deeper than the syntax reads)
+   * gives its blocks, in its place: iteratively, as a document given to write can be nested deeper than the stack
+   * allows. The elements written nest no deeper than `maxDepth`.
+   */
+  private writeParts(nodes: readonly KmNode[], depth: number): { node: KmElementNode; written: string }[] {
+    const parts: { node: KmElementNode; written: string }[] = [];
+    const pending = nodes.slice().reverse() as KmElementNode[];
+    while (pending.length) {
+      const node = pending.pop() as KmElementNode;
+      const written = this.writeOwn(node, depth);
+      if (written !== null) parts.push({ node, written });
+      else for (let i = (node.content?.length ?? 0) - 1; i >= 0; i--) pending.push((node.content as KmElementNode[])[i]);
+    }
+    return parts;
+  }
+
+  /** A block written with its rule, or as the default block; `null` for one that holds blocks and has no rule here. */
+  private writeOwn(node: KmElementNode, depth: number): string | null {
     const { model } = this.syntax;
     const info = model.blocks.get(node.type);
-    if (info) {
+    const holdsBlocks = !!info?.content && !info.textblock;
+    if (info && (depth < this.syntax.maxDepth || !holdsBlocks)) {
       for (const rule of this.syntax.blocks) {
         if (rule.kind !== 'tag' || rule.block !== node.type || !sameAttrs(rule.attrs, node.attrs)) continue;
         const tag = rule.tag.fill(node.attrs ?? {});
         if (!tag || !rule.names.some(name => name.regex.test(this.syntax.markup === 'html' ? tag.toLowerCase() : tag))) continue;
-        return this.element(rule, tag, node, info);
+        return this.element(rule, tag, node, info, depth);
       }
     }
-    if (!info || info.textblock || !info.content) {
+    if (!holdsBlocks) {
       // A textblock without a rule: the default block, with its text.
       const block = model.blocks.get(this.syntax.defaultBlock) as BlockInfo;
       const content = info?.code ? (node.content ?? []).map(child => ({ type: 'text', text: model.textOf(child as Draft) }) as KmNode) : (node.content ?? []);
       return this.writeDefault(model.fitInline(block, content as Draft[]));
     }
-    return this.writeBlocks(node.content ?? [], this.syntax.separator.write);
+    return null;
   }
 
   private writeDefault(content: KmNode[]): string {
@@ -368,12 +395,12 @@ export class MarkupWriter {
     for (const rule of this.syntax.blocks) {
       if (rule.kind !== 'tag' || rule.block !== node.type) continue;
       const tag = rule.tag.fill({});
-      if (tag) return this.element(rule, tag, node, info);
+      if (tag) return this.element(rule, tag, node, info, 0);
     }
     return this.writeInline(content);
   }
 
-  private element(rule: CompiledTagBlockRule, tag: string, node: KmElementNode, info: BlockInfo): string {
+  private element(rule: CompiledTagBlockRule, tag: string, node: KmElementNode, info: BlockInfo, depth: number): string {
     let open = `<${tag}${this.attributes(rule.attrMap, node.attrs, info.attrs)}>`;
     let close = `</${tag}>`;
     if (rule.inner) {
@@ -382,10 +409,11 @@ export class MarkupWriter {
     }
     const children = node.content ?? [];
     if (rule.content === 'blocks') {
-      const written = children.map(child => this.writeBlock(child as KmElementNode));
-      const single = written.length === 1 && !!this.syntax.model.blocks.get(children[0].type)?.textblock;
       const separator = this.syntax.separator.write;
-      return single ? open + written[0] + close : open + separator + written.join(separator) + separator + close;
+      const parts = this.writeParts(children, depth + 1);
+      // A single textblock, on the line of the element (what it holds without a rule is read as what that holds).
+      if (parts.length === 1 && this.syntax.model.blocks.get(parts[0].node.type)?.textblock) return open + parts[0].written + close;
+      return open + separator + parts.map(part => part.written).join(separator) + separator + close;
     }
     if (rule.content === 'raw' || info.code) {
       const text = children.map(child => this.syntax.model.textOf(child as Draft)).join('');

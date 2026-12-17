@@ -302,6 +302,26 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
     return low < list.length ? list[low] : -1;
   };
 
+  /**
+   * The first closing of raw content after a position. The last search is reused: it is the same for the positions
+   * before it, so that openings that never close do not each search to the end.
+   */
+  const rawCloses = new Map<CompiledTemplate, { from: number; at: number; close: ReturnType<CompiledTemplate['match']> }>();
+  const rawCloseOf = (template: CompiledTemplate, from: number) => {
+    const last = rawCloses.get(template);
+    if (last && last.from <= from && (!last.close || last.at >= from)) return last;
+    let found = { from, at: -1, close: null as ReturnType<CompiledTemplate['match']> };
+    for (let at = source.indexOf(template.head, from); at !== -1; at = source.indexOf(template.head, at + 1)) {
+      const close = template.match(source, at);
+      if (close) {
+        found = { from, at, close };
+        break;
+      }
+    }
+    rawCloses.set(template, found);
+    return found;
+  };
+
   const closeTemplate = (position: number): number => {
     let best: { opener: OpenerTok; end: number; values: Record<string, string> } | undefined;
     for (const rule of rules.byChar.get(source[position]) ?? []) {
@@ -380,16 +400,13 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
       if (!match) continue;
       if (rule.raw) {
         // Raw content: up to the first closing form.
-        for (let at = source.indexOf(form.close.head, match.end); at !== -1; at = source.indexOf(form.close.head, at + 1)) {
-          const close = form.close.match(source, at);
-          if (!close) continue;
-          const mark = markOf(rule, { ...match.values, ...close.values });
-          if (!mark) break;
-          const value = softText(syntax.escapes.raw.read(source.slice(match.end, at)));
-          if (value) append<RawTok>({ kind: 'raw', text: value, mark });
-          return close.end;
-        }
-        continue;
+        const { at, close } = rawCloseOf(form.close, match.end);
+        if (!close) continue;
+        const mark = markOf(rule, { ...match.values, ...close.values });
+        if (!mark) continue;
+        const value = softText(syntax.escapes.raw.read(source.slice(match.end, at)));
+        if (value) append<RawTok>({ kind: 'raw', text: value, mark });
+        return close.end;
       }
       const opener = append<OpenerTok>({
         kind: 'opener',

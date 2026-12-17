@@ -6,6 +6,7 @@ import type { Schema } from 'prosemirror-model';
 import { Plugin } from 'prosemirror-state';
 import type { ClipboardContent, KmDocument, TextType } from '../core';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
+import { SyntaxDefinitionError } from '../core/syntax/errors';
 import { toEngineDocument } from './document';
 
 /** The default of a type without a clipboard spec: its rich content as HTML, else its text. */
@@ -24,13 +25,26 @@ const textDocument = (type: TextType, text: string): KmDocument => {
   return { type: 'doc', content: lines.map(line => (line ? { type: block, content: [{ type: 'text', text: line }] } : { type: block })) };
 };
 
+/**
+ * What reading or writing with a type gives, or `undefined` when the engine cannot honour its syntax (another type's,
+ * broken): the clipboard then goes on with text, rather than make the paste or the copy throw.
+ */
+const withoutBrokenSyntax = <T>(run: () => T): T | undefined => {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof SyntaxDefinitionError) return undefined;
+    throw error;
+  }
+};
+
 /** What a paste of some content inserts: a document, or `undefined` to let the engine read it (HTML). */
 const pasted = (type: TextType, content: ClipboardContent, data: string, resolveType: ResolveType): KmDocument | undefined => {
   if (content === 'html') return undefined;
-  if (content === 'source') return readValue(type, data, { resolveType });
+  if (content === 'source') return withoutBrokenSyntax(() => readValue(type, data, { resolveType })) ?? textDocument(type, data);
   // Another type's syntax: read with that type (what this one does not allow is dropped later); unknown, as text.
   const other = content === 'text' ? undefined : resolveType?.(content);
-  if (other) return readValue(other, data, { resolveType });
+  if (other) return withoutBrokenSyntax(() => readValue(other, data, { resolveType })) ?? textDocument(type, data);
   return textDocument(type, data);
 };
 
@@ -74,10 +88,9 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
       // Copy and cut: the plain text of the selection, as the type writes it.
       clipboardTextSerializer(slice) {
         const document: KmDocument = { type: 'doc', content: fragmentJSON(slice.content) };
-        if (writeText === 'source') return writeValue(type, document, { resolveType });
-        const other = writeText === 'text' || writeText === 'html' ? undefined : resolveType?.(writeText);
-        if (other) return writeValue(other, document, { resolveType });
-        return slice.content.textBetween(0, slice.content.size, '\n');
+        const other = writeText === 'source' ? type : writeText === 'text' || writeText === 'html' ? undefined : resolveType?.(writeText);
+        const written = other && withoutBrokenSyntax(() => writeValue(other, document, { resolveType }));
+        return written ?? slice.content.textBetween(0, slice.content.size, '\n');
       },
     },
   });

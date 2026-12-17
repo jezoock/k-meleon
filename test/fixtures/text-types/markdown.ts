@@ -57,7 +57,7 @@ export const markdown = {
       text: { prefix: { char: '\\', chars: '\\`*_[]#+-.!>~' } },
       attribute: { prefix: { char: '\\', chars: '\\()[]' } },
     },
-    whitespace: { softBreak: 'newline' },
+    whitespace: { softBreak: 'space' },
   },
   commands,
   keymap,

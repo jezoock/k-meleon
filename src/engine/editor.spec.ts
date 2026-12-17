@@ -107,6 +107,18 @@ describe('EditorEngine (state, without a view)', () => {
       expect(engine.getValue()).toBe('b\nc');
     });
 
+    it('writes a document nested deeper than its syntax reads, after an edit, without throwing', () => {
+      let node: KmDocument['content'][number] = { type: 'paragraph', content: [{ type: 'text', text: 'x' }] };
+      for (let i = 0; i < 1500; i++) node = { type: 'blockquote', content: [node] };
+      const { engine } = create('', markdown);
+      engine.setDocument({ type: 'doc', content: [node] });
+      engine.apply([
+        { op: 'select', anchor: 1 },
+        { op: 'insertText', text: 'q' },
+      ]);
+      expect(engine.getValue()).toMatch(/^> > [^]*x$/);
+    });
+
     it('drops what the type does not allow, and reports it', () => {
       const { engine, dropped } = create();
       const losses = engine.setDocument({ type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'T', marks: [{ type: 'bold' }] }] }] });

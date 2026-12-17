@@ -18,6 +18,32 @@ interface Read {
 
 type TemplateForm = CompiledTemplateBlockRule['forms'][number];
 
+/** A part of a source being read as a source of its own: it starts at `offset` in `base`. */
+interface Slice {
+  source: string;
+  base: string;
+  offset: number;
+}
+
+/** How many sources the caches of a reader keep, per template form. */
+const KEPT_SOURCES = 8;
+
+/** The entry of a source in a short list of recent ones, moved first; `undefined` when it is not there. */
+const recent = <T extends { source: string }>(entries: T[], source: string): T | undefined => {
+  const index = entries.findIndex(entry => entry.source === source);
+  if (index === -1) return undefined;
+  const [entry] = entries.splice(index, 1);
+  entries.unshift(entry);
+  return entry;
+};
+
+/** Adds an entry first in a short list of recent ones. */
+const remember = <T>(entries: T[], entry: T): T => {
+  entries.unshift(entry);
+  if (entries.length > KEPT_SOURCES) entries.pop();
+  return entry;
+};
+
 interface Close {
   start: number;
   end: number;
@@ -50,8 +76,15 @@ const sameAttrs = (fixed: Attrs, attrs: Attrs | undefined) => Object.entries(fix
 export class TextReader {
   private readonly syntax: CompiledSyntax;
   private readonly separatorCache = new Map<CompiledSeparator, { source: string; from: number; at: number; end: number }>();
-  private readonly pairs = new WeakMap<TemplateForm, { source: string; closes: Map<number, Close> }>();
-  private readonly rawCloses = new WeakMap<TemplateForm, { source: string; from: number; close: Close | null }>();
+  /** The closings of a template's openings, by source (the latest sources first: a few are kept). */
+  private readonly pairs = new WeakMap<TemplateForm, { source: string; closes: Map<number, Close> }[]>();
+  /** The last closing of raw content found, by source (the latest sources first: a few are kept). */
+  private readonly rawCloses = new WeakMap<TemplateForm, { source: string; from: number; close: Close | null }[]>();
+  /**
+   * The content of the template blocks being read, innermost last, each a slice of a source read before (its base): the
+   * closings in a slice are found in its base, once for all the blocks nested in it.
+   */
+  private readonly slices: Slice[] = [];
   /** Atom templates holding a line end (a hard break, `\` and a line end): a separator inside one is not one. */
   private readonly newlineHeads: { head: string; offset: number }[];
 
@@ -322,25 +355,44 @@ export class TextReader {
     return null;
   }
 
+  /** Where a source starts in the source it is a slice of (itself, when it is none). */
+  private sliceOf(source: string): Slice {
+    const slice = this.slices[this.slices.length - 1];
+    return slice?.source === source ? slice : { source, base: source, offset: 0 };
+  }
+
   /** Where the block a template opens at a position closes, nested blocks of the same template counted. */
   private closeOf(form: TemplateForm, raw: boolean, source: string, open: number, openEnd: number): Close | null {
-    if (raw) {
-      // Raw content: the first closing after the opening (the last search is reused: it is the same for the openings before it).
-      const last = this.rawCloses.get(form);
-      if (last && last.source === source && last.from <= openEnd && (!last.close || last.close.start >= openEnd)) return last.close;
-      let close: Close | null = null;
-      for (let at = source.indexOf(form.close.head, openEnd); at !== -1 && !close; at = source.indexOf(form.close.head, at + 1)) {
-        const match = form.close.match(source, at);
-        if (match) close = { start: at, end: match.end, values: match.values };
-      }
-      this.rawCloses.set(form, { source, from: openEnd, close });
-      return close;
+    // Found in the base of the source, then moved back: a closing past the end of the slice is none.
+    const { base, offset } = this.sliceOf(source);
+    const close = raw ? this.rawCloseOf(form, base, openEnd + offset) : this.pairedCloseOf(form, base, open + offset);
+    if (!close || close.end > offset + source.length) return null;
+    return offset ? { start: close.start - offset, end: close.end - offset, values: close.values } : close;
+  }
+
+  /** Raw content: the first closing after the opening (the last search is reused: it is the same for the openings before it). */
+  private rawCloseOf(form: TemplateForm, source: string, openEnd: number): Close | null {
+    const entries = this.rawCloses.get(form) ?? [];
+    this.rawCloses.set(form, entries);
+    const last = recent(entries, source);
+    if (last && last.from <= openEnd && (!last.close || last.close.start >= openEnd)) return last.close;
+    let close: Close | null = null;
+    for (let at = source.indexOf(form.close.head, openEnd); at !== -1 && !close; at = source.indexOf(form.close.head, at + 1)) {
+      const match = form.close.match(source, at);
+      if (match) close = { start: at, end: match.end, values: match.values };
     }
-    let pairs = this.pairs.get(form);
-    if (!pairs || pairs.source !== source) {
-      // Every opening paired with its closing, once per source.
-      pairs = { source, closes: new Map() };
-      this.pairs.set(form, pairs);
+    if (last) Object.assign(last, { from: openEnd, close });
+    else remember(entries, { source, from: openEnd, close });
+    return close;
+  }
+
+  /** The closing paired with an opening: every opening is paired with its closing, once per source. */
+  private pairedCloseOf(form: TemplateForm, source: string, open: number): Close | null {
+    const entries = this.pairs.get(form) ?? [];
+    this.pairs.set(form, entries);
+    let pairs = recent(entries, source);
+    if (!pairs) {
+      pairs = remember(entries, { source, closes: new Map() });
       const stack: { start: number; end: number }[] = [];
       let o = source.indexOf(form.open.head);
       let c = source.indexOf(form.close.head);
@@ -376,8 +428,16 @@ export class TextReader {
       const attrs: Record<string, JsonValue> = { ...rule.attrs, ...values };
       const inner = source.slice(open.end, close.start);
       let content: Draft[];
-      if (rule.content === 'blocks') content = this.readBlocks(inner, rule.separator, depth + 1);
-      else if (rule.content === 'raw') content = inner ? [{ type: 'text', text: this.syntax.escapes.raw.read(inner) }] : [];
+      if (rule.content === 'blocks') {
+        // Its content, a slice of the source: the blocks nested in it find their closings in the same base.
+        const outer = this.sliceOf(source);
+        this.slices.push({ source: inner, base: outer.base, offset: outer.offset + open.end });
+        try {
+          content = this.readBlocks(inner, rule.separator, depth + 1);
+        } finally {
+          this.slices.pop();
+        }
+      } else if (rule.content === 'raw') content = inner ? [{ type: 'text', text: this.syntax.escapes.raw.read(inner) }] : [];
       else content = readInline(this.syntax, info, inner);
       return { drafts: [{ type: rule.block, attrs, content }], end: close.end };
     }
@@ -399,16 +459,38 @@ export class TextWriter {
 
   /** Blocks, separated by a separator. */
   writeBlocks(nodes: readonly KmNode[], separator: CompiledSeparator, depth: number): string {
-    let parts = nodes.map(node => this.writeBlock(node as KmElementNode, separator, depth));
+    return this.join(this.writeParts(nodes, separator, depth), separator, true);
+  }
+
+  /** Written blocks joined by a separator, and ended by it when it ends blocks (and `terminate`). */
+  private join(parts: string[], separator: CompiledSeparator, terminate: boolean): string {
     if (separator.absorbs && parts.length > 1) {
       // Two separators in a row read as one: a block written as nothing (an empty paragraph) cannot be between two others.
       const kept = parts.filter(part => /\S/.test(part));
       parts = kept.length ? kept : parts.slice(0, 1);
     }
-    return parts.join(separator.write) + (separator.terminates && parts.length ? separator.write : '');
+    return parts.join(separator.write) + (terminate && separator.terminates && parts.length ? separator.write : '');
   }
 
-  private writeBlock(node: KmElementNode, separator: CompiledSeparator, depth: number): string {
+  /**
+   * Blocks written, one part each. A block that holds blocks and has no syntax here (none, or nested deeper than the
+   * syntax reads) gives its blocks, in its place: iteratively, as a document given to write can be nested deeper than the
+   * stack allows. The blocks written with a syntax nest no deeper than `maxDepth`.
+   */
+  private writeParts(nodes: readonly KmNode[], separator: CompiledSeparator, depth: number): string[] {
+    const parts: string[] = [];
+    const pending = nodes.slice().reverse() as KmElementNode[];
+    while (pending.length) {
+      const node = pending.pop() as KmElementNode;
+      const written = this.writeBlock(node, separator, depth);
+      if (written !== null) parts.push(written);
+      else for (let i = (node.content?.length ?? 0) - 1; i >= 0; i--) pending.push((node.content as KmElementNode[])[i]);
+    }
+    return parts;
+  }
+
+  /** A block written with its syntax, or as the default block; `null` for one that holds blocks and has no syntax here. */
+  private writeBlock(node: KmElementNode, separator: CompiledSeparator, depth: number): string | null {
     const info = this.syntax.model.blocks.get(node.type);
     if (depth < this.syntax.maxDepth && info) {
       for (const rule of this.syntax.blocks) {
@@ -417,8 +499,7 @@ export class TextWriter {
       }
     }
     if (!info || info.textblock || !info.content) return this.writeDefault(node, separator, depth);
-    // A block that holds blocks and has no syntax: its blocks.
-    return this.writeBlocks(node.content ?? [], separator, depth);
+    return null;
   }
 
   private writeRule(rule: CompiledBlockRule, node: KmElementNode, info: BlockInfo, depth: number): string | null {
@@ -471,7 +552,7 @@ export class TextWriter {
       .map((item, index) =>
         item.type === rule.block
           ? this.writeItem(rule, item as KmElementNode, depth + 1, (Number.isFinite(start) ? start : 1) + index)
-          : this.writeBlock(item as KmElementNode, rule.separator, depth + 1),
+          : this.join(this.writeParts([item], rule.separator, depth + 1), rule.separator, false),
       )
       .join(container.separator.write);
   }

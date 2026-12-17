@@ -7,6 +7,9 @@ import type { AttrSpec, Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmN
 import { ContentMatcher } from './content';
 import type { ContentState } from './content';
 
+/** How deep blocks are nested when fitted: deeper ones are taken out of what holds them (`fitDocument`). */
+export const FIT_DEPTH = 256;
+
 /** A node as a reader builds it: any name, attributes as read (strings), inline and block content mixed, marks in any order. */
 export interface Draft {
   type: string;
@@ -94,7 +97,8 @@ export class SchemaModel {
     const names = { resolve: (name: string) => this.groups.get(name) ?? (order.includes(name) ? [name] : []) };
     for (const name of blockNames) {
       const spec = blocks[name];
-      const expression = spec.content ?? 'inline*';
+      // As the engine's schema has it: a code block holds text only (atoms are not code).
+      const expression = spec.content ?? (spec.code ? 'text*' : 'inline*');
       const content = expression.trim() === '' ? null : new ContentMatcher(expression, names, order);
       const textblock = !!content && [...content.alphabet].every(child => child === 'text' || child in atoms);
       const code = !!spec.code;
@@ -187,16 +191,52 @@ export class SchemaModel {
 
   /** A document the schema allows, in the canonical form, from a draft (a document, or content a reader built). */
   fitDocument(draft: Draft | KmDocument): KmDocument {
-    const content = this.fitContent(this.doc.start, ((draft as Draft).content ?? []) as Draft[], 0);
+    const content = this.fitContent(this.doc.start, this.capDepth(((draft as Draft).content ?? []) as Draft[], 0), 0);
     return { type: 'doc', content };
+  }
+
+  /**
+   * Drafts with the blocks nested deeper than `FIT_DEPTH` taken out of what holds them: the blocks that hold no blocks,
+   * in order, in their place. Fitting then never nests deeper (no syntax writes that deep: writers flatten earlier).
+   */
+  private capDepth(drafts: Draft[], depth: number): Draft[] {
+    const holdsBlocks = (draft: Draft) => !!draft.content?.some(child => !this.isInline(child));
+    if (depth < FIT_DEPTH) {
+      let capped: Draft[] | undefined;
+      drafts.forEach((draft, index) => {
+        if (!holdsBlocks(draft)) return;
+        const content = this.capDepth(draft.content as Draft[], depth + 1);
+        if (content === draft.content) return;
+        capped ??= drafts.slice();
+        capped[index] = { ...draft, content };
+      });
+      return capped ?? drafts;
+    }
+    if (!drafts.some(holdsBlocks)) return drafts;
+    // Iteratively: there is no limit to how deep a document given to write is.
+    const flat: Draft[] = [];
+    const pending = drafts.slice().reverse();
+    while (pending.length) {
+      const draft = pending.pop() as Draft;
+      if (!holdsBlocks(draft)) flat.push(draft);
+      else for (let i = (draft.content as Draft[]).length - 1; i >= 0; i--) pending.push((draft.content as Draft[])[i]);
+    }
+    return flat;
   }
 
   /** The text of a draft: its text, its children's, an atom's text template (a node without text: nothing). */
   textOf(draft: Draft): string {
-    if (this.isText(draft)) return draft.text ?? '';
-    const atom = this.atoms.get(draft.type);
-    if (atom) return atom.text === undefined ? (typeof draft.attrs?.label === 'string' ? draft.attrs.label : '') : fillText(atom.text, draft.attrs);
-    return (draft.content ?? []).map(child => this.textOf(child)).join('');
+    // Iteratively: a draft can be nested deeper than the stack allows (a document given to write).
+    let out = '';
+    const pending: Draft[] = [draft];
+    while (pending.length) {
+      const next = pending.pop() as Draft;
+      const atom = this.isText(next) ? undefined : this.atoms.get(next.type);
+      if (this.isText(next)) out += next.text ?? '';
+      else if (atom) out += atom.text === undefined ? (typeof next.attrs?.label === 'string' ? next.attrs.label : '') : fillText(atom.text, next.attrs);
+      else for (let i = (next.content?.length ?? 0) - 1; i >= 0; i--) pending.push((next.content as Draft[])[i]);
+    }
+    return out;
   }
 
   /** Whether a draft is a text node (a schema may name a block `text`: then a text node is one with text). */
