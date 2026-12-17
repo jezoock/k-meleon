@@ -79,7 +79,7 @@ export default defineVitestConfig({
         plugins: [stencilVitestPlugin()],
         test: {
           name: 'unit',
-          include: ['src/**/*.spec.{ts,tsx}'],
+          include: ['src/**/*.spec.{ts,tsx}', 'test/**/*.spec.ts'],
           environment: 'stencil',
           setupFiles: ['./test/setup/unit.ts'],
           // Before each test: the spies (vi.spyOn) get their original back, and the globals of vi.stubGlobal() too.
