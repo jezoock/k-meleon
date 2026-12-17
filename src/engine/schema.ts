@@ -3,7 +3,7 @@
 // `RenderSpec`, or the default rendering of the standard vocabulary.
 
 import { Schema } from 'prosemirror-model';
-import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, TagParseRule } from 'prosemirror-model';
+import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, JsonValue, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { hasPlaceholder, isSafeRenderedAttribute, safeTag } from '../core/render';
@@ -14,8 +14,11 @@ type AttrSpecs = Readonly<Record<string, AttrSpec>> | undefined;
 /** The default rendering of the standard vocabulary: an element, and the tags it is read from (a paste of HTML). */
 interface DefaultRendering {
   toDOM: (attrs: Attrs) => DOMOutputSpec;
-  parse: TagParseRule[];
+  parse: ParseRule[];
 }
+
+/** The blocks of the standard vocabulary that keep their type when they are pasted into another block (ProseMirror's `defining`). */
+const DEFINING_BLOCKS: ReadonlySet<string> = new Set(['heading', 'blockquote', 'listItem']);
 
 const headingTags = [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}`, attrs: { level } }));
 
@@ -36,11 +39,45 @@ const blockRenderings: Record<string, DefaultRendering> = {
   horizontalRule: { toDOM: () => ['hr'], parse: [{ tag: 'hr' }] },
 };
 
+/**
+ * Styles that mark text in pasted HTML (Google Docs, Word and web pages style with `<span style="…">`): `font-weight: 700`,
+ * `font-style: italic`, `text-decoration: line-through`. A `font-weight: normal` ends bold (Google Docs wraps everything in
+ * `<b style="font-weight:normal">`, which is not bold).
+ */
+const BOLD_WEIGHT = /^(bold(er)?|[5-9]\d{2,})$/;
+const styleOf = (dom: unknown) => (dom as HTMLElement).style;
+
 const markRenderings: Record<string, DefaultRendering> = {
-  bold: { toDOM: () => ['strong', 0], parse: [{ tag: 'strong' }, { tag: 'b' }] },
-  italic: { toDOM: () => ['em', 0], parse: [{ tag: 'em' }, { tag: 'i' }] },
+  bold: {
+    toDOM: () => ['strong', 0],
+    parse: [
+      { tag: 'strong' },
+      { tag: 'b', getAttrs: dom => styleOf(dom)?.fontWeight !== 'normal' && null },
+      { style: 'font-weight=normal', clearMark: mark => mark.type.name === 'bold' },
+      { style: 'font-weight=400', clearMark: mark => mark.type.name === 'bold' },
+      { style: 'font-weight', getAttrs: value => BOLD_WEIGHT.test(String(value)) && null },
+    ],
+  },
+  italic: {
+    toDOM: () => ['em', 0],
+    parse: [
+      { tag: 'em' },
+      { tag: 'i', getAttrs: dom => styleOf(dom)?.fontStyle !== 'normal' && null },
+      { style: 'font-style=italic' },
+      { style: 'font-style=normal', clearMark: mark => mark.type.name === 'italic' },
+    ],
+  },
   underline: { toDOM: () => ['u', 0], parse: [{ tag: 'u' }] },
-  strike: { toDOM: () => ['s', 0], parse: [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }] },
+  strike: {
+    toDOM: () => ['s', 0],
+    parse: [
+      { tag: 's' },
+      { tag: 'del' },
+      { tag: 'strike' },
+      { style: 'text-decoration', getAttrs: value => /\bline-through\b/.test(String(value)) && null },
+      { style: 'text-decoration-line', getAttrs: value => /\bline-through\b/.test(String(value)) && null },
+    ],
+  },
   code: { toDOM: () => ['code', 0], parse: [{ tag: 'code' }] },
   link: {
     // A URL that is not safe is not rendered, even if one got past the checks of the schema (defence in depth).
@@ -163,7 +200,7 @@ const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSp
  * Parse rules that read nothing unsafe: a rule whose attributes (read from the DOM) do not pass the attribute specs does not
  * apply, as for ProseMirror a `getAttrs` that returns `false` (a link with a `javascript:` URL is read as its text).
  */
-const guardParse = (rules: readonly TagParseRule[], specs: AttrSpecs): TagParseRule[] => {
+const guardParse = <R extends ParseRule>(rules: readonly R[], specs: AttrSpecs): R[] => {
   const urls = Object.entries(specs ?? {}).flatMap(([name, spec]) => (spec.format === 'url' ? [name] : []));
   return rules.map(rule => {
     const getAttrs = (rule as { getAttrs?: (node: HTMLElement) => Attrs | false | null }).getAttrs;
@@ -174,7 +211,7 @@ const guardParse = (rules: readonly TagParseRule[], specs: AttrSpecs): TagParseR
         const attrs = getAttrs(node);
         return attrs && urls.some(name => attrs[name] !== undefined && attrs[name] !== null && !isSafeUrl(attrs[name])) ? false : attrs;
       },
-    } as TagParseRule;
+    } as R;
   });
 };
 
@@ -190,12 +227,14 @@ const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
     group: ['block', ...(spec.groups ?? [])].join(' '),
     attrs: compileAttrs(spec.attrs),
     toDOM: (node: Node) => render.toDOM(node.attrs),
-    parseDOM: guardParse(render.parse, spec.attrs),
+    parseDOM: guardParse(render.parse, spec.attrs) as TagParseRule[],
   };
   if (!leaf) node.content = content;
   const marks = spec.code ? '' : allowedMarks(spec.marks);
   if (marks !== undefined) node.marks = marks;
   if (spec.code) Object.assign(node, { code: true, defining: true });
+  // A heading, a quote or a list item pasted at the start of a paragraph stays one (it does not merge into the paragraph).
+  else if (DEFINING_BLOCKS.has(name)) node.defining = true;
   return node;
 };
 
@@ -222,7 +261,7 @@ const compileAtom = (name: string, spec: NonNullable<TextTypeSchema['atoms']>[st
     selectable: true,
     attrs: compileAttrs(spec.attrs),
     toDOM: (node: Node) => render.toDOM(node.attrs),
-    parseDOM: guardParse(render.parse, spec.attrs),
+    parseDOM: guardParse(render.parse, spec.attrs) as TagParseRule[],
     leafText: (node: Node) => (spec.text === undefined ? '' : fillTemplate(spec.text, node.attrs as Attrs)),
     // Its text template: what an atom with attributes the schema does not allow becomes (`toEngineDocument()`).
     kmText: spec.text,
