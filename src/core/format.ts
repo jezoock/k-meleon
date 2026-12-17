@@ -6,6 +6,8 @@ import type { SyntaxDefinition, Template } from './syntax';
 import { compileSyntax, readSyntax, writeSyntax } from './syntax/index';
 import type { SyntaxOptions } from './syntax/index';
 import type { CodecContext, TextType } from './text-type';
+import { SchemaDefinitionError, hasPlaceholder, isDangerousTag } from './render';
+import { sanitizeDocument } from './sanitize';
 
 /** A feature that this version of k-meleon does not implement yet (the source view, `toggle-source`, before KM-14). */
 export class NotSupportedError extends Error {
@@ -49,7 +51,8 @@ export interface ValueOptions extends SyntaxOptions {
  * Reads a string with a syntax: the document the type's schema allows that the string stands for. Never throws on user
  * input; throws a `SyntaxDefinitionError` for a definition the engine cannot honour.
  */
-export const parseSyntax = (type: TextType, syntax: SyntaxDefinition, source: string, options: SyntaxOptions = {}): KmDocument => readSyntax(type, syntax, source, options);
+export const parseSyntax = (type: TextType, syntax: SyntaxDefinition, source: string, options: SyntaxOptions = {}): KmDocument =>
+  sanitizeDocument(type.schema, readSyntax(type, syntax, source, options));
 
 /** Writes a document with a syntax, escaping what would read back as syntax. */
 export const serializeSyntax = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, options: SyntaxOptions = {}): string =>
@@ -65,10 +68,34 @@ const codecContext = (type: TextType, options: ValueOptions): CodecContext => ({
   warn: options.warn ?? (() => undefined),
 });
 
-/** Reads a value of a text type into a document: its codec's `parse`, else its syntax. */
+/**
+ * Reads a value of a text type into a document: its codec's `parse`, else its syntax. What the document holds in attributes
+ * of `format: 'url'` is safe (`isSafeUrl()`): a link whose URL is not loses its mark, an image becomes its alt text.
+ */
 export const readValue = (type: TextType, source: string, options: ValueOptions = {}): KmDocument => {
-  if (type.codec?.parse) return type.codec.parse(source, codecContext(type, options));
+  if (type.codec?.parse) return sanitizeDocument(type.schema, type.codec.parse(source, codecContext(type, options)));
   return parseSyntax(type, type.syntax ?? {}, source, options);
+};
+
+/**
+ * Checks that the schema of a type renders safely: a `RenderSpec` whose tag is fixed must not be an element that runs
+ * code, loads a document or takes input (`script`, `iframe`, `form`…). Throws a `SchemaDefinitionError` that names the type
+ * and the node when it is not. (A tag filled from attributes is not known yet: the engine falls back to a `div` or a
+ * `span` for one that is not on its list of safe elements.)
+ */
+export const checkSchema = (type: TextType): void => {
+  const kinds = [
+    ['block', type.schema.blocks],
+    ['mark', type.schema.marks],
+    ['atom', type.schema.atoms],
+  ] as const;
+  for (const [kind, specs] of kinds) {
+    for (const [name, spec] of Object.entries(specs ?? {})) {
+      const tag = (spec as { render?: { tag?: string } }).render?.tag;
+      if (typeof tag === 'string' && !hasPlaceholder(tag) && isDangerousTag(tag))
+        throw new SchemaDefinitionError(type.name, `${kind} "${name}"`, `renders as <${tag.trim()}>, an element a text type may not render (scripts, frames, forms and the like).`);
+    }
+  }
 };
 
 /** Writes a document as a value of a text type: its codec's `serialize`, else its syntax. */

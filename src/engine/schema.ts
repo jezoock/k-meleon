@@ -5,7 +5,9 @@
 import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, JsonValue, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
-import { defaultBlockOf, fillTemplate } from '../core/format';
+import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
+import { hasPlaceholder, isSafeRenderedAttribute, safeTag } from '../core/render';
+import { isSafeUrl } from '../core/url';
 
 type AttrSpecs = Readonly<Record<string, AttrSpec>> | undefined;
 
@@ -41,7 +43,8 @@ const markRenderings: Record<string, DefaultRendering> = {
   strike: { toDOM: () => ['s', 0], parse: [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }] },
   code: { toDOM: () => ['code', 0], parse: [{ tag: 'code' }] },
   link: {
-    toDOM: attrs => ['a', { href: String(attrs.href ?? ''), ...(attrs.title ? { title: String(attrs.title) } : {}) }, 0],
+    // A URL that is not safe is not rendered, even if one got past the checks of the schema (defence in depth).
+    toDOM: attrs => ['a', { ...(isSafeUrl(String(attrs.href ?? '')) ? { href: String(attrs.href ?? '') } : {}), ...(attrs.title ? { title: String(attrs.title) } : {}) }, 0],
     parse: [{ tag: 'a[href]', getAttrs: dom => ({ href: (dom as HTMLElement).getAttribute('href'), title: (dom as HTMLElement).getAttribute('title') }) }],
   },
 };
@@ -49,7 +52,14 @@ const markRenderings: Record<string, DefaultRendering> = {
 const atomRenderings: Record<string, DefaultRendering> = {
   hardBreak: { toDOM: () => ['br'], parse: [{ tag: 'br' }] },
   image: {
-    toDOM: attrs => ['img', { src: String(attrs.src ?? ''), ...(attrs.alt ? { alt: String(attrs.alt) } : {}), ...(attrs.title ? { title: String(attrs.title) } : {}) }],
+    toDOM: attrs => [
+      'img',
+      {
+        ...(isSafeUrl(String(attrs.src ?? '')) ? { src: String(attrs.src ?? '') } : {}),
+        ...(attrs.alt ? { alt: String(attrs.alt) } : {}),
+        ...(attrs.title ? { title: String(attrs.title) } : {}),
+      },
+    ],
     parse: [
       {
         tag: 'img[src]',
@@ -83,19 +93,30 @@ const compileAttrs = (attrs: AttrSpecs): Record<string, AttributeSpec> | undefin
         if (value === null && spec.default === null) return;
         if (spec.type !== 'json' && typeof value !== spec.type) throw new RangeError(`attribute "${name}" must be a ${spec.type}`);
         if (spec.values && !spec.values.includes(value as JsonValue)) throw new RangeError(`attribute "${name}" has a value it does not allow`);
+        // Whatever creates a node or a mark (a document, a command, a paste) meets this: a URL that is not safe cannot be one.
+        if (spec.format === 'url' && !isSafeUrl(value)) throw new RangeError(`attribute "${name}" must be a safe URL (relative, #fragment, http, https, mailto or tel)`);
       };
       return [name, compiled];
     }),
   );
 };
 
-/** The attributes of a rendering: the `attrs` of a render spec, filled with the node's. */
+/**
+ * The attributes of a rendering: the `attrs` of a render spec, filled with the node's. Never an event handler, `srcdoc` or
+ * `formaction`; a URL (`href`, `src`…) only when it is safe; `style` only when it is fixed (not filled from an attribute).
+ */
 const renderAttrs = (spec: RenderSpec, attrs: Attrs): Record<string, string> => {
   const dom: Record<string, string> = {};
-  for (const [name, template] of Object.entries(spec.attrs ?? {})) dom[name] = fillTemplate(template, attrs);
+  for (const [name, template] of Object.entries(spec.attrs ?? {})) {
+    const value = fillTemplate(template, attrs);
+    if (isSafeRenderedAttribute(name, value, hasPlaceholder(template))) dom[name] = value;
+  }
   if (spec.class) dom.class = fillTemplate(spec.class, attrs);
   return dom;
 };
+
+/** The element of a render spec for a node: its tag, which when filled from attributes must be a safe element, else a `div` or a `span`. */
+const renderTag = (spec: RenderSpec, attrs: Attrs, fallback: 'div' | 'span'): string => (hasPlaceholder(spec.tag) ? safeTag(fillTemplate(spec.tag, attrs), fallback) : spec.tag);
 
 /** The parse rule of a render spec: its tag and classes when they have no placeholder, and the attributes written `{name}`. */
 const renderParseRule = (spec: RenderSpec): TagParseRule[] => {
@@ -113,7 +134,9 @@ const renderParseRule = (spec: RenderSpec): TagParseRule[] => {
     {
       tag: `${spec.tag}${classes}`,
       getAttrs: dom =>
-        Object.fromEntries(read.filter(([domName]) => (dom as HTMLElement).hasAttribute(domName)).map(([domName, attr]) => [attr, (dom as HTMLElement).getAttribute(domName)])),
+        Object.fromEntries(
+          read.filter(([domName]) => (dom as HTMLElement).hasAttribute(domName)).map(([domName, attr]) => [attr, (dom as HTMLElement).getAttribute(domName)]),
+        ) as Attrs,
     },
   ];
 };
@@ -122,7 +145,10 @@ const renderParseRule = (spec: RenderSpec): TagParseRule[] => {
 const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSpec | undefined, leaf: boolean): DefaultRendering => {
   if (spec) {
     return {
-      toDOM: attrs => (leaf ? [fillTemplate(spec.tag, attrs), renderAttrs(spec, attrs)] : [fillTemplate(spec.tag, attrs), renderAttrs(spec, attrs), 0]),
+      toDOM: attrs => {
+        const tag = renderTag(spec, attrs, kind === 'block' ? 'div' : 'span');
+        return leaf ? [tag, renderAttrs(spec, attrs)] : [tag, renderAttrs(spec, attrs), 0];
+      },
       parse: renderParseRule(spec),
     };
   }
@@ -131,6 +157,25 @@ const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSp
   const tag = kind === 'block' ? 'div' : 'span';
   const className = `km-${kind}-${name}`;
   return { toDOM: () => (leaf ? [tag, { class: className }] : [tag, { class: className }, 0]), parse: [{ tag: `${tag}.${className}` }] };
+};
+
+/**
+ * Parse rules that read nothing unsafe: a rule whose attributes (read from the DOM) do not pass the attribute specs does not
+ * apply, as for ProseMirror a `getAttrs` that returns `false` (a link with a `javascript:` URL is read as its text).
+ */
+const guardParse = (rules: readonly TagParseRule[], specs: AttrSpecs): TagParseRule[] => {
+  const urls = Object.entries(specs ?? {}).flatMap(([name, spec]) => (spec.format === 'url' ? [name] : []));
+  return rules.map(rule => {
+    const getAttrs = (rule as { getAttrs?: (node: HTMLElement) => Attrs | false | null }).getAttrs;
+    if (!getAttrs || !urls.length) return rule;
+    return {
+      ...rule,
+      getAttrs: (node: HTMLElement) => {
+        const attrs = getAttrs(node);
+        return attrs && urls.some(name => attrs[name] !== undefined && attrs[name] !== null && !isSafeUrl(attrs[name])) ? false : attrs;
+      },
+    } as TagParseRule;
+  });
 };
 
 /** The marks of a textblock, as ProseMirror writes them: `''` for none, `'_'` for all. */
@@ -145,7 +190,7 @@ const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
     group: ['block', ...(spec.groups ?? [])].join(' '),
     attrs: compileAttrs(spec.attrs),
     toDOM: (node: Node) => render.toDOM(node.attrs),
-    parseDOM: render.parse,
+    parseDOM: guardParse(render.parse, spec.attrs),
   };
   if (!leaf) node.content = content;
   const marks = spec.code ? '' : allowedMarks(spec.marks);
@@ -162,7 +207,7 @@ const compileMark = (name: string, spec: MarkSpec): PmMarkSpec => {
     excludes: spec.excludes === 'all' ? '_' : [name, ...(spec.excludes ?? [])].join(' '),
     inclusive: spec.inclusive ?? true,
     toDOM: (mark: Mark) => render.toDOM(mark.attrs),
-    parseDOM: render.parse,
+    parseDOM: guardParse(render.parse, spec.attrs),
   };
 };
 
@@ -175,13 +220,17 @@ const compileAtom = (name: string, spec: NonNullable<TextTypeSchema['atoms']>[st
     selectable: true,
     attrs: compileAttrs(spec.attrs),
     toDOM: (node: Node) => render.toDOM(node.attrs),
-    parseDOM: render.parse,
+    parseDOM: guardParse(render.parse, spec.attrs),
     leafText: (node: Node) => (spec.text === undefined ? '' : fillTemplate(spec.text, node.attrs as Attrs)),
+    // Its text template: what an atom with attributes the schema does not allow becomes (`toEngineDocument()`).
+    kmText: spec.text,
   };
 };
 
 /** Compiles the schema of a text type. The `defaultBlock` of its syntax comes first, so it is the block ProseMirror fills with. */
 export const compileSchema = (type: TextType): Schema => {
+  // A render spec that is not safe fails here, as in `checkSchema()`, which `<km-editor>` runs when it loads a type.
+  checkSchema(type);
   const { blocks, marks = {}, atoms = {}, content = 'block+' } = type.schema;
   const defaultBlock = defaultBlockOf(type);
   const blockNames = [defaultBlock, ...Object.keys(blocks).filter(name => name !== defaultBlock)].filter(name => name in blocks);
