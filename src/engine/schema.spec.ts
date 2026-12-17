@@ -3,6 +3,7 @@ import { DOMSerializer } from 'prosemirror-model';
 import type { TextType } from '../core';
 import { markdown, markdownWithMentions, screenplay, textTypes } from '../../test/fixtures/text-types';
 import { plain } from '../types/plain';
+import { markdown as markdownType } from '../types/markdown';
 import { compileSchema } from './schema';
 
 describe('compileSchema', () => {
@@ -17,6 +18,15 @@ describe('compileSchema', () => {
 
   it.each(textTypes.map(type => [type.name, type] as const))('compiles the schema of the %s fixture', (_name, type) => {
     expect(() => compileSchema(type as TextType)).not.toThrow();
+  });
+
+  it('compiles the Markdown type: its marks, inline code as raw (no input rules in it), the blocks that keep their type when pasted', () => {
+    const schema = compileSchema(markdownType);
+    expect(Object.keys(schema.marks)).toEqual(['bold', 'italic', 'strike', 'code', 'link']);
+    expect(schema.marks.code.spec.code).toBe(true);
+    expect(schema.nodes.codeBlock.spec.code).toBe(true);
+    for (const name of ['heading', 'blockquote', 'listItem', 'codeBlock']) expect(schema.nodes[name].spec.defining, name).toBe(true);
+    expect(schema.nodes.listItem.spec.content).toBe('block+');
   });
 
   it('puts the default block first, so that it is the one the engine fills with', () => {

@@ -73,6 +73,14 @@ describe('an operation or a command with a URL that is not safe', () => {
     expect(engine.getDocument()).toEqual(doc(paragraph(text('select me'))));
   });
 
+  it('does nothing without an href: the link button of the Markdown type (no dialog yet) is unavailable', () => {
+    const engine = create(markdown, 'select me');
+    engine.exec('select-all');
+    expect(engine.canExec('link')).toBe(false);
+    expect(engine.exec('link')).toBe(false);
+    expect(engine.getDocument()).toEqual(doc(paragraph(text('select me'))));
+  });
+
   it('applies a link with a safe URL', () => {
     const engine = create(markdown, 'select me');
     engine.exec('select-all');

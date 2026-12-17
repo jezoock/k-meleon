@@ -38,7 +38,7 @@ npm run build
 
 ## Usage
 
-`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; the one the package ships so far is `plain` (the default): the text, one paragraph per line. [Text types](#text-types) says how to add others.
+`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; the package ships `plain` (the default: the text, one paragraph per line) and `markdown` ([CommonMark and strikethrough](docs/types/markdown.md), with input rules while typing and a paste that reads Google Docs and Word). [Text types](#text-types) says how to add others.
 
 ```html
 <km-editor value="Hello"></km-editor>
@@ -115,7 +115,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 
 **One entry point per text type**: `k-meleon/types/<name>` (`k-meleon/types/plain`) gives the type as its default export and as a named export (`plain`), and imports only the core. Importing it registers nothing: the application calls `registerTextType()`, so a bundler includes only the types it registers. They are built by `npm run build` into `dist/text-types/`.
 
-**What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. Today the only built-in type is `plain`; the others (Markdown, HTML, RTF, screenplay, code) arrive with their tasks, one line each in `src/built-in-types.ts`.
+**What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. The built-in types are `plain` and `markdown` ([docs/types/markdown.md](docs/types/markdown.md)); the others (HTML, RTF, screenplay, code) arrive with their tasks, one line each in `src/built-in-types.ts`.
 
 ### With a script tag
 
@@ -216,6 +216,7 @@ src/
   core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, reading and writing values
   engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it
   types/plain/            the plain text type
+  types/markdown/         the Markdown text type (data)
   index.ts                the package entry point
   default-registry.ts     the registry of the page and registerTextType()
   built-in-types.ts       the built-in types of the lazy build, as lazy loaders
@@ -225,10 +226,12 @@ scss/themes/default/     the theme (SCSS, shipped in the package), and the test 
 scripts/                  the build of the text type entry points and of the theme, and the check
 test/
   fixtures/               text types and a plugin written against the contracts (test-only)
+  markdown/               the differential test of the Markdown type against commonmark.js (a dev dependency)
   helpers/                helpers of the unit and browser tests
   setup/                  Vitest setup files
 docs/
   architecture.md         layers, data flow, extension points
+  types/                  one page per text type
   adr/                    architecture decision records
   roadmap.md              the plan, in French
 ```

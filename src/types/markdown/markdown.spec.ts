@@ -3,7 +3,6 @@ import { checkSchema, checkSyntax, readValue, writeValue } from '../../core/form
 import { inputRulesOf } from '../../core/input-rules';
 import { CORE_COMMAND_IDS, createTextTypeRegistry } from '../../core';
 import type { KeyBinding, KmDocument, ToolbarItem } from '../../core';
-import { compileSchema } from '../../engine/schema';
 import { BUILT_IN_TYPES } from '../../built-in-types';
 import { markdown } from './index';
 import defaults from './index';
@@ -18,12 +17,9 @@ describe('the Markdown type', () => {
     expect(JSON.parse(JSON.stringify(markdown))).toEqual(markdown);
   });
 
-  it('has a valid schema, syntax and input rules, and compiles to a ProseMirror schema', () => {
+  it('has a valid schema and syntax', () => {
     expect(() => checkSchema(markdown)).not.toThrow();
     expect(() => checkSyntax(markdown)).not.toThrow();
-    const schema = compileSchema(markdown);
-    expect(Object.keys(schema.marks)).toEqual(['bold', 'italic', 'strike', 'code', 'link']);
-    expect(schema.marks.code.spec.code).toBe(true);
   });
 
   it('is one of the built-in types, loaded on demand', async () => {
