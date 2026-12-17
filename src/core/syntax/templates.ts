@@ -11,9 +11,6 @@ const PLACEHOLDER = /\{([A-Za-z][\w-]*)\}/g;
 
 export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** A character in a character class of a regular expression (`u` flag). */
-const classEscape = (char: string) => (/[\]\\^\-[]/.test(char) ? `\\${char}` : char);
-
 /** A part of a template: literal text, or a placeholder. */
 export type TemplatePart = { literal: string } | { placeholder: string };
 
@@ -169,6 +166,69 @@ export interface TemplateOptions {
   fail: (reason: string) => never;
 }
 
+/**
+ * Where something occurs in a source: every position, found once per source (a linear scan), then the next one after a
+ * position by a binary search. A reader may ask in any order, and read other sources in between (the content of a block,
+ * an embedded document, what a writer checks): the last few sources are remembered.
+ */
+export class Occurrences {
+  // Not a map by source: a long string hashes by its length only, so that looking one up would compare whole sources.
+  private readonly recent: { source: string; list: number[] }[] = [];
+
+  constructor(private readonly all: (source: string) => number[]) {}
+
+  /** The first occurrence at or after a position; -1 when there is none. */
+  next(source: string, from: number): number {
+    const recent = this.recent;
+    let list: number[] | undefined;
+    if (recent.length && recent[0].source === source) {
+      // The same text may be another string: this one is kept, so that the next look-up is the same string (no comparison).
+      recent[0].source = source;
+      list = recent[0].list;
+    } else {
+      const index = recent.findIndex(entry => entry.source.length === source.length && entry.source === source);
+      // First, with this very string.
+      const entry = index === -1 ? { source, list: this.all(source) } : { source, list: recent.splice(index, 1)[0].list };
+      recent.unshift(entry);
+      if (recent.length > 8) recent.pop();
+      list = entry.list;
+    }
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (list[middle] < from) low = middle + 1;
+      else high = middle;
+    }
+    return low < list.length ? list[low] : -1;
+  }
+}
+
+/** The positions of a text in a source (overlapping ones too), but those a test refuses. */
+const positionsOf =
+  (text: string, keep: (source: string, at: number) => boolean = () => true) =>
+  (source: string) => {
+    const out: number[] = [];
+    for (let at = source.indexOf(text); at !== -1; at = source.indexOf(text, at + 1)) if (keep(source, at)) out.push(at);
+    return out;
+  };
+
+/** How a template is matched, part by part. */
+type MatchStep =
+  | { kind: 'literal'; text: string }
+  /** A value with a pattern: the pattern's match, as it is (no backtracking into it). */
+  | { kind: 'pattern'; name: string; regex: RegExp }
+  /** A value before a literal: up to its first occurrence that is not escaped, on one line. */
+  | { kind: 'lazy'; name: string; follower: Occurrences }
+  /** A value at the end: a run of non-space characters. */
+  | { kind: 'rest'; name: string };
+
+/** The line ends of a source. */
+const newlines = new Occurrences(positionsOf('\n'));
+
+/** The whitespace of a source. */
+const spaces = new Occurrences(source => Array.from(source.matchAll(/\s/gu), match => match.index));
+
 /** A template compiled to match a source and to be filled. */
 export class CompiledTemplate {
   readonly source: Template;
@@ -176,15 +236,13 @@ export class CompiledTemplate {
   readonly placeholders: readonly string[];
   /** The literal text before the first placeholder: what a match starts with. */
   readonly head: string;
-  /** The literal after the first placeholder that has no pattern: found first, to skip a match that cannot succeed. */
-  private anchor: string | undefined;
-  private readonly regex: RegExp;
+  private readonly steps: readonly MatchStep[];
+  /** The literals after the head, in order, with where each occurs next: a match needs them all, within the window. */
+  private readonly literals: readonly { length: number; index: Occurrences }[];
   private readonly full: ReadonlyMap<string, RegExp>;
   private readonly escapes: Escapes;
   /** The literal following each lazy placeholder, which its written value must not contain. */
   private readonly followers: ReadonlyMap<string, string>;
-  /** The last occurrence found of the anchor, by source, to keep the search linear. */
-  private anchorCache: { source: string; from: number; at: number } | undefined;
 
   constructor(template: Template, options: TemplateOptions) {
     const { patterns = {}, escapes, reserved = {}, fail } = options;
@@ -195,78 +253,97 @@ export class CompiledTemplate {
     this.head = this.parts.length && 'literal' in this.parts[0] ? this.parts[0].literal : '';
     const full = new Map<string, RegExp>();
     const followers = new Map<string, string>();
-    let source = '^';
-    let group = 0;
+    const steps: MatchStep[] = [];
+    const literals: { length: number; index: Occurrences }[] = [];
     this.parts.forEach((part, index) => {
       if ('literal' in part) {
-        source += escapeRegExp(part.literal);
+        steps.push({ kind: 'literal', text: part.literal });
+        if (index > 0) literals.push({ length: part.literal.length, index: new Occurrences(positionsOf(part.literal)) });
         return;
       }
       const name = part.placeholder;
       const next = this.parts[index + 1];
       if (next && 'placeholder' in next) fail(`the placeholders {${name}} and {${next.placeholder}} of "${template}" must be separated by literal text`);
       const pattern = reserved[name] ?? patterns[name];
-      const id = `p${group++}`;
       if (pattern !== undefined) {
+        let regex: RegExp | undefined;
         try {
           full.set(name, new RegExp(`^(?:${pattern})$`, 'u'));
-          new RegExp(pattern, 'u');
+          regex = new RegExp(`(?:${pattern})`, 'uy');
         } catch (error) {
           fail(`the pattern of {${name}} is not a valid regular expression (${(error as Error).message})`);
         }
-        // Atomic: the pattern matches once, without backtracking into it.
-        source += `(?=(?<${id}>${pattern}))\\k<${id}>`;
+        steps.push({ kind: 'pattern', name, regex: regex as RegExp });
       } else if (next && 'literal' in next) {
-        followers.set(name, next.literal);
-        this.anchor ??= next.literal;
-        // Escape-aware: an escaped character never ends the value.
-        const unit = escapes.prefix && escapes.chars.size ? `(?:${escapeRegExp(escapes.prefix)}[${[...escapes.chars].map(classEscape).join('')}]|[^\\n])` : '[^\\n]';
-        source += `(?<${id}>${unit}*?)`;
+        const follower = next.literal;
+        followers.set(name, follower);
+        // An escaped occurrence of the literal is part of the value.
+        steps.push({ kind: 'lazy', name, follower: new Occurrences(positionsOf(follower, (source, at) => !escapes.isEscaped(source, at))) });
       } else {
-        source += `(?<${id}>\\S+)`;
+        steps.push({ kind: 'rest', name });
       }
     });
-    try {
-      this.regex = new RegExp(source, 'u');
-    } catch (error) {
-      fail(`the template "${template}" cannot be compiled (${(error as Error).message})`);
-    }
+    this.steps = steps;
+    this.literals = literals;
     this.full = full;
     this.followers = followers;
   }
 
-  /** The next occurrence of the anchor at or after a position, not escaped; -1 when there is none. */
-  private nextAnchor(source: string, from: number): number {
-    const anchor = this.anchor as string;
-    const cache = this.anchorCache;
-    if (cache && cache.source === source && cache.from <= from && (cache.at === -1 || cache.at >= from)) return cache.at;
-    let at = source.indexOf(anchor, from);
-    while (at !== -1 && this.escapes.isEscaped(source, at)) at = source.indexOf(anchor, at + 1);
-    this.anchorCache = { source, from, at };
-    return at;
-  }
-
   /**
    * Matches the template at a position: where the match ends and the placeholder values, unescaped. A value must match its
-   * pattern; a placeholder without one takes the shortest text up to the literal that follows it, on one line.
+   * pattern (its first match, which is not tried shorter); a placeholder without one takes the text up to the first
+   * occurrence of the literal that follows it that is not escaped, on one line. A match spans at most `TEMPLATE_WINDOW`
+   * characters. The literals and line ends are found once per source: reading a source is linear in its length, but for
+   * the patterns, which run in the window.
    */
   match(source: string, position: number): { end: number; values: Record<string, string> } | null {
     if (this.head && !source.startsWith(this.head, position)) return null;
-    if (this.anchor !== undefined) {
-      const at = this.nextAnchor(source, position + this.head.length);
-      if (at === -1 || at - position > TEMPLATE_WINDOW) return null;
+    const limit = Math.min(source.length, position + TEMPLATE_WINDOW);
+    // The literals must all be there, in order: most positions that cannot match end here.
+    let cursor = position + this.head.length;
+    for (const literal of this.literals) {
+      const at = literal.index.next(source, cursor);
+      if (at === -1 || at + literal.length > limit) return null;
+      cursor = at + literal.length;
     }
-    const window = source.length - position > TEMPLATE_WINDOW ? source.slice(position, position + TEMPLATE_WINDOW) : position ? source.slice(position) : source;
-    const match = this.regex.exec(window);
-    if (!match) return null;
     const values: Record<string, string> = {};
-    let group = 0;
-    for (const part of this.parts) {
-      if (!('placeholder' in part)) continue;
-      const raw = match.groups?.[`p${group++}`] ?? '';
-      values[part.placeholder] = this.escapes.read(raw);
+    let at = position;
+    let window: string | undefined;
+    for (const step of this.steps) {
+      switch (step.kind) {
+        case 'literal':
+          if (!source.startsWith(step.text, at)) return null;
+          at += step.text.length;
+          break;
+        case 'pattern': {
+          window ??= position || limit < source.length ? source.slice(position, limit) : source;
+          step.regex.lastIndex = at - position;
+          const match = step.regex.exec(window);
+          if (!match) return null;
+          values[step.name] = this.escapes.read(match[0]);
+          at += match[0].length;
+          break;
+        }
+        case 'lazy': {
+          const end = step.follower.next(source, at);
+          if (end === -1 || end > limit) return null;
+          const newline = newlines.next(source, at);
+          if (newline !== -1 && newline < end) return null;
+          values[step.name] = this.escapes.read(source.slice(at, end));
+          at = end;
+          break;
+        }
+        case 'rest': {
+          const space = spaces.next(source, at);
+          const end = Math.min(space === -1 ? source.length : space, limit);
+          if (end === at) return null;
+          values[step.name] = this.escapes.read(source.slice(at, end));
+          at = end;
+          break;
+        }
+      }
     }
-    return { end: position + match[0].length, values };
+    return at > limit ? null : { end: at, values };
   }
 
   /**

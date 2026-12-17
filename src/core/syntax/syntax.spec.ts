@@ -75,6 +75,39 @@ describe('Markdown (the fixture)', () => {
   });
 });
 
+describe('marks that cannot be written where they are', () => {
+  it.each([
+    ['bold "Price:" right before "10"', markdown, [t('Price:', 'bold'), t('10')], 'Price:10'],
+    ['bold "!" inside a word', markdown, [t('a'), t('!', 'bold'), t('b')], 'a!b'],
+    ['italic "(note)" right before "s"', markdown, [t('see'), t('(note)', 'italic'), t('s')], 'see(note)s'],
+    ['BBCode bold text that holds its closing tag', bbcode, [t('x[/b]y', 'bold')], 'x[/b]y'],
+  ] as const)('%s: the mark is dropped, the text is kept', (_name, type, content, written) => {
+    expect(write(type, doc(p(...content)))).toBe(written);
+    expect(read(type, written)).toEqual(doc(p(t(written))));
+  });
+
+  it('drops only the marks around the text that would read differently', () => {
+    expect(write(markdown, doc(p(t('Price:', 'bold'), t('10, '), t('now', 'bold'), t(' or '), t('never', 'italic'))))).toBe('Price:10, **now** or *never*');
+  });
+
+  it('escapes an escape character that ends a block, which would escape the line end after it', () => {
+    const document = doc({ type: 'bulletList', content: [{ type: 'listItem', content: [p(t('a\\\\')), p(t('b'))] }] });
+    expect(read(markdown, write(markdown, document))).toEqual(document);
+  });
+
+  it('does not end a block with spaces, which would read as a line break with the line end after it', () => {
+    const document = doc({ type: 'bulletList', content: [{ type: 'listItem', content: [p(t('a  ')), p(t('b'))] }] });
+    expect(read(markdown, write(markdown, document))).toEqual(doc({ type: 'bulletList', content: [{ type: 'listItem', content: [p(t('a')), p(t('b'))] }] }));
+  });
+
+  it('reads `>text` after a quote as a paragraph, as it does not start a quote; a line break before a code span is kept', () => {
+    expect(read(markdown, '- a\n  > b\n  >c')).toEqual(
+      doc({ type: 'bulletList', content: [{ type: 'listItem', content: [p(t('a')), { type: 'blockquote', content: [p(t('b'))] }, p(t('>c'))] }] }),
+    );
+    expect(read(markdown, 'a\\\n```b``c```')).toEqual(doc(p(t('a'), { type: 'hardBreak' }, t('b``c', 'code'))));
+  });
+});
+
 describe('BBCode, RTF (template syntaxes)', () => {
   it.each([
     ['marks', '[b]bold[/b] [i]it[/i] [u]u[/u] [s]s[/s] [url=http://x.y]l[/url]'],
@@ -302,7 +335,7 @@ describe('generated documents', () => {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 
-  const generate = (type: TextType, next: () => number, alphabet: string, exact = false): KmDocument => {
+  const generate = (type: TextType, next: () => number, alphabet: string, exact = false, spaced = exact): KmDocument => {
     const model = compileSyntax(type, type.syntax as SyntaxDefinition).model;
     const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)];
     const text = () => Array.from({ length: 1 + Math.floor(next() * 8) }, () => pick([...alphabet])).join('');
@@ -323,7 +356,7 @@ describe('generated documents', () => {
       });
       // For documents it can express, words apart: a mark that ends right before a letter may not close (`**[a](u)**b`).
       const isText = (segment: { type: string }) => segment.type === 'text';
-      return exact && !info?.code
+      return spaced && !info?.code
         ? segments.flatMap((segment, index) => (index && isText(segment) && isText(segments[index - 1]) ? [{ type: 'text', text: ' ' }, segment] : [segment]))
         : segments;
     };
@@ -383,6 +416,42 @@ describe('generated documents', () => {
     }
   });
 
+  /** The text of each textblock, atoms as their name between U+FFFC, whitespace runs as one space (what a markup collapses). */
+  const texts = (type: TextType, document: KmDocument): string[] => {
+    const model = compileSyntax(type, type.syntax as SyntaxDefinition).model;
+    const out: string[] = [];
+    const walk = (node: { type: string; text?: string; content?: unknown[] }) => {
+      const children = (node.content ?? []) as (typeof node)[];
+      if (model.blocks.get(node.type)?.textblock) {
+        const text = children.map(child => (child.type === 'text' ? child.text : `\ufffc${child.type}\ufffc`)).join('');
+        // Spaces around a line break are not text either (a browser does not show them, a markup collapses them).
+        // A line break that ends a block cannot be written: it is not text.
+        const normalized = text
+          .replace(/\s+/g, ' ')
+          .replace(/ ?(\ufffchardBreak\ufffc) ?/g, '$1')
+          .trim()
+          .replace(/(\ufffchardBreak\ufffc)+$/, '');
+        if (normalized) out.push(normalized);
+        return;
+      }
+      children.forEach(walk);
+    };
+    walk(document as never);
+    return out;
+  };
+
+  it.each(fixtures.map(type => [type.name, type] as const))('%s: the text it writes reads back as it was, whatever the marks (only marks may be lost)', (_name, type) => {
+    const next = random(Number(process.env.KM_SEED ?? 11));
+    // BBCode cannot escape: text that would read as a tag (`[b]`) is not text it can write.
+    const alphabet = type.name === 'bbcode' ? 'ab \\*_`[()#-+.!>~{}<&;/=é:' : 'ab \\*_`[]()#-+.!>~{}<&;/=é:';
+    for (let i = 0; i < Number(process.env.KM_COUNT ?? 200); i++) {
+      // Marks right against letters and punctuation: a delimiter that cannot close there reads as text.
+      const document = generate(type, next, alphabet, true, false);
+      const written = write(type, document);
+      expect(texts(type, read(type, written)), written).toEqual(texts(type, normalize(type, document)));
+    }
+  });
+
   /** The document as it can be expressed: adjacent texts with the same marks are one (the generator writes words apart). */
   const normalize = (type: TextType, document: KmDocument) => compileSyntax(type, type.syntax as SyntaxDefinition).model.fitDocument(document);
 });
@@ -427,6 +496,21 @@ describe('performance', () => {
     time(small);
     const ratio = Math.min(...[0, 1].map(() => time(large))) / Math.max(1, Math.min(...[0, 1].map(() => time(small))));
     expect(ratio).toBeLessThan(10);
+  });
+
+  /** Reads a source, writes what it read, and says how long it took (ms). */
+  const timed = (type: TextType, text: string, options?: Parameters<typeof readSyntax>[3]) => {
+    const start = performance.now();
+    writeSyntax(type, type.syntax as SyntaxDefinition, readSyntax(type, type.syntax as SyntaxDefinition, text, options), options);
+    return performance.now() - start;
+  };
+
+  it('matches templates in linear time: no backtracking, each search remembered', () => {
+    // Escapes that a pattern could read two ways (exponential), and openings that never close (quadratic).
+    expect(timed(markdownWithMentions, '[' + '\\('.repeat(30) + '\n](user:1)')).toBeLessThan(200);
+    expect(timed(markdownWithMentions, '[a](user:'.repeat(22_000))).toBeLessThan(1000);
+    expect(timed(markdownWithMentions, '[' + ']('.repeat(100_000))).toBeLessThan(1000);
+    expect(timed(markdownWithMentions, '['.repeat(100_000) + '](')).toBeLessThan(1000);
   });
 
   it('reads pathological input fast', () => {

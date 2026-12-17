@@ -579,6 +579,18 @@ export const writeInline = (syntax: CompiledSyntax, block: BlockInfo, nodes: rea
   return writeFixed(writer, nodes, 0);
 };
 
+const spaceAtoms = new WeakMap<CompiledSyntax, boolean>();
+
+/** Whether an atom of a syntax is read from spaces then a line end (`  ` then a line end). */
+const endsWithSpaceAtom = (syntax: CompiledSyntax): boolean => {
+  let result = spaceAtoms.get(syntax);
+  if (result === undefined) {
+    result = syntax.inline.some(rule => rule.kind === 'template' && 'atom' in rule && rule.forms.some(form => /^[ \t]+\n/u.test(form.head)));
+    spaceAtoms.set(syntax, result);
+  }
+  return result;
+};
+
 /** Writes nodes; when what it writes does not read back as them, writes what it reads back instead (once or twice). */
 const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): string => {
   const { syntax, block, atomText, options } = writer;
@@ -608,6 +620,16 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
     if (last < 0 || pieces[last].node.type === 'text' || !atomText(pieces[last].node).text.includes('\n')) break;
     pieces = pieces.slice(0, last);
   }
+  // Spaces that end the content would read, with the line end that follows the block, as an atom (Markdown's `  ` then a
+  // line end is a hard break): they are not written.
+  if (endsWithSpaceAtom(syntax)) {
+    for (let last = pieces.length - 1; last >= 0 && pieces[last].node.type === 'text'; last--) {
+      const text = (pieces[last].node as KmTextNode).text;
+      const trimmed = text.replace(/[ \t]+$/u, '');
+      pieces[last] = { ...pieces[last], node: { ...(pieces[last].node as KmTextNode), text: trimmed } };
+      if (trimmed) break;
+    }
+  }
   pieces = pieces.filter(piece => piece.node.type !== 'text' || (piece.node as KmTextNode).text);
   const input = expel(pieces, writer.syntaxOf);
   const expected = signature(syntax, block, piecesAsDrafts(input, atomText));
@@ -617,11 +639,16 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
   return writeFixed(writer, syntax.model.fitInline(block, readInline(syntax, block, output.text)), round + 1);
 };
 
+/** How many marks are taken off where the text read back differs, one run at a time, before all of them are. */
+const LEAK_RETRIES = 4;
+
 /**
  * Writes pieces, escaping as little as reads back: nothing but block syntax at line starts (level 0), then what could read
- * as syntax (level 1), then every escapable character (level 2). Marks that still do not read back are left out.
+ * as syntax (level 1), then every escapable character (level 2). Marks that still do not read back are left out: where the
+ * text read back differs (a delimiter that does not close reads as text), the marks around the first difference, then all
+ * of them; where only marks differ, the marks that differ.
  */
-const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[]): { text: string; ok: boolean } => {
+const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[], retries = 0): { text: string; ok: boolean } => {
   const { syntax, block } = writer;
   let output = '';
   let actual: SignatureEntry[] = [];
@@ -633,7 +660,14 @@ const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[])
     // Nothing to escape: another level writes the same.
     if (!syntax.escapes.text.prefix) break;
   }
-  if (!sameText(expected, actual)) return { text: output, ok: false };
+  const retry = (fewer: Piece[]) => writeTiers(writer, expel(fewer, writer.syntaxOf), signature(syntax, block, piecesAsDrafts(fewer, writer.atomText)), retries + 1);
+  if (!sameText(expected, actual)) {
+    const fewer = retries < LEAK_RETRIES ? withoutLeakingMarks(writer, pieces, expected, actual) : null;
+    if (fewer) return retry(fewer);
+    // The last resort: no marks at all (the text matters more than its marks).
+    if (retries <= LEAK_RETRIES && pieces.some(piece => piece.marks.length)) return retry(pieces.map(piece => ({ ...piece, marks: [] })));
+    return { text: output, ok: false };
+  }
   // The marks that do not read back are not written.
   const bad = new Set<string>();
   expected.forEach((entry, index) => {
@@ -644,8 +678,40 @@ const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[])
     for (const type of b) if (!a.has(type)) bad.add(type);
   });
   if (!bad.size) return { text: output, ok: false };
-  const fewer = pieces.map(piece => ({ ...piece, marks: piece.marks.filter(mark => !bad.has(mark.type)) }));
-  return writeTiers(writer, expel(fewer, writer.syntaxOf), signature(syntax, block, piecesAsDrafts(fewer, writer.atomText)));
+  return retry(pieces.map(piece => ({ ...piece, marks: piece.marks.filter(mark => !bad.has(mark.type)) })));
+};
+
+/**
+ * The pieces without the marks around the first character that reads back differently: the marks of the pieces at that
+ * character and before it, each taken off the run of pieces that has it. `null` when there are none.
+ */
+const withoutLeakingMarks = (writer: Writer, pieces: Piece[], expected: SignatureEntry[], actual: SignatureEntry[]): Piece[] | null => {
+  let first = 0;
+  while (first < expected.length && first < actual.length && expected[first].item === actual[first].item) first++;
+  // The piece of each entry of the signature.
+  const owners: number[] = [];
+  pieces.forEach((piece, index) => {
+    const atom = piece.node.type === 'text' ? undefined : writer.atomText(piece.node);
+    const count = piece.node.type === 'text' ? [...(piece.node as KmTextNode).text].length : atom?.syntax ? 1 : [...(atom?.text ?? '')].length;
+    for (let i = 0; i < count; i++) owners.push(index);
+  });
+  if (owners.length !== expected.length) return null;
+  const out = pieces.map(piece => ({ ...piece, marks: [...piece.marks] }));
+  let dropped = false;
+  for (const at of new Set([owners[first], owners[first - 1]])) {
+    if (at === undefined) continue;
+    for (const mark of pieces[at].marks) {
+      const key = markKey(mark);
+      const has = (index: number) => out[index]?.marks.some(other => markKey(other) === key);
+      let from = at;
+      while (has(from - 1)) from--;
+      for (let index = from; has(index); index++) {
+        out[index].marks = out[index].marks.filter(other => markKey(other) !== key);
+        dropped = true;
+      }
+    }
+  }
+  return dropped ? out : null;
 };
 
 /** Moves the whitespace at the edges of a delimited mark outside it: `** a **` would not read as bold. */
@@ -801,6 +867,8 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
       if (head.startsWith(rest)) force(at, at + head.length);
     }
   }
+  // An escape character that ends the content would escape what follows it in the block: the line end of a separator.
+  if (!next && escapes.prefix && escapes.escapable(escapes.prefix)) for (let i = text.length - 1; text[i] === escapes.prefix; i--) forced.add(i);
   // A line that would start a block.
   if (options.lineStart) {
     const lineStart = options.lineStart;

@@ -24,6 +24,14 @@ interface Close {
   values: Record<string, string>;
 }
 
+/** Whether a fence at a position opens a fenced block: an info string with the fence character is text (`` ```a``` `` is code). */
+const opensFence = (source: string, start: number, fence: string): boolean => {
+  const char = fence[0];
+  let runEnd = start + fence.length;
+  if ([...fence].every(c => c === char)) while (source[runEnd] === char) runEnd++;
+  return !source.slice(runEnd, lineEnd(source, runEnd)).includes(char);
+};
+
 const lineEnd = (source: string, from: number) => {
   const at = source.indexOf('\n', from);
   return at === -1 ? source.length : at;
@@ -139,7 +147,7 @@ export class TextReader {
           }
           break;
         case 'fence':
-          for (const fence of rule.fences) if (source.startsWith(fence, start)) return indent + fence.length;
+          for (const fence of rule.fences) if (source.startsWith(fence, start) && opensFence(source, start, fence)) return indent + fence.length;
           break;
         case 'template':
           for (const form of rule.forms) if (form.open.match(source, start)) return indent + form.open.head.length;
@@ -221,15 +229,9 @@ export class TextReader {
       const trimmed = continuation.replace(/[ \t]+$/, '');
       const strip = (line: string): string | null => {
         if (line.startsWith(continuation)) return line.slice(continuation.length);
-        if (trimmed && line.startsWith(trimmed)) {
-          let rest = line.slice(trimmed.length);
-          // The whitespace after the marker is optional (`>` alone, `>text`).
-          for (const char of continuation.slice(trimmed.length)) {
-            if (rest[0] !== char) break;
-            rest = rest.slice(1);
-          }
-          return rest;
-        }
+        // A blank line of the block: the marker without the whitespace after it (`>` alone). As `>text` does not start the
+        // block, it does not continue it either.
+        if (trimmed && line.startsWith(trimmed) && !line.slice(trimmed.length).trim()) return '';
         return null;
       };
       let at = end;
@@ -288,7 +290,7 @@ export class TextReader {
 
   private readFence(rule: CompiledFenceRule, source: string, start: number): Read | null {
     for (const fence of rule.fences) {
-      if (!source.startsWith(fence, start)) continue;
+      if (!source.startsWith(fence, start) || !opensFence(source, start, fence)) continue;
       const char = fence[0];
       const repeated = [...fence].every(c => c === char);
       let runEnd = start + fence.length;
@@ -296,8 +298,6 @@ export class TextReader {
       const run = runEnd - start;
       const openEnd = lineEnd(source, runEnd);
       const info = source.slice(runEnd, openEnd).trim();
-      // An info string with the fence character is text (`` ```a``` `` is inline code).
-      if (info.includes(char)) continue;
       let contentEnd = source.length;
       let end = source.length;
       for (let at = openEnd; at < source.length; at = lineEnd(source, at + 1)) {
