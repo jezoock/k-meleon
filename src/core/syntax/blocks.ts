@@ -123,8 +123,7 @@ export class TextReader {
         else if (separator.absorbs && position < length && (position === 0 || source[position - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(source.slice(position, position + 80))) {
           const newline = source.indexOf('\n', position);
           position = newline === -1 ? length : newline + 1;
-        }
-        else return;
+        } else return;
       }
     };
     skip();
@@ -529,7 +528,11 @@ export class TextReader {
       let raw = openEnd >= source.length ? '' : source.slice(openEnd + 1, Math.max(openEnd + 1, contentEnd));
       // The lines of the block lose as much indentation as the opening fence has.
       const indent = start - (source.lastIndexOf('\n', start - 1) + 1);
-      if (indent > 0 && raw) raw = raw.split('\n').map(line => line.slice(Math.min(indent, /^ */.exec(line)?.[0].length ?? 0))).join('\n');
+      if (indent > 0 && raw)
+        raw = raw
+          .split('\n')
+          .map(line => line.slice(Math.min(indent, /^ */.exec(line)?.[0].length ?? 0)))
+          .join('\n');
       const attrs: Record<string, JsonValue> = { ...rule.attrs };
       if (rule.info && info) attrs[rule.info] = this.syntax.escapes.attribute.read(info);
       const text = this.syntax.escapes.raw.read(raw);
@@ -801,7 +804,16 @@ export class TextWriter {
       prefix = rule.repeat.char.repeat((Number.isInteger(count) ? Math.min(rule.repeat.max, Math.max(rule.repeat.min, count)) : rule.repeat.min) - 1) + prefix;
     }
     const info = this.syntax.model.blocks.get(rule.block) as BlockInfo;
-    if (rule.content === 'inline') return prefix + this.writeTextblock(info, node.content ?? [], { blockStart: false, flatten: true });
+    if (rule.content === 'inline') {
+      let text = this.writeTextblock(info, node.content ?? [], { blockStart: false, flatten: true });
+      // A run of the closing character that ends the text would read as a closing sequence: its first character is escaped.
+      const escape = this.syntax.escapes.text.prefix;
+      if (rule.closing && escape && this.syntax.escapes.text.chars.has(rule.closing)) {
+        const closing = rule.closing.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        text = text.replace(new RegExp(`(^|[ \\t])(${closing}+)[ \\t]*$`), (_all, before: string, run: string) => `${before}${escape}${run}`);
+      }
+      return prefix + text;
+    }
     const body = this.writeBlocks(node.content ?? [], rule.separator, depth + 1);
     const lines = body.split('\n');
     // Blank lines that end the block are not its own: an empty paragraph cannot end it.

@@ -40,6 +40,7 @@ export default defineConfig(
             { group: ['@stencil/*'], message: 'The core and the text types do not depend on Stencil.' },
             { group: ['prosemirror-*'], message: 'Only src/engine/ imports ProseMirror (docs/adr/0001-engine-encapsulation.md).' },
             { group: ['**/engine', '**/engine/**', '**/components', '**/components/**'], message: 'The core and the text types are below the engine and the components.' },
+            { group: ['commonmark', 'commonmark/**'], message: 'commonmark is the oracle of the tests (test/markdown/): it is never imported from src/, nor bundled.' },
           ],
         },
       ],
@@ -49,7 +50,24 @@ export default defineConfig(
     // The components reach the engine through src/engine/ only.
     files: ['src/components/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [{ group: ['prosemirror-*'], message: 'Only src/engine/ imports ProseMirror (docs/adr/0001-engine-encapsulation.md).' }] }],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['prosemirror-*'], message: 'Only src/engine/ imports ProseMirror (docs/adr/0001-engine-encapsulation.md).' },
+            { group: ['commonmark', 'commonmark/**'], message: 'commonmark is the oracle of the tests (test/markdown/): it is never imported from src/, nor bundled.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/engine/**/*.ts', 'src/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['commonmark', 'commonmark/**'], message: 'commonmark is the oracle of the tests (test/markdown/): it is never imported from src/, nor bundled.' }] },
+      ],
     },
   },
   {

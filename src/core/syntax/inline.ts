@@ -678,6 +678,8 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
   // line end is a hard break): they are not written.
   if (endsWithSpaceAtom(syntax)) {
     for (let last = pieces.length - 1; last >= 0 && pieces[last].node.type === 'text'; last--) {
+      // The text of a raw span (inline code) is written as it is: its spaces are not the end of the content.
+      if (pieces[last].marks.some(mark => writer.syntaxOf(mark)?.raw)) break;
       const text = (pieces[last].node as KmTextNode).text;
       const trimmed = text.replace(/[ \t]+$/u, '');
       pieces[last] = { ...pieces[last], node: { ...(pieces[last].node as KmTextNode), text: trimmed } };
