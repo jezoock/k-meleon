@@ -1,17 +1,16 @@
-// The declarative edit operations of the contracts (`EditOperation`), applied to one ProseMirror transaction. KM-03
-// implements those plain text needs; the others (marks, block types, wrapping) throw `NotSupportedError` until the
-// tasks of the text types that need them implement them.
+// The declarative edit operations of the contracts (`EditOperation`), applied to one ProseMirror transaction: text and
+// nodes (KM-03), marks, block types, wrapping and lifting, attributes (KM-10). Where ProseMirror has the command
+// (`toggleMark`, `setBlockType`, `wrapInList`, `liftListItem`…), it runs on a state of the transaction so far, and its
+// steps are added to the transaction: the operations of a command stay one transaction, one undo step.
 
-import type { Node, Schema } from 'prosemirror-model';
-import { TextSelection } from 'prosemirror-state';
-import type { Transaction } from 'prosemirror-state';
-import { canSplit } from 'prosemirror-transform';
+import type { MarkType, Node, NodeType, ResolvedPos, Schema } from 'prosemirror-model';
+import { setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
+import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
+import { EditorState, Selection, TextSelection } from 'prosemirror-state';
+import type { Command, Transaction } from 'prosemirror-state';
+import { canSplit, liftTarget } from 'prosemirror-transform';
 import type { Attrs, CommandArgs, EditOperation, KmNode, Position } from '../core';
-import { NotSupportedError } from '../core/format';
 import { hasLineEnd, linesSlice, nodesSlice } from './lines';
-
-/** The operations that are not implemented yet. */
-const UNSUPPORTED = new Set(['toggleMark', 'addMark', 'removeMark', 'setBlock', 'toggleBlock', 'toggleWrap', 'lift', 'sink', 'setAttrs']);
 
 /**
  * Inserts text between two positions of a textblock. Outside `code` blocks, its line ends separate blocks: one default
@@ -24,11 +23,6 @@ const insertText = (tr: Transaction, text: string, from: number, to: number) => 
     return;
   }
   tr.replace(from, to, linesSlice(tr.doc.type.schema, text, tr.storedMarks ?? $from.marks()));
-};
-
-/** Throws `NotSupportedError` for an operation that is not implemented yet. */
-export const assertSupported = (operation: EditOperation) => {
-  if (UNSUPPORTED.has(operation.op)) throw new NotSupportedError(`The "${operation.op}" edit operation is not supported yet.`);
 };
 
 /** The attributes of an operation, overridden by the arguments of the command. */
@@ -55,9 +49,190 @@ const mapPosition = (tr: Transaction, position: Position | undefined, start: Nod
   return tr.mapping.map(position);
 };
 
+/** A new transaction from the state a transaction has reached (its document, selection and stored marks). */
+export const transactionFrom = (tr: Transaction): Transaction => EditorState.create({ doc: tr.doc, selection: tr.selection, storedMarks: tr.storedMarks }).tr;
+
+/** Adds to a transaction what a transaction made from it (`transactionFrom()`) did: its steps, selection and stored marks. */
+export const appendTransaction = (tr: Transaction, done: Transaction): void => {
+  for (const step of done.steps) tr.step(step);
+  if (done.selectionSet) tr.setSelection(Selection.fromJSON(tr.doc, done.selection.toJSON()));
+  if (done.storedMarksSet) tr.setStoredMarks(done.storedMarks);
+};
+
+/**
+ * Runs a ProseMirror command on the state the transaction has reached, and adds what it does to the transaction. `false`,
+ * adding nothing, when it does not apply.
+ */
+const runCommand = (tr: Transaction, command: Command): boolean => {
+  let result: Transaction | undefined;
+  const state = EditorState.create({ doc: tr.doc, selection: tr.selection, storedMarks: tr.storedMarks });
+  if (!command(state, transaction => (result = transaction))) return false;
+  if (result) appendTransaction(tr, result);
+  return true;
+};
+
+/** The default block of a schema: the block the document is filled with (the engine's schema puts it first). */
+const defaultBlock = (schema: Schema): NodeType => schema.topNodeType.contentMatch.defaultType as NodeType;
+
+/** Whether the attributes of a node hold the values given (the others are free). */
+const attrsMatch = (node: Node, attrs: Attrs | null): boolean =>
+  !attrs || Object.entries(attrs).every(([name, value]) => JSON.stringify(node.attrs[name] ?? null) === JSON.stringify(value ?? null));
+
+/** The textblocks the selection touches. */
+const selectedTextblocks = (tr: Transaction): Node[] => {
+  const blocks: Node[] = [];
+  for (const range of tr.selection.ranges) {
+    tr.doc.nodesBetween(range.$from.pos, range.$to.pos, node => {
+      if (node.isTextblock) blocks.push(node);
+      return !node.isTextblock;
+    });
+  }
+  return blocks;
+};
+
+/** Whether a mark can be made with these attributes (a link needs its `href`). */
+const markCreatable = (type: MarkType, attrs: Attrs | null): boolean => {
+  try {
+    type.create(attrs);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Whether a mark is allowed somewhere in the selection (or at the caret). */
+const markApplies = (tr: Transaction, type: MarkType): boolean => {
+  const { empty, $from, ranges } = tr.selection;
+  if (empty) return $from.parent.inlineContent && $from.parent.type.allowsMarkType(type);
+  return ranges.some(({ $from: from, $to: to }) => {
+    let applies = false;
+    tr.doc.nodesBetween(from.pos, to.pos, node => {
+      if (applies) return false;
+      applies = node.inlineContent && node.type.allowsMarkType(type);
+      return true;
+    });
+    return applies;
+  });
+};
+
+/** Adds a mark to the selection, or to what is typed next at a caret. */
+const addMark = (tr: Transaction, type: MarkType, attrs: Attrs | null): boolean => {
+  if (!markApplies(tr, type)) return false;
+  const mark = type.create(attrs);
+  if (tr.selection.empty) {
+    tr.addStoredMark(mark);
+    return true;
+  }
+  for (const { $from, $to } of tr.selection.ranges) tr.addMark($from.pos, $to.pos, mark);
+  return true;
+};
+
+/** Removes a mark from the selection, or from what is typed next at a caret; `false` when it is not there. */
+const removeMark = (tr: Transaction, type: MarkType): boolean => {
+  const { empty, $from, ranges } = tr.selection;
+  if (empty) {
+    if (!type.isInSet(tr.storedMarks ?? $from.marks())) return false;
+    tr.removeStoredMark(type);
+    return true;
+  }
+  if (!ranges.some(({ $from: from, $to: to }) => tr.doc.rangeHasMark(from.pos, to.pos, type))) return false;
+  for (const { $from: from, $to: to } of ranges) tr.removeMark(from.pos, to.pos, type);
+  return true;
+};
+
+/** The item type of a list type (`listItem` for `bulletList`), or `undefined` for a block that is not a list. */
+const itemTypeOf = (type: NodeType): NodeType | undefined => {
+  const item = type.contentMatch.defaultType;
+  // A list holds one kind of block, which holds blocks: its items.
+  if (!item || item.isTextblock || item.isLeaf || item.inlineContent || type.contentMatch.edgeCount !== 1) return undefined;
+  return item;
+};
+
+/** The nearest ancestor of the selection that matches, with its depth. */
+const ancestor = ($from: ResolvedPos, $to: ResolvedPos, matches: (node: Node, depth: number) => boolean): { node: Node; depth: number } | undefined => {
+  for (let depth = $from.sharedDepth($to.pos); depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (matches(node, depth)) return { node, depth };
+  }
+  return undefined;
+};
+
+/** The list item around a selection: the nearest block whose parent is a list of its type. */
+const listItemAround = ($from: ResolvedPos, $to: ResolvedPos): NodeType | undefined =>
+  ancestor($from, $to, (node, depth) => itemTypeOf($from.node(depth - 1).type) === node.type)?.node.type;
+
+/** Lifts the selected blocks out of a wrapper (the given one, else the one around them). */
+const liftOut = (tr: Transaction, wrapper?: Node): boolean => {
+  const { $from, $to } = tr.selection;
+  const range = wrapper ? $from.blockRange($to, node => node === wrapper) : $from.blockRange($to);
+  const target = range && liftTarget(range);
+  if (!range || target === null || target === undefined) return false;
+  tr.lift(range, target);
+  return true;
+};
+
+/**
+ * Wraps the selected blocks in a block (a list, a blockquote), or lifts them out of it when they are in one already. A list
+ * is the nearest one around the selection: in a list of another kind with the same items (a bullet list, for an ordered
+ * one), that list changes kind; in a list of this kind, the items are lifted out of it (one level).
+ */
+const toggleWrap = (tr: Transaction, name: string, attrs: Attrs | null): boolean => {
+  const type = tr.doc.type.schema.nodes[name];
+  if (!type || type.isTextblock || type.isLeaf || type.isInline || type === tr.doc.type) return false;
+  const { $from, $to } = tr.selection;
+  const item = itemTypeOf(type);
+  if (!item) {
+    const within = ancestor($from, $to, node => node.type === type);
+    return within ? liftOut(tr, within.node) : runCommand(tr, wrapIn(type, attrs));
+  }
+  const list = ancestor($from, $to, node => itemTypeOf(node.type) === item);
+  if (!list) return runCommand(tr, wrapInList(type, attrs));
+  if (list.node.type === type) return runCommand(tr, liftListItem(item));
+  try {
+    tr.setNodeMarkup($from.before(list.depth), type, { ...list.node.attrs, ...attrs });
+  } catch {
+    return false;
+  }
+  return true;
+};
+
+/** Lifts the selected blocks out of the block around them: a list item out of its list (one level), else a wrapper. */
+const lift = (tr: Transaction): boolean => {
+  const item = listItemAround(tr.selection.$from, tr.selection.$to);
+  return item ? runCommand(tr, liftListItem(item)) : liftOut(tr);
+};
+
+/**
+ * Sets attributes of a block: the node at a position, else the nearest block around the selection that has all these
+ * attributes (the textblock first). `false` when there is none, or when a value is not allowed.
+ */
+const setAttrs = (tr: Transaction, attrs: Attrs, at: number | undefined, positioned: boolean): boolean => {
+  const names = Object.keys(attrs);
+  const declares = (node: Node | null | undefined): node is Node => !!node && !node.isText && names.every(name => name in (node.type.spec.attrs ?? {}));
+  let position: number | undefined;
+  let node: Node | null | undefined;
+  if (positioned) {
+    node = at === undefined ? undefined : tr.doc.nodeAt(at);
+    position = at;
+  } else {
+    const { $from } = tr.selection;
+    const found = ancestor($from, $from, candidate => declares(candidate));
+    node = found?.node;
+    position = found && $from.before(found.depth);
+  }
+  if (!declares(node) || position === undefined) return false;
+  const next = { ...node.attrs, ...attrs };
+  try {
+    node.type.create(next, node.content, node.marks).check();
+    tr.setNodeMarkup(position, undefined, next);
+  } catch {
+    return false;
+  }
+  return true;
+};
+
 /** Applies one operation to a transaction; `false` when it does not apply (nothing is changed then). */
 export const applyOperation = (tr: Transaction, operation: EditOperation, args: CommandArgs | undefined, start: Node): boolean => {
-  assertSupported(operation);
   const schema = tr.doc.type.schema;
   switch (operation.op) {
     case 'insertText': {
@@ -113,15 +288,42 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
       tr.setSelection(TextSelection.between(tr.doc.resolve(anchor), tr.doc.resolve(head)));
       return true;
     }
+    case 'toggleMark':
+    case 'addMark':
+    case 'removeMark': {
+      const type = schema.marks[operation.mark];
+      if (!type) return false;
+      if (operation.op === 'removeMark') return removeMark(tr, type);
+      const attrs = withArgs(operation.attrs, args);
+      if (!markCreatable(type, attrs)) return false;
+      return operation.op === 'addMark' ? addMark(tr, type, attrs) : runCommand(tr, toggleMark(type, attrs, { removeWhenPresent: false }));
+    }
+    case 'setBlock':
+    case 'toggleBlock': {
+      const type = schema.nodes[operation.block];
+      if (!type?.isTextblock) return false;
+      const attrs = withArgs(operation.attrs, args);
+      // Toggled off where every selected textblock is that block already: the default block.
+      const off = operation.op === 'toggleBlock' && selectedTextblocks(tr).every(node => node.type === type && attrsMatch(node, attrs));
+      return runCommand(tr, off ? setBlockType(defaultBlock(schema)) : setBlockType(type, attrs));
+    }
+    case 'toggleWrap':
+      return toggleWrap(tr, operation.block, withArgs(operation.attrs, args));
+    case 'lift':
+      return lift(tr);
+    case 'sink': {
+      const item = listItemAround(tr.selection.$from, tr.selection.$to);
+      return !!item && runCommand(tr, sinkListItem(item));
+    }
+    case 'setAttrs':
+      return setAttrs(tr, { ...operation.attrs, ...args }, mapPosition(tr, operation.at, start), operation.at !== undefined);
     default:
-      throw new NotSupportedError(`The "${(operation as { op: string }).op}" edit operation is not supported yet.`);
+      return false;
   }
 };
 
 /** Applies operations to a transaction, in order; `false` as soon as one does not apply (the transaction must then be dropped). */
 export const applyOperations = (tr: Transaction, operations: readonly EditOperation[], args?: CommandArgs): boolean => {
-  // Every operation is checked first, so that an unsupported one throws even after one that does not apply.
-  operations.forEach(assertSupported);
   const start = tr.doc;
   return operations.every(operation => applyOperation(tr, operation, args, start));
 };

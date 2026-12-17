@@ -3,21 +3,35 @@
 // it without seeing ProseMirror (docs/adr/0001-engine-encapsulation.md). It works without a view too (in Node, for tests).
 
 import type { Node, Schema } from 'prosemirror-model';
-import { baseKeymap, selectAll } from 'prosemirror-commands';
+import { baseKeymap } from 'prosemirror-commands';
 import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { EditorState, Selection } from 'prosemirror-state';
+import { AllSelection, EditorState, Selection } from 'prosemirror-state';
 import type { Command, Plugin, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { CORE_COMMAND_IDS } from '../core';
-import type { CommandArgs, CommandId, CommandSpec, CommandState, ContentLoss, EditOperation, KeyBindings, KmDocument, SelectionInfo, SetContentOptions, TextType } from '../core';
+import type {
+  CommandArgs,
+  CommandId,
+  CommandSpec,
+  CommandState,
+  ContentLoss,
+  EditOperation,
+  EditorContext,
+  KeyBindings,
+  KmDocument,
+  Position,
+  SelectionInfo,
+  SetContentOptions,
+  TextType,
+} from '../core';
 import { NotSupportedError, defaultBlockOf, readValue, writeValue } from '../core/format';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
-import { applyOperations } from './operations';
+import { appendTransaction, applyOperations, transactionFrom } from './operations';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
 import { activeQuery, matchesQuery } from './queries';
+import type { QueryState } from './queries';
 import { compileSchema } from './schema';
 
 /** A change of the content. */
@@ -42,6 +56,8 @@ export interface EditorEngineOptions {
   onContentDropped?(losses: ContentLoss[]): void;
   /** Finds a text type by name: for documents of another type in a value (embedded) or on the clipboard. */
   resolveType?(name: string): TextType | undefined;
+  /** The `<km-editor>` element: the `host` of the contexts commands get. */
+  host?: HTMLElement;
 }
 
 /** The content of the editor at a moment, to tell later whether it changed (`EditorEngine.snapshot()`). Opaque. */
@@ -65,6 +81,33 @@ const compile = (type: TextType): CompiledType => {
   return result;
 };
 
+/** How many commands a command function may run inside one another (a command running itself ends there: `false`). */
+const MAX_COMMAND_DEPTH = 32;
+
+/** The names of the marks typed text would get. */
+const marksAt = (state: QueryState): string[] => (state.storedMarks ?? state.selection.$from.marks()).map(mark => mark.type.name);
+
+/** The selection of a state, and the marks and the block at the caret. */
+const selectionOf = (state: QueryState): SelectionInfo => {
+  const { anchor, head, from, to, empty, $head } = state.selection;
+  return { anchor, head, from, to, empty, marks: marksAt(state), block: { type: $head.parent.type.name, attrs: { ...$head.parent.attrs } as SelectionInfo['block']['attrs'] } };
+};
+
+/** The text of the textblock of the caret before it, at most `max` characters; an inline atom is U+FFFC (one position). */
+const textBefore = (state: QueryState, max = Infinity): string => {
+  const { $head } = state.selection;
+  if (!$head.parent.inlineContent) return '';
+  const start = Number.isFinite(max) ? Math.max(0, $head.parentOffset - Math.max(0, Math.floor(max))) : 0;
+  return $head.parent.textBetween(start, $head.parentOffset, undefined, '\uFFFC');
+};
+
+/** The text between two positions (clamped to the document): blocks separated by a line end, atoms as their text. */
+const textBetween = (doc: Node, from: Position, to: Position): string => {
+  const clamp = (position: Position) => Math.min(Math.max(0, Math.floor(Number(position) || 0)), doc.content.size);
+  const [start, end] = [clamp(from), clamp(to)].sort((a, b) => a - b);
+  return doc.textBetween(start, end, '\n');
+};
+
 /** The commands of a type and of its plugins, by id. */
 const commandsOf = (type: TextType): Map<CommandId, CommandSpec> =>
   new Map([...(type.commands ?? []), ...(type.plugins ?? []).flatMap(plugin => plugin.commands ?? [])].map(command => [command.id, command]));
@@ -79,6 +122,7 @@ export class EditorEngine {
   private readonly onSelectionChange: EditorEngineOptions['onSelectionChange'];
   private readonly onContentDropped: EditorEngineOptions['onContentDropped'];
   private readonly resolveType: EditorEngineOptions['resolveType'];
+  private readonly host: HTMLElement | undefined;
   /** The string the content was set to, while the document is the one it gave (ADR 0002: kept until the first edit). */
   private source: { doc: Node; value: string } | undefined;
   /** The last serialization, by document. */
@@ -100,6 +144,7 @@ export class EditorEngine {
     this.onSelectionChange = options.onSelectionChange;
     this.onContentDropped = options.onContentDropped;
     this.resolveType = options.resolveType;
+    this.host = options.host;
     const value = options.value ?? '';
     this.state = this.createState(this.parse(value));
     this.source = { doc: this.state.doc, value };
@@ -191,7 +236,7 @@ export class EditorEngine {
           const { command, args } = typeof binding === 'string' ? { command: binding, args: undefined } : binding;
           const run: Command = (_state, dispatch) => {
             try {
-              return this.run(command, args, !!dispatch);
+              return dispatch ? this.exec(command, args) : this.canExec(command, args);
             } catch (error) {
               // A key bound to what is not supported yet does what it would do without the binding.
               if (error instanceof NotSupportedError) return false;
@@ -226,11 +271,7 @@ export class EditorEngine {
 
   /** Whether the selection, or the marks typed text would get, are not the same in two states. */
   private selectionMoved(previous: EditorState, next: EditorState): boolean {
-    return !previous.selection.eq(next.selection) || this.marksAt(previous).join() !== this.marksAt(next).join();
-  }
-
-  private marksAt(state: EditorState): string[] {
-    return (state.storedMarks ?? state.selection.$from.marks()).map(mark => mark.type.name);
+    return !previous.selection.eq(next.selection) || marksAt(previous).join() !== marksAt(next).join();
   }
 
   private notify(doc: Node, origin: ContentChange['origin'], emit: boolean) {
@@ -247,32 +288,43 @@ export class EditorEngine {
 
   // Commands
 
-  /** Runs a command; `false` when it cannot run, or is unknown. Throws `NotSupportedError` for what is not implemented yet. */
+  /**
+   * Runs a command, as the user would: one transaction, one undo step. `false`, changing nothing, when it cannot run (its
+   * `isEnabled` does not hold, an operation does not apply, its function returns `false`), or is unknown. Throws
+   * `NotSupportedError` for what is not implemented yet (`toggle-source`); an error of a command function is thrown too.
+   */
   exec(command: CommandId, args?: CommandArgs): boolean {
-    return this.run(command, args, true);
+    if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state, this.dispatch);
+    if (command === 'toggle-source') throw new NotSupportedError(`The command "${command}" is not supported yet.`);
+    const tr = this.state.tr;
+    if (!this.perform(command, args, tr, 0)) return false;
+    this.dispatch(tr.scrollIntoView());
+    return true;
   }
 
-  /** Whether a command can run now. */
+  /** Whether a command can run now: what `exec()` would do, on a copy of the state. Never throws (an error is `false`). */
   canExec(command: CommandId, args?: CommandArgs): boolean {
-    return this.run(command, args, false);
+    try {
+      if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state);
+      return this.perform(command, args, this.state.tr, 0);
+    } catch {
+      return false;
+    }
   }
 
   /**
-   * The state of commands at the selection: whether each one can run (a command that needs what the engine does not support
-   * yet cannot), whether it is on, and whether it is a toggle at all. Never throws; an unknown command is all `false`.
+   * The state of commands at the selection: whether each one can run, whether it is on (its `isActive`, a query or a
+   * function, or the one its single toggle operation implies), and whether it is a toggle at all. Never throws: an unknown
+   * command is all `false`, an error of a function is `false`.
    */
   commandStates(ids: readonly CommandId[]): Record<CommandId, CommandState> {
     const states: Record<CommandId, CommandState> = {};
     for (const id of ids) {
       const spec = this.commands.get(id);
       const query = spec ? activeQuery(spec) : undefined;
-      let enabled = false;
-      try {
-        enabled = this.canExec(id);
-      } catch (error) {
-        if (!(error instanceof NotSupportedError)) throw error;
-      }
-      states[id] = { enabled, active: !!query && matchesQuery(this.state, query), toggle: !!query };
+      const isActive = spec?.isActive;
+      const active = typeof isActive === 'function' ? this.evaluate(isActive, this.state.tr, 0) : !!query && matchesQuery(this.state, query);
+      states[id] = { enabled: this.canExec(id), active, toggle: !!query || typeof isActive === 'function' };
     }
     return states;
   }
@@ -285,32 +337,91 @@ export class EditorEngine {
     return this.exec('redo');
   }
 
-  private run(id: CommandId, args: CommandArgs | undefined, apply: boolean): boolean {
-    const dispatch = apply ? this.dispatch : undefined;
+  /**
+   * Adds what a command does to a transaction: all of it, or, when it cannot run, nothing (`false`). Its operations, or its
+   * function, act on a transaction of their own, from the state the given one has reached; it is added once it is done.
+   * `depth` counts the commands that run it (a command function running others), to stop endless recursions.
+   */
+  private perform(id: CommandId, args: CommandArgs | undefined, tr: Transaction, depth: number): boolean {
+    if (depth > MAX_COMMAND_DEPTH) return false;
     const spec = this.commands.get(id);
-    if (spec) {
-      if (typeof spec.run === 'function') throw new NotSupportedError(`The command "${id}" is a function: commands as functions are not supported yet.`);
-      // A state query can only disable a command: where it holds, the operations still have to apply (a dry run). An
-      // `isEnabled` function needs an `EditorContext`, which the engine cannot build yet: it is ignored, as before.
-      if (spec.isEnabled && typeof spec.isEnabled !== 'function' && !matchesQuery(this.state, spec.isEnabled)) return false;
-      const tr = this.state.tr;
-      if (!applyOperations(tr, spec.run, args)) return false;
-      dispatch?.(tr.scrollIntoView());
+    if (!spec) {
+      // Undo, redo and the source view are not edits a command can be made of: only `select-all` is.
+      if (id !== 'select-all') return false;
+      tr.setSelection(new AllSelection(tr.doc));
       return true;
     }
-    if ((CORE_COMMAND_IDS as readonly string[]).includes(id)) {
-      switch (id) {
-        case 'undo':
-          return undo(this.state, dispatch);
-        case 'redo':
-          return redo(this.state, dispatch);
-        case 'select-all':
-          return selectAll(this.state, dispatch);
-        default:
-          throw new NotSupportedError(`The command "${id}" is not supported yet.`);
+    const { isEnabled, run } = spec;
+    if (isEnabled && !(typeof isEnabled === 'function' ? this.evaluate(isEnabled, tr, depth) : matchesQuery(tr, isEnabled))) return false;
+    const own = transactionFrom(tr);
+    if (typeof run === 'function') {
+      const context = this.contextOf(own, depth + 1);
+      try {
+        if (!run(context.context, args)) return false;
+      } finally {
+        context.close();
       }
+    } else if (!applyOperations(own, run, args)) {
+      return false;
     }
-    return false;
+    appendTransaction(tr, own);
+    return true;
+  }
+
+  /** The result of an `isActive` or `isEnabled` function, at the state a transaction has reached; an error is `false`. */
+  private evaluate(test: (context: EditorContext) => boolean, tr: Transaction, depth: number): boolean {
+    const context = this.contextOf(transactionFrom(tr), depth + 1);
+    try {
+      return !!test(context.context);
+    } catch {
+      return false;
+    } finally {
+      context.close();
+    }
+  }
+
+  /**
+   * The editor, for a command function or an `isActive` or `isEnabled` function: while it runs, its reads and edits are
+   * those of a transaction (one undo step, dispatched when the command is done); after it, once closed, those of the editor
+   * (an edit it makes later, after a dialog, is then a transaction of its own).
+   */
+  private contextOf(transaction: Transaction, depth: number): { context: EditorContext; close(): void } {
+    let tr: Transaction | undefined = transaction;
+    const current = (): QueryState => tr ?? this.state;
+    const readOnly = () => !this.editable;
+    const context: EditorContext = {
+      // Without an element (an editor of tests, in Node), `undefined`.
+      host: this.host as HTMLElement,
+      textType: this.textType.name,
+      mode: 'rich',
+      get readOnly() {
+        return readOnly();
+      },
+      get selection() {
+        return selectionOf(current());
+      },
+      getDocument: () => fromEngineDocument(current().doc),
+      textBefore: max => textBefore(current(), max),
+      textBetween: (from, to) => textBetween(current().doc, from, to),
+      is: query => matchesQuery(current(), query),
+      apply: operations => {
+        if (!tr) return this.apply(operations);
+        const own = transactionFrom(tr);
+        if (!applyOperations(own, operations)) return false;
+        appendTransaction(tr, own);
+        return true;
+      },
+      exec: (command, args) => (tr ? this.perform(command, args, tr, depth) : this.exec(command, args)),
+      canExec: (command, args) => {
+        if (!tr) return this.canExec(command, args);
+        try {
+          return this.perform(command, args, transactionFrom(tr), depth);
+        } catch {
+          return false;
+        }
+      },
+    };
+    return { context, close: () => (tr = undefined) };
   }
 
   // View
@@ -377,16 +488,7 @@ export class EditorEngine {
 
   /** The selection, and the marks and the block at the caret. */
   get selectionInfo(): SelectionInfo {
-    const { anchor, head, from, to, empty, $head } = this.state.selection;
-    return {
-      anchor,
-      head,
-      from,
-      to,
-      empty,
-      marks: this.marksAt(this.state),
-      block: { type: $head.parent.type.name, attrs: { ...$head.parent.attrs } as SelectionInfo['block']['attrs'] },
-    };
+    return selectionOf(this.state);
   }
 
   /** Applies edit operations as one transaction (one undo step), as the user; `false`, changing nothing, when one does not apply. */

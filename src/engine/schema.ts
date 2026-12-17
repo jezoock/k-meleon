@@ -190,6 +190,10 @@ export const compileSchema = (type: TextType): Schema => {
   for (const name of blockNames) nodes[name] = compileBlock(name, blocks[name]);
   nodes.text = { group: 'inline' };
   for (const [name, spec] of Object.entries(atoms)) nodes[name] = compileAtom(name, spec);
+  // The atom that is a line break (its text is a line end): a code block's line ends become it when the block changes
+  // type (`setBlock`), and back.
+  const lineBreak = Object.entries(atoms).find(([, spec]) => spec.text === '\n' && !spec.attrs)?.[0];
+  if (lineBreak) nodes[lineBreak].linebreakReplacement = true;
 
   return new Schema({ nodes, marks: Object.fromEntries(Object.entries(marks).map(([name, spec]) => [name, compileMark(name, spec)])), topNode: 'doc' });
 };

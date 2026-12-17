@@ -314,17 +314,15 @@ describe('EditorEngine (state, without a view)', () => {
       expect(engine.getValue()).toBe('#  T*itle\n\n**bold**');
     });
 
-    it('throws NotSupportedError for what later tasks implement', () => {
+    it('throws NotSupportedError for the source view only (KM-14): it cannot run, the commands of the type can', () => {
       const { engine } = create('a', richLines);
       expect(() => engine.exec('toggle-source')).toThrow(NotSupportedError);
-      expect(() => engine.exec('bold')).toThrow(/"toggleMark" edit operation is not supported yet/);
-      expect(() => engine.canExec('heading-1')).toThrow(NotSupportedError);
-      expect(() => engine.apply([{ op: 'select', anchor: 99 }, { op: 'lift' }])).toThrow(NotSupportedError);
+      expect(engine.canExec('toggle-source')).toBe(false);
+      expect(engine.canExec('bold')).toBe(true);
+      expect(engine.canExec('heading-1')).toBe(true);
       // A state query (`isEnabled: { within: 'listItem' }`) is read: not in a list item, the command cannot run.
       expect(engine.canExec('sink-list-item')).toBe(false);
       expect(engine.exec('sink-list-item')).toBe(false);
-      const shout = { ...plain, commands: [{ id: 'shout', run: () => true }] } satisfies TextType;
-      expect(() => create('a', shout).engine.exec('shout')).toThrow(/functions are not supported yet/);
     });
   });
 

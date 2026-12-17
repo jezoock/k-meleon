@@ -294,6 +294,7 @@ export class KmEditor {
       textType,
       value,
       resolveType: name => getDefaultRegistry().get(name),
+      host: this.hostContainer,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onContentDropped: losses =>
