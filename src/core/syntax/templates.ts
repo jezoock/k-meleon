@@ -3,6 +3,7 @@
 
 import type { EscapeRules, Template } from '../syntax';
 import { SyntaxDefinitionError } from './errors';
+import { entityAt } from './entities';
 
 /** The longest text a template match may span: a placeholder value longer than this is not read (it stays text). */
 export const TEMPLATE_WINDOW = 4096;
@@ -34,6 +35,8 @@ export const placeholderNames = (template: Template): string[] => [...template.m
 export class Escapes {
   readonly prefix: string | undefined;
   readonly chars: ReadonlySet<string>;
+  /** The characters read after the escape character: `chars`, and the ones that are never written escaped. */
+  private readonly readChars: ReadonlySet<string>;
   /** Escapes every escapable character (`when: 'always'`), not only where it would read as syntax. */
   readonly always: boolean;
   private readonly replace: ReadonlyMap<string, string>;
@@ -42,12 +45,15 @@ export class Escapes {
   private readonly unicode: { above: number; template: Template; units: 'codepoint' | 'utf16'; signed: boolean; regex: RegExp; head: string } | undefined;
   /** The characters an escape starts with: where reading looks for one. */
   readonly starts: ReadonlySet<string>;
+  /** Character references are read (`&amp;`): `'html'` the named ones too. */
+  private readonly entities: 'html' | 'numeric' | undefined;
 
   constructor(rules: EscapeRules | undefined, fail: (reason: string) => never) {
     const prefix = rules?.prefix;
     if (prefix && [...prefix.char].length !== 1) fail('the escape character must be one character');
     this.prefix = prefix?.char;
     this.chars = new Set(prefix ? [...prefix.chars] : []);
+    this.readChars = new Set(prefix ? [...prefix.chars, ...(prefix.read ?? '')] : []);
     this.always = prefix?.when === 'always';
     const replace = Object.entries(rules?.replace ?? {});
     for (const [char, sequence] of replace) if ([...char].length !== 1 || !sequence) fail(`the replacement of "${char}" must be one character written as a non-empty sequence`);
@@ -63,7 +69,18 @@ export class Escapes {
       if (!head) fail('the Unicode template must start with literal text');
       this.unicode = { above: unicode.above, template: unicode.template, units: unicode.units ?? 'codepoint', signed: !!unicode.signed, regex: new RegExp(source, 'y'), head };
     }
-    this.starts = new Set([...(this.prefix ? [this.prefix] : []), ...this.reverse.map(([sequence]) => sequence[0]), ...(this.unicode ? [this.unicode.head[0]] : [])]);
+    this.entities = rules?.entities;
+    this.starts = new Set([
+      ...(this.prefix ? [this.prefix] : []),
+      ...this.reverse.map(([sequence]) => sequence[0]),
+      ...(this.unicode ? [this.unicode.head[0]] : []),
+      ...(this.entities ? ['&'] : []),
+    ]);
+  }
+
+  /** Whether a character reference starts at a position of a text (a `&` that must be escaped to stay text). */
+  startsEntity(text: string, position: number): boolean {
+    return !!this.entities && entityAt(text, position, this.entities === 'html') !== null;
   }
 
   /** Whether a character is written with the escape character before it, where needed. */
@@ -111,9 +128,13 @@ export class Escapes {
     const char = source[position];
     if (char === this.prefix && position + 1 < source.length) {
       const next = String.fromCodePoint(source.codePointAt(position + 1) as number);
-      if (this.chars.has(next)) return { text: next, end: position + 1 + next.length };
+      if (this.readChars.has(next)) return { text: next, end: position + 1 + next.length };
     }
     for (const [sequence, replaced] of this.reverse) if (source.startsWith(sequence, position)) return { text: replaced, end: position + sequence.length };
+    if (this.entities && char === '&') {
+      const entity = entityAt(source, position, this.entities === 'html');
+      if (entity) return entity;
+    }
     const unicode = this.unicode;
     if (unicode && source.startsWith(unicode.head, position)) {
       unicode.regex.lastIndex = position;
@@ -147,7 +168,7 @@ export class Escapes {
 
   /** Whether the character at a position is escaped (after an escape character that is not itself escaped). */
   isEscaped(source: string, position: number): boolean {
-    if (!this.prefix || !this.chars.has(source[position])) return false;
+    if (!this.prefix || !this.readChars.has(source[position])) return false;
     let count = 0;
     for (let i = position - 1; i >= 0 && source[i] === this.prefix; i--) count++;
     return count % 2 === 1;

@@ -15,7 +15,8 @@ const blocks = {
   blockquote: { content: 'block+', label: 'blockquote' },
   bulletList: { content: 'listItem+', groups: ['list'], label: 'bulletList' },
   orderedList: { content: 'listItem+', groups: ['list'], attrs: { start: { type: 'number', default: 1 } }, label: 'orderedList' },
-  listItem: { content: 'paragraph block*', label: 'listItem' },
+  // A list item holds blocks, the first of which may be any (`- # Title`, `- ```code```): Markdown does not need a paragraph first.
+  listItem: { content: 'block+', label: 'listItem' },
   codeBlock: { code: true, attrs: { language: { type: 'string', default: null } }, label: 'codeBlock' },
   horizontalRule: { content: '', label: 'horizontalRule' },
 } satisfies Record<string, BlockSpec>;
@@ -34,21 +35,67 @@ const atoms = {
   image: { attrs: { src: url, alt: { type: 'string', default: null }, title: { type: 'string', default: null } }, text: '{alt}', label: 'image' },
 } satisfies Record<string, AtomSpec>;
 
+// The ASCII punctuation: what a backslash escapes.
+const PUNCTUATION = '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~';
+
+// Link destinations and titles, as patterns of the placeholders. What is written must match them (the first form that fits is
+// written); what is read matches the first form that reads it.
+/** A destination without spaces, parentheses or angle brackets: written as it is. */
+const SIMPLE = '[^\\s()<>\\\\]*';
+/** A destination in angle brackets: anything but line ends and unescaped angle brackets. */
+const ANGLE = '(?:[^<>\\\\\\n]|\\\\.)*';
+/** A destination without angle brackets that may hold balanced parentheses (two levels) and escapes: read only. */
+const BALANCED = '(?:[^\\s()<>\\\\]|\\\\.|\\((?:[^\\s()<>\\\\]|\\\\.|\\((?:[^\\s()<>\\\\]|\\\\.)*\\))*\\))*';
+const DOUBLE = '(?:[^"\\\\]|\\\\.)+';
+const SINGLE = "(?:[^'\\\\]|\\\\.)*";
+const PARENS = '(?:[^()\\\\]|\\\\.)*';
+
+/** The forms of a link or an image after the text: `(url "title")`, written with the first that the values fit, the others read. */
+const destinations = (href: string): { head: string; patterns: Record<string, string> }[] => {
+  const dest = (name: string) => ({ simple: `{${name}}`, angle: `<{${name}}>` });
+  const forms = [
+    { head: `${dest(href).simple} "{title}")`, patterns: { [href]: SIMPLE, title: DOUBLE } },
+    { head: `${dest(href).angle} "{title}")`, patterns: { [href]: ANGLE, title: DOUBLE } },
+    { head: `${dest(href).simple})`, patterns: { [href]: SIMPLE } },
+    { head: `${dest(href).angle})`, patterns: { [href]: ANGLE } },
+    // Read only: balanced parentheses, other quotes around the title.
+    { head: `${dest(href).simple} "{title}")`, patterns: { [href]: BALANCED, title: DOUBLE } },
+    { head: `${dest(href).simple} '{title}')`, patterns: { [href]: BALANCED, title: SINGLE } },
+    { head: `${dest(href).simple} ({title}))`, patterns: { [href]: BALANCED, title: PARENS } },
+    { head: `${dest(href).angle} '{title}')`, patterns: { [href]: ANGLE, title: SINGLE } },
+    { head: `${dest(href).angle} ({title}))`, patterns: { [href]: ANGLE, title: PARENS } },
+    { head: `${dest(href).simple})`, patterns: { [href]: BALANCED } },
+  ];
+  return forms;
+};
+
+const linkForms = destinations('href').map(form => ({ open: '[', close: `](${form.head}`, patterns: form.patterns }));
+const imageForms = destinations('src').map(form => ({ template: `![{alt}](${form.head}`, patterns: form.patterns }));
+
 const syntax = {
   defaultBlock: 'paragraph',
   // One blank line written; any number read.
   blockSeparator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+' },
   blocks: [
-    { kind: 'prefix', block: 'heading', prefix: '# ', repeat: { attr: 'level', min: 1, max: 6 }, inputRule: true },
-    { kind: 'prefix', block: 'blockquote', prefix: '> ', content: 'blocks', continuation: '> ', inputRule: true },
+    // Four spaces of indentation: code (read only: a fence writes it). Before the others, so that `    - a` is code.
+    { kind: 'indent', block: 'codeBlock', indent: '    ', readOnly: true, priority: 10 },
+    // `---`, `***`, `___`, with spaces between: before the list items (`* * *`).
+    { kind: 'line', block: 'horizontalRule', line: '---', read: '(?:(?:\\*[ \\t]*){3,}|(?:-[ \\t]*){3,}|(?:_[ \\t]*){3,})', priority: 5 },
+    { kind: 'underline', block: 'heading', attr: 'level', chars: { '=': 1, '-': 2 }, readOnly: true },
+    { kind: 'prefix', block: 'heading', prefix: '# ', repeat: { attr: 'level', min: 1, max: 6 }, closing: '#', inputRule: true },
+    { kind: 'prefix', block: 'blockquote', prefix: '> ', alternatives: ['>'], content: 'blocks', continuation: '> ', lazy: true, inputRule: true },
     {
       kind: 'prefix',
       block: 'listItem',
       prefix: '- ',
       alternatives: ['* ', '+ '],
       content: 'blocks',
-      continuation: '  ',
-      container: { block: 'bulletList', separator: '\n' },
+      indentToContent: true,
+      lazy: true,
+      // Only a non-empty item can interrupt a paragraph.
+      interrupt: '[-*+][ \\t]+\\S',
+      separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
+      container: { block: 'bulletList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, byForm: true },
       inputRule: true,
     },
     {
@@ -57,8 +104,12 @@ const syntax = {
       prefix: '{n}. ',
       alternatives: ['{n}) '],
       content: 'blocks',
-      continuation: '   ',
-      container: { block: 'orderedList', separator: '\n', numbering: 'start' },
+      indentToContent: true,
+      lazy: true,
+      // Only a list that starts at 1, and a non-empty item, can interrupt a paragraph.
+      interrupt: '1[.)][ \\t]+\\S',
+      separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
+      container: { block: 'orderedList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, numbering: 'start', byForm: true },
       inputRule: true,
     },
     { kind: 'fence', block: 'codeBlock', fence: '```', alternatives: ['~~~'], info: 'language', inputRule: true },
@@ -69,14 +120,30 @@ const syntax = {
     { kind: 'delimiter', mark: 'bold', delimiter: '**', alternatives: ['__'], inputRule: true },
     { kind: 'delimiter', mark: 'italic', delimiter: '*', alternatives: ['_'], inputRule: true },
     { kind: 'delimiter', mark: 'strike', delimiter: '~~', inputRule: true },
-    { kind: 'template', mark: 'link', open: '[', close: ']({href})', patterns: { href: '[^\\s)]+' } },
+    { kind: 'template', mark: 'link', open: linkForms[0].open, close: linkForms[0].close, patterns: linkForms[0].patterns, alternatives: linkForms.slice(1) },
+    // `<https://example.com>`: the text is the URL (read only; a link is written as `[text](url)`).
+    {
+      kind: 'template',
+      mark: 'link',
+      open: '<',
+      close: '>',
+      content: 'raw',
+      textAttr: 'href',
+      patterns: { href: '[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\\s<>]*' },
+      readOnly: true,
+      priority: 1,
+    },
   ],
-  atoms: [{ kind: 'template', atom: 'hardBreak', template: '\\\n', alternatives: ['  \n'] }],
+  atoms: [
+    { kind: 'template', atom: 'hardBreak', template: '\\\n', alternatives: ['  \n'] },
+    { kind: 'template', atom: 'image', template: imageForms[0].template, patterns: imageForms[0].patterns, alternatives: imageForms.slice(1) },
+  ],
   escapes: {
-    text: { prefix: { char: '\\', chars: '\\`*_[]#+-.!>~' } },
-    attribute: { prefix: { char: '\\', chars: '\\()[]' } },
+    text: { prefix: { char: '\\', chars: PUNCTUATION }, entities: 'html' },
+    // In destinations, titles and info strings: written only where they must be; every punctuation character is read.
+    attribute: { prefix: { char: '\\', chars: '\\<>"[]', read: PUNCTUATION }, entities: 'html' },
   },
-  whitespace: { softBreak: 'space' },
+  whitespace: { softBreak: 'space', trimLines: true },
 } satisfies SyntaxDefinition;
 
 const commands = [

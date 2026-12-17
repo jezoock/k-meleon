@@ -72,6 +72,7 @@ export const inlineRules = (syntax: CompiledSyntax, block: BlockInfo): InlineRul
         heads.push(form.head);
       }
     }
+    if (rule.readOnly) continue;
     if ('mark' in rule) markRules.set(rule.mark, [...(markRules.get(rule.mark) ?? []), rule]);
     else atomRules.set(rule.atom, [...(atomRules.get(rule.atom) ?? []), rule]);
   }
@@ -153,6 +154,12 @@ type AnyTok = TextTok | AtomTok | RawTok | BoundaryTok | RunTok | OpenerTok;
 export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => {
   const { model, whitespace } = syntax;
   if (block.code) return source ? [{ type: 'text', text: syntax.escapes.raw.read(source) }] : [];
+  // Spaces and tabs at the start of a line, at the end of the content, and a single one before a line end, are not content.
+  if (whitespace.trimLines)
+    source = source
+      .replace(/^[ \t\n]+|[ \t\n]+$/g, '')
+      .replace(/\n[ \t]+/g, '\n')
+      .replace(/([^ \t\n])[ \t]\n/g, '$1\n');
   const rules = inlineRules(syntax, block);
   const escapes = syntax.escapes.text;
   const length = source.length;
@@ -183,6 +190,20 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
     if (ref.prev) ref.prev.next = node;
     else head = node;
     ref.prev = node;
+  };
+
+  /** The whitespace that ends the text so far (text tokens that are only spaces go). */
+  const trimEnd = () => {
+    while (tail && tail.kind === 'text') {
+      const trimmed = tail.text.replace(/[ \t]+$/, '');
+      if (trimmed) {
+        tail.text = trimmed;
+        return;
+      }
+      tail = tail.prev as AnyTok | null;
+      if (tail) tail.next = null;
+      else head = null;
+    }
   };
 
   const softText = (text: string) => {
@@ -390,6 +411,8 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         if (!match || !model.validAttrs(info.attrs, match.values)) continue;
         const attrs = model.attrs(info.attrs, { ...rule.attrs, ...match.values });
         if (!attrs) continue;
+        // The spaces before a hard break (`foo   ` then a line end) are part of it.
+        if (whitespace.trimLines && /^[ \t]/.test(form.head)) trimEnd();
         append<AtomTok>({ kind: 'atom', draft: { type: rule.atom, attrs } });
         return match.end;
       }
@@ -402,7 +425,15 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         // Raw content: up to the first closing form.
         const { at, close } = rawCloseOf(form.close, match.end);
         if (!close) continue;
-        const mark = markOf(rule, { ...match.values, ...close.values });
+        const inner = source.slice(match.end, at);
+        // The text between is an attribute too (an autolink: its URL), where it matches the pattern of the attribute.
+        const textValues: Record<string, string> = {};
+        if (rule.textAttr) {
+          const pattern = rule.rule.patterns?.[rule.textAttr];
+          if (pattern !== undefined && !new RegExp(`^(?:${pattern})$`, 'u').test(inner)) continue;
+          textValues[rule.textAttr] = inner;
+        }
+        const mark = markOf(rule, { ...match.values, ...close.values, ...textValues });
         if (!mark) continue;
         const value = softText(syntax.escapes.raw.read(source.slice(match.end, at)));
         if (value) append<RawTok>({ kind: 'raw', text: value, mark });
@@ -532,7 +563,7 @@ export interface WriteInlineOptions {
   /** The content starts where a block may start (a paragraph): what would read as block syntax there is escaped. */
   blockStart?: boolean;
   /** The length of the block syntax a line of text starts with (`# `), or -1. */
-  lineStart?: (line: string) => number;
+  lineStart?: (line: string, interrupting: boolean) => number;
   /** Every line end of the content is written as a space: it must stay on one line (a heading), or blank lines would end it. */
   flatten?: boolean;
 }
@@ -573,12 +604,16 @@ export const writeInline = (syntax: CompiledSyntax, block: BlockInfo, nodes: rea
         result = { rule, open: text, close: text, raw: rule.raw };
         break;
       }
-      const open = rule.forms[0].open.fill(mark.attrs ?? {});
-      const close = rule.forms[0].close.fill(mark.attrs ?? {});
-      if (open !== null && close !== null) {
-        result = { rule, open, close, raw: rule.raw };
-        break;
+      // The first form that can be filled with the values of the mark.
+      for (const form of rule.forms) {
+        const open = form.open.fill(mark.attrs ?? {});
+        const close = form.close.fill(mark.attrs ?? {});
+        if (open !== null && close !== null) {
+          result = { rule, open, close, raw: rule.raw };
+          break;
+        }
       }
+      if (result) break;
     }
     markSyntax.set(key, result);
     return result;
@@ -587,8 +622,10 @@ export const writeInline = (syntax: CompiledSyntax, block: BlockInfo, nodes: rea
     const element = node as { type: string; attrs?: Attrs };
     for (const rule of rules.atomRules.get(node.type) ?? []) {
       if (!fixedMatch(rule.attrs, element.attrs)) continue;
-      const text = rule.forms[0].fill(element.attrs ?? {});
-      if (text !== null) return { syntax: true, text };
+      for (const form of rule.forms) {
+        const text = form.fill(element.attrs ?? {});
+        if (text !== null) return { syntax: true, text };
+      }
     }
     return { syntax: false, text: syntax.model.textOf(node as Draft) };
   };
@@ -898,15 +935,17 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
     if ((index === 0 && options.blockStart) || (previous && previous.text.endsWith('\n'))) starts.push(0);
     for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
     for (const start of starts) {
-      // Leading whitespace is part of the line, as the reader allows indentation.
+      // Leading whitespace is part of the line, as the reader allows indentation. The first line of the block starts it; the
+      // others continue a paragraph, which fewer lines interrupt.
       const line = text.slice(start) + following();
-      const length = lineStart(line);
+      const length = lineStart(line, !(start === 0 && index === 0 && options.blockStart));
       if (length > 0) force(start, start + length);
     }
   }
   return escapes.write(text, i => {
     const char = text[i];
     if (forced.has(i)) return true;
+    if (char === '&' && escapes.startsEntity(text, i)) return true;
     if (!level) return false;
     if (char === escapes.prefix || rules.raw.has(char)) return true;
     const entry = rules.emphasis.get(char);

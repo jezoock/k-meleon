@@ -96,7 +96,9 @@ export const checkTextType = (type: TextType): string[] => {
         attrNames([...Object.keys(rule.attrMap ?? {}), ...Object.keys(rule.inner?.attrMap ?? {})], attrs, where);
       } else if (rule.kind === 'template') {
         [rule.open, rule.close, ...(rule.alternatives ?? []).flatMap(form => [form.open, form.close])].forEach(value => template(value, attrs, where));
-      } else if (typeof rule.inner === 'object') {
+      } else if (rule.kind === 'underline') {
+        attrNames([rule.attr], attrs, where);
+      } else if (rule.kind === 'comment' && typeof rule.inner === 'object') {
         attrNames([rule.inner.embed.typeAttr, rule.inner.embed.documentAttr], attrs, where);
       }
       if ('patterns' in rule) Object.values(rule.patterns ?? {}).forEach(pattern => regex(pattern, where));
@@ -115,7 +117,7 @@ export const checkTextType = (type: TextType): string[] => {
       const attrs = node('atom', rule.atom, where);
       if (rule.kind === 'tag') attrNames([...Object.keys(rule.attrMap ?? {}), ...(rule.text ? [rule.text] : [])], attrs, where);
       if (rule.kind === 'template') {
-        [rule.template, ...(rule.alternatives ?? [])].forEach(value => template(value, attrs, where));
+        [rule.template, ...(rule.alternatives ?? []).map(form => (typeof form === 'string' ? form : form.template))].forEach(value => template(value, attrs, where));
         Object.values(rule.patterns ?? {}).forEach(pattern => regex(pattern, where));
       }
     }

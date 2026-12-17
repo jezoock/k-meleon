@@ -19,17 +19,23 @@ export type Block =
   | { block: 'code'; language: string; text: string }
   | { block: 'rule' };
 
+/** The marks of a run, as k-meleon keeps them: a mark inside itself is one mark, and inline code excludes every other mark. */
+const normalizeMarks = (marks: string[]): string[] => {
+  const unique = [...new Set(marks)].sort();
+  return unique.includes('code') ? ['code'] : unique;
+};
+
 const mergeRuns = (runs: Run[]): Run[] => {
   const merged: Run[] = [];
   for (const run of runs) {
     const last = merged[merged.length - 1];
     if ('text' in run) {
       if (!run.text) continue;
-      if (last && 'text' in last && last.marks.join() === run.marks.join()) {
+      if (last && 'text' in last && last.marks.join() === normalizeMarks(run.marks).join()) {
         last.text += run.text;
         continue;
       }
-      merged.push({ text: run.text, marks: [...run.marks] });
+      merged.push({ text: run.text, marks: normalizeMarks(run.marks) });
     } else merged.push(run);
   }
   return merged;
@@ -129,6 +135,9 @@ const cmRuns = (node: CmNode, marks: string[] = []): Run[] => {
   return mergeRuns(runs);
 };
 
+/** A quote or an item with nothing in it is one empty paragraph in k-meleon: its schema requires a block. */
+const nonEmpty = (blocks: Block[]): Block[] => (blocks.length ? blocks : [{ block: 'paragraph', runs: [] }]);
+
 const cmBlocks = (parent: CmNode): Block[] => {
   const blocks: Block[] = [];
   for (let node = parent.firstChild; node; node = node.next) {
@@ -140,11 +149,11 @@ const cmBlocks = (parent: CmNode): Block[] => {
         blocks.push({ block: 'heading', level: node.level, runs: cmRuns(node) });
         break;
       case 'block_quote':
-        blocks.push({ block: 'blockquote', children: cmBlocks(node) });
+        blocks.push({ block: 'blockquote', children: nonEmpty(cmBlocks(node)) });
         break;
       case 'list': {
         const items: Block[][] = [];
-        for (let item = node.firstChild; item; item = item.next) items.push(cmBlocks(item));
+        for (let item = node.firstChild; item; item = item.next) items.push(nonEmpty(cmBlocks(item)));
         const data = node.listType === 'ordered' ? { block: 'orderedList' as const, start: node.listStart ?? 1, items } : { block: 'bulletList' as const, items };
         blocks.push(data);
         break;

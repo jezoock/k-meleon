@@ -2,7 +2,7 @@
 // block, mark and atom of the schema is written, which one generic engine (KM-10) reads and writes. It is data, so an
 // integrator can describe a syntax without code; a format it cannot describe has a codec (`TextCodec`) instead.
 
-import type { Attrs } from './document';
+import type { Attrs, JsonValue } from './document';
 
 /**
  * Literal text with placeholders: `{name}` is the attribute `name` of the node (`<a href="{href}">`, `[{label}]({kind}:{id})`,
@@ -15,9 +15,11 @@ export type Template = string;
 /**
  * What separates two consecutive items (blocks, list items): a string, written and read as is, or `write` (the string
  * written) with `read`, a regular expression source that matches every accepted form (`'\\n\\s*\\n'`: one or more blank
- * lines). With `terminates`, the separator also follows the last item (RTF's `\par`).
+ * lines). With `terminates`, the separator also follows the last item (RTF's `\par`). With `tight`, this is written instead
+ * between a paragraph (a default block) and a block that starts with block syntax that ends a paragraph (`- a` then `  - b`, a
+ * nested list right under its item's paragraph), which reads back as two blocks all the same.
  */
-export type Separator = string | { write: string; read?: string; terminates?: boolean };
+export type Separator = string | { write: string; read?: string; terminates?: boolean; tight?: string };
 
 /** How the content of a block or mark is read and written: inline content, child blocks, or raw text (no syntax inside). */
 export type ContentMode = 'inline' | 'blocks' | 'raw';
@@ -31,6 +33,8 @@ interface RuleBase {
   priority?: number;
   /** Fixed attributes: the rule only writes nodes that have them, and gives them to the nodes it reads (`{ level: 1 }`). */
   attrs?: Attrs;
+  /** The rule is only read, never used to write (CommonMark's setext headings, autolinks, indented code). Default `false`. */
+  readOnly?: boolean;
 }
 
 /**
@@ -71,11 +75,75 @@ export interface PrefixBlockRule extends RuleBase {
   separator?: Separator;
   /**
    * The container that consecutive blocks of this rule form, which has no syntax of its own: `bulletList` around `- ` items.
-   * `numbering` names the container attribute that holds the first `{n}` (`start` of an ordered list).
+   * `numbering` names the container attribute that holds the first `{n}` (`start` of an ordered list). With `byForm`, the
+   * items of a container all use the same form of the prefix (`-`, `*` or `+`; `.` or `)`): an item with another form starts
+   * a new container, and a container that follows another of the same rule is written with the next form, so that the two read
+   * back as two (CommonMark's lists).
    */
-  container?: { block: string; attrs?: Attrs; separator?: Separator; numbering?: string };
+  container?: { block: string; attrs?: Attrs; separator?: Separator; numbering?: string; byForm?: boolean };
+  /**
+   * The continuation lines are indented as far as the content of the first line starts, the marker included (CommonMark's
+   * list items: `- a` continues with two spaces, `10. a` with four). Replaces `continuation`, which is then only the
+   * indentation written when it is shorter. Up to four spaces after the marker belong to the indentation; more are content.
+   */
+  indentToContent?: boolean;
+  /**
+   * A line without the continuation that follows a line of text of the block continues it when the line itself starts no
+   * block (a quote's lazy continuation line: `> a` then `b`). Default `false`.
+   */
+  lazy?: boolean;
+  /**
+   * A regular expression source tested against the line (from the marker, after the indentation): when it does not match, the
+   * rule does not start a block in the middle of a paragraph, only at the start of a block. CommonMark's list items:
+   * `'[-*+][ \\t]+\\S'` and `'1[.)][ \\t]+\\S'` (only a list that starts at 1, and not an empty item, can interrupt a paragraph).
+   */
+  interrupt?: string;
+  /**
+   * With inline content: a closing run of this character at the end of the line, preceded by a space, is not content
+   * (ATX headings: `## foo ##`).
+   */
+  closing?: string;
   /** Also applies while typing in the rich view: `## ` at the start of a paragraph makes a heading. */
   inputRule?: boolean;
+}
+
+/**
+ * A block of inline content that a line of underline characters follows (CommonMark's setext headings: the text, then `===`
+ * or `---`). The block takes the lines of the paragraph above the underline; the character says an attribute. Usually `readOnly`:
+ * another rule writes the block.
+ */
+export interface UnderlineBlockRule extends RuleBase {
+  kind: 'underline';
+  block: string;
+  /** The underline characters, and the value each gives to `attr` (`{ '=': 1, '-': 2 }`). */
+  chars: Readonly<Record<string, JsonValue>>;
+  attr: string;
+}
+
+/**
+ * A leaf block (no content) written as one line: CommonMark's thematic break, `---` written, and `***` or `_ _ _` read.
+ */
+export interface LineBlockRule extends RuleBase {
+  kind: 'line';
+  block: string;
+  /** The line written. */
+  line: string;
+  /**
+   * A regular expression source that matches every whole line read as the block (after up to three spaces of indentation),
+   * the written one included. Default: the written line only.
+   */
+  read?: string;
+}
+
+/**
+ * A block of raw lines that are indented (CommonMark's indented code): every line starts with `indent`, or is blank; blank
+ * lines between two indented lines belong to it. It cannot interrupt a paragraph. Usually `readOnly`: a fence writes the block.
+ */
+export interface IndentBlockRule extends RuleBase {
+  kind: 'indent';
+  block: string;
+  /** The indentation (`'    '`); a tab counts as four spaces. */
+  indent: string;
 }
 
 /** A fenced block: a line with the fence and an info string, raw lines, a closing fence (Markdown code blocks). */
@@ -152,7 +220,7 @@ export interface CommentBlockRule extends RuleBase {
 }
 
 /** A rule for a block. */
-export type BlockRule = PrefixBlockRule | FenceBlockRule | TagBlockRule | TemplateBlockRule | CommentBlockRule;
+export type BlockRule = PrefixBlockRule | FenceBlockRule | UnderlineBlockRule | LineBlockRule | IndentBlockRule | TagBlockRule | TemplateBlockRule | CommentBlockRule;
 
 // Marks
 
@@ -190,9 +258,19 @@ export interface TemplateMarkRule extends RuleBase {
   mark: string;
   open: Template;
   close: Template;
-  alternatives?: readonly { open: Template; close: Template }[];
+  /**
+   * Other forms, read; with `patterns` of their own, which replace those of the rule for the placeholders they name. When
+   * writing, the first form that can be filled (the values match its patterns) is the one written, so that later forms
+   * can be fallbacks (a link destination in `<>` when it has spaces).
+   */
+  alternatives?: readonly { open: Template; close: Template; patterns?: PlaceholderPatterns }[];
   patterns?: PlaceholderPatterns;
   content?: 'inline' | 'raw';
+  /**
+   * With `content: 'raw'`: the attribute that takes the text between the open and close (an autolink, `<` and `>`: the text
+   * is the `href`). It is the text of the mark too. The `patterns` entry of this attribute says which texts are read.
+   */
+  textAttr?: string;
 }
 
 /** A rule for a mark. */
@@ -205,7 +283,8 @@ export interface TemplateAtomRule extends RuleBase {
   kind: 'template';
   atom: string;
   template: Template;
-  alternatives?: readonly Template[];
+  /** Other forms, read: a template, or one with `patterns` of its own. When writing, the first form that can be filled is written. */
+  alternatives?: readonly (Template | { template: Template; patterns?: PlaceholderPatterns })[];
   patterns?: PlaceholderPatterns;
 }
 
@@ -230,9 +309,10 @@ export type AtomRule = TemplateAtomRule | TagAtomRule;
 export interface EscapeRules {
   /**
    * Characters written after an escape character (Markdown `\*`, RTF `\{`). `when: 'needed'` (default) escapes a character
-   * only where it would otherwise be read as syntax; `'always'` escapes every occurrence.
+   * only where it would otherwise be read as syntax; `'always'` escapes every occurrence. `read`: more characters that are
+   * read after the escape character but never written (CommonMark reads every ASCII punctuation character as escaped).
    */
-  prefix?: { char: string; chars: string; when?: 'needed' | 'always' };
+  prefix?: { char: string; chars: string; when?: 'needed' | 'always'; read?: string };
   /** Characters written as a sequence (`'<'` → `'&lt;'`). */
   replace?: Readonly<Record<string, string>>;
   /**
@@ -240,6 +320,12 @@ export interface EscapeRules {
    * code unit (two for a character outside the BMP), `signed` as a signed 16-bit number (RTF); default the code point.
    */
   unicode?: { above: number; template: Template; units?: 'codepoint' | 'utf16'; signed?: boolean };
+  /**
+   * Reads character references: `&#123;`, `&#x1F600;` and the named ones of `html` (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`,
+   * `&nbsp;`, `&copy;`, and the others of the engine's table: Latin-1 letters and symbols, Greek letters, typographic punctuation).
+   * Only read: what is written is escaped with `prefix` where a `&` would read as a reference. `'numeric'`: the numeric ones only.
+   */
+  entities?: 'html' | 'numeric';
 }
 
 /** The whitespace policy of a syntax. */
@@ -250,6 +336,11 @@ export interface WhitespacePolicy {
   ignoreNewlines?: boolean;
   /** A single newline inside a textblock (Markdown soft break) reads as a space, or stays a newline. Default `'newline'`. */
   softBreak?: 'space' | 'newline';
+  /**
+   * Spaces and tabs at the start of a line, at the end of the content, and before a line end (but those of a hard break: an atom
+   * whose form starts with spaces) are not content (CommonMark's paragraphs). Default `false`.
+   */
+  trimLines?: boolean;
   /** The newline written. Reading accepts `\n`, `\r\n` and `\r`. Default `'\n'`. */
   newline?: '\n' | '\r\n';
 }

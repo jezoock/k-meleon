@@ -54,10 +54,11 @@ describe('the default registry', () => {
 });
 
 describe('the built-in types of the lazy build', () => {
-  it('has none but plain yet, and the global script registers them in the default registry', () => {
-    expect(BUILT_IN_TYPES).toEqual([]);
+  it('has markdown (with plain, always there), and the global script registers them in the default registry', () => {
+    expect(BUILT_IN_TYPES.map(([name]) => name)).toEqual(['markdown']);
     expect(() => globalScript()).not.toThrow();
     expect(getDefaultRegistry().has('plain')).toBe(true);
+    expect(getDefaultRegistry().has('markdown')).toBe(true);
   });
 
   it('registers each as a lazy loader that costs nothing until used', async () => {
