@@ -120,8 +120,10 @@ export class TextReader {
       for (;;) {
         if (ignoreNewlines && source[position] === '\n') position++;
         else if (separator.absorbs && separatorAt() !== -1) position = separatorAt();
-        else if (separator.absorbs && (position === 0 || source[position - 1] === '\n') && /^[ \t]*\n/.test(source.slice(position, position + 80)))
-          position = source.indexOf('\n', position) + 1;
+        else if (separator.absorbs && position < length && (position === 0 || source[position - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(source.slice(position, position + 80))) {
+          const newline = source.indexOf('\n', position);
+          position = newline === -1 ? length : newline + 1;
+        }
         else return;
       }
     };
@@ -432,7 +434,9 @@ export class TextReader {
           continue;
         }
         // A lazy continuation line: text that follows a line of a paragraph of the block, and starts no block.
-        if (rule.lazy && line.trim() && lines[lines.length - 1].trim() && this.startsBlock(source, start, depth + 1) === -1) {
+        // A line that starts another item of the same list is not one: nor is any block start.
+        const sibling = rule.container ? this.matchPrefix(rule, source, start + indentation(source, start)) : null;
+        if (rule.lazy && !sibling && line.trim() && lines[lines.length - 1].trim() && this.startsBlock(source, start, depth + 1) === -1) {
           if (lazyOpen || this.endsInText(lines, rule, depth)) {
             lazyOpen = true;
             lines.push(line);
@@ -522,7 +526,10 @@ export class TextReader {
           break;
         }
       }
-      const raw = openEnd >= source.length ? '' : source.slice(openEnd + 1, Math.max(openEnd + 1, contentEnd));
+      let raw = openEnd >= source.length ? '' : source.slice(openEnd + 1, Math.max(openEnd + 1, contentEnd));
+      // The lines of the block lose as much indentation as the opening fence has.
+      const indent = start - (source.lastIndexOf('\n', start - 1) + 1);
+      if (indent > 0 && raw) raw = raw.split('\n').map(line => line.slice(Math.min(indent, /^ */.exec(line)?.[0].length ?? 0))).join('\n');
       const attrs: Record<string, JsonValue> = { ...rule.attrs };
       if (rule.info && info) attrs[rule.info] = this.syntax.escapes.attribute.read(info);
       const text = this.syntax.escapes.raw.read(raw);

@@ -19,6 +19,15 @@ export type Block =
   | { block: 'code'; language: string; text: string }
   | { block: 'rule' };
 
+/** A URL as a person reads it: percent-escapes decoded (commonmark.js encodes destinations, k-meleon keeps them as written). */
+const readable = (url: string): string => {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+};
+
 /** The marks of a run, as k-meleon keeps them: a mark inside itself is one mark, and inline code excludes every other mark. */
 const normalizeMarks = (marks: string[]): string[] => {
   const unique = [...new Set(marks)].sort();
@@ -44,7 +53,7 @@ const mergeRuns = (runs: Run[]): Run[] => {
 // k-meleon
 
 const markName = (mark: { type: string; attrs?: Record<string, unknown> }) =>
-  mark.type === 'link' ? `link(${String(mark.attrs?.href)}${mark.attrs?.title ? ` "${String(mark.attrs.title)}"` : ''})` : mark.type;
+  mark.type === 'link' ? `link(${readable(String(mark.attrs?.href))}${mark.attrs?.title ? ` "${String(mark.attrs.title)}"` : ''})` : mark.type;
 
 const kmRuns = (nodes: readonly KmNode[] | undefined): Run[] =>
   mergeRuns(
@@ -57,7 +66,7 @@ const kmRuns = (nodes: readonly KmNode[] | undefined): Run[] =>
       if (element.type === 'hardBreak') return { br: true };
       if (element.type === 'image') {
         const attrs = element.attrs ?? {};
-        return { img: { src: String(attrs.src), alt: String(attrs.alt ?? ''), title: String(attrs.title ?? '') } };
+        return { img: { src: readable(String(attrs.src)), alt: String(attrs.alt ?? ''), title: String(attrs.title ?? '') } };
       }
       return { text: '', marks: [] };
     }),
@@ -104,8 +113,11 @@ const cmRuns = (node: CmNode, marks: string[] = []): Run[] => {
   for (let child = node.firstChild; child; child = child.next) {
     switch (child.type) {
       case 'text':
-      case 'html_inline':
         runs.push({ text: child.literal ?? '', marks: [...marks].sort() });
+        break;
+      case 'html_inline':
+        // Kept as text by k-meleon, whose line ends are spaces.
+        runs.push({ text: (child.literal ?? '').replace(/\n/g, ' '), marks: [...marks].sort() });
         break;
       case 'softbreak':
         runs.push({ text: ' ', marks: [...marks].sort() });
@@ -123,10 +135,10 @@ const cmRuns = (node: CmNode, marks: string[] = []): Run[] => {
         runs.push(...cmRuns(child, [...marks, 'bold']));
         break;
       case 'link':
-        runs.push(...cmRuns(child, [...marks, `link(${child.destination ?? ''}${child.title ? ` "${child.title}"` : ''})`]));
+        runs.push(...cmRuns(child, [...marks, `link(${readable(child.destination ?? '')}${child.title ? ` "${child.title}"` : ''})`]));
         break;
       case 'image':
-        runs.push({ img: { src: child.destination ?? '', alt: plainText(child), title: child.title ?? '' } });
+        runs.push({ img: { src: readable(child.destination ?? ''), alt: plainText(child), title: child.title ?? '' } });
         break;
       default:
         break;

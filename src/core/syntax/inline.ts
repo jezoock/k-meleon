@@ -385,11 +385,11 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         const size = end - position;
         const close = nextRun(char, size, end);
         if (close === -1) return -(end + 1);
-        let text = source.slice(end, close);
-        if (text.length >= 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim()) text = text.slice(1, -1);
+        // Line ends are spaces first, then one space on each side goes when both are there and the text is not only spaces.
+        let value = softText(syntax.escapes.raw.read(source.slice(end, close)));
+        if (value.length >= 2 && value.startsWith(' ') && value.endsWith(' ') && value.trim()) value = value.slice(1, -1);
         const mark = markOf(rule);
         if (!mark) return -(end + 1);
-        const value = softText(syntax.escapes.raw.read(text));
         if (value) append<RawTok>({ kind: 'raw', text: value, mark });
         return close + size;
       }
