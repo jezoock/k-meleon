@@ -2,8 +2,9 @@
 // the value read and written in the type's format; commands; and, while mounted, a ProseMirror view. The components use
 // it without seeing ProseMirror (docs/adr/0001-engine-encapsulation.md). It works without a view too (in Node, for tests).
 
-import type { Node, Schema } from 'prosemirror-model';
-import { baseKeymap } from 'prosemirror-commands';
+import type { Node, NodeType, Schema } from 'prosemirror-model';
+import { baseKeymap, chainCommands } from 'prosemirror-commands';
+import { splitListItem } from 'prosemirror-schema-list';
 import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { AllSelection, EditorState, Selection } from 'prosemirror-state';
@@ -28,7 +29,7 @@ import { NotSupportedError, defaultBlockOf, readValue, writeValue } from '../cor
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
-import { appendTransaction, applyOperations, transactionFrom } from './operations';
+import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from './operations';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
 import { activeQuery, matchesQuery } from './queries';
 import type { QueryState } from './queries';
@@ -107,6 +108,15 @@ const textBetween = (doc: Node, from: Position, to: Position): string => {
   const [start, end] = [clamp(from), clamp(to)].sort((a, b) => a - b);
   return doc.textBetween(start, end, '\n');
 };
+
+/** The item types of the lists of a schema (`listItem`). */
+const listItemTypes = (schema: Schema): NodeType[] => [
+  ...new Set(
+    Object.values(schema.nodes)
+      .map(type => itemTypeOf(type))
+      .filter(item => !!item),
+  ),
+];
 
 /** The commands of a type and of its plugins, by id. */
 const commandsOf = (type: TextType): Map<CommandId, CommandSpec> =>
@@ -253,6 +263,8 @@ export class EditorEngine {
       ...(type.plugins ?? []).filter(plugin => plugin.keymap).map(plugin => keymap(bindings(plugin.keymap as KeyBindings))),
       keymap(bindings(type.keymap ?? {})),
       keymap(bindings(CORE_KEYMAP)),
+      // Enter in a list item: a new item (in an empty last item, ProseMirror's Enter then lifts it out of the list).
+      keymap({ Enter: chainCommands(...listItemTypes(this.schema).map(item => splitListItem(item))) }),
       // A line break where the type has no binding for it: a new block, as Enter.
       keymap({ ...baseKeymap, 'Shift-Enter': baseKeymap.Enter }),
       clipboardPlugin(type, this.schema, this.resolveType),

@@ -248,6 +248,15 @@ describe('wrapping', () => {
     expect(value()).toBe('- one\n\n  > two');
   });
 
+  it('quotes the list around the first paragraph of an item, which cannot be quoted alone', () => {
+    const { engine, caret, value } = create('- one\n- two');
+    caret('one');
+    expect(engine.exec('blockquote')).toBe(true);
+    expect(value()).toBe('> - one\n> - two');
+    expect(engine.exec('blockquote')).toBe(true);
+    expect(value()).toBe('- one\n- two');
+  });
+
   it('does not wrap in a textblock, a leaf or what the schema does not have', () => {
     const { engine, caret } = create('one');
     caret('one');

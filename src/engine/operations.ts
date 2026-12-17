@@ -5,11 +5,11 @@
 
 import { Fragment, NodeRange, Slice } from 'prosemirror-model';
 import type { MarkType, Node, NodeType, ResolvedPos, Schema } from 'prosemirror-model';
-import { setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
+import { setBlockType, toggleMark } from 'prosemirror-commands';
 import { liftListItem as liftOutOfList, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { EditorState, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
-import { ReplaceAroundStep, canJoin, canSplit, liftTarget } from 'prosemirror-transform';
+import { ReplaceAroundStep, canJoin, canSplit, findWrapping, liftTarget } from 'prosemirror-transform';
 import type { Attrs, CommandArgs, EditOperation, KmNode, Position } from '../core';
 import { hasLineEnd, linesSlice, nodesSlice } from './lines';
 
@@ -142,7 +142,7 @@ const removeMark = (tr: Transaction, type: MarkType): boolean => {
 };
 
 /** The item type of a list type (`listItem` for `bulletList`), or `undefined` for a block that is not a list. */
-const itemTypeOf = (type: NodeType): NodeType | undefined => {
+export const itemTypeOf = (type: NodeType): NodeType | undefined => {
   const item = type.contentMatch.defaultType;
   // A list holds one kind of block, which holds blocks: its items.
   if (!item || item.isTextblock || item.isLeaf || item.inlineContent || type.contentMatch.edgeCount !== 1) return undefined;
@@ -210,6 +210,25 @@ const liftOut = (tr: Transaction, wrapper?: Node): boolean => {
 };
 
 /**
+ * Wraps the selected blocks in a block: the innermost range of blocks around the selection that it can wrap (the first
+ * paragraph of a list item cannot be quoted, as an item starts with a paragraph: the list is then).
+ */
+const wrap = (tr: Transaction, type: NodeType, attrs: Attrs | null): boolean => {
+  const { $from, $to } = tr.selection;
+  const innermost = $from.blockRange($to);
+  if (!innermost) return false;
+  for (let depth = innermost.depth; depth >= 0; depth--) {
+    const range = depth === innermost.depth ? innermost : new NodeRange($from, $to, depth);
+    const wrapping = findWrapping(range, type, attrs);
+    if (wrapping) {
+      tr.wrap(range, wrapping);
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
  * Wraps the selected blocks in a block (a list, a blockquote), or lifts them out of it when they are in one already. A list
  * is the nearest one around the selection: in a list of another kind with the same items (a bullet list, for an ordered
  * one), that list changes kind; in a list of this kind, the items are lifted out of it (one level).
@@ -221,7 +240,7 @@ const toggleWrap = (tr: Transaction, name: string, attrs: Attrs | null): boolean
   const item = itemTypeOf(type);
   if (!item) {
     const within = ancestor($from, $to, node => node.type === type);
-    return within ? liftOut(tr, within.node) : runCommand(tr, wrapIn(type, attrs));
+    return within ? liftOut(tr, within.node) : wrap(tr, type, attrs);
   }
   const list = ancestor($from, $to, node => itemTypeOf(node.type) === item);
   if (!list) return runCommand(tr, wrapInList(type, attrs));
