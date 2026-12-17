@@ -76,4 +76,26 @@ describe('isSafeUrl', () => {
   it('refuses a URL that keeps changing under decoding', () => {
     expect(isSafeUrl('%2525252525252526%23106;avascript:alert(1)')).toBe(false);
   });
+
+  it.each([
+    '&#00000000106;avascript:alert(1)',
+    '&#x0000006A;avascript:alert(1)',
+    '&#0000000000000106avascript:alert(1)',
+    'java&#0000009;script:alert(1)',
+    '&#x00000000000000006a;avascript:x',
+    '&#999999999999999999999;avascript:x'.replace('&#999999999999999999999;', '&#00106;'),
+  ])('refuses a zero-padded character reference in the scheme: %s', url => expect(isSafeUrl(url)).toBe(false));
+
+  it.each(['see notes: x', 'a b: c', 'Note to self: javascript is fine', 'x y:z', ' /path with spaces: here'])(
+    'reads text with a space before the colon as a relative URL: %j',
+    url => expect(isSafeUrl(url)).toBe(true),
+  );
+
+  it('still ignores spaces at the ends and controls inside a scheme', () => {
+    expect(isSafeUrl('  javascript:alert(1)  ')).toBe(false);
+    expect(isSafeUrl('\u00a0javascript:alert(1)')).toBe(false);
+    expect(isSafeUrl('java\u0000script:alert(1)')).toBe(false);
+    expect(isSafeUrl('java\u200bscript:alert(1)')).toBe(false);
+    expect(isSafeUrl(' https://example.com ')).toBe(true);
+  });
 });

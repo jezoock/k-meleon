@@ -103,6 +103,13 @@ describe('checkSchema', () => {
     expect(() => checkSchema(type({ blocks: { paragraph: { render: { tag } } } }))).toThrow(SchemaDefinitionError);
   });
 
+  it.each(['http://www.w3.org/1999/xhtml script', 'HTTP://WWW.W3.ORG/1999/XHTML SCRIPT', 'http://www.w3.org/1999/xhtml\tscript', 'a b', ' p', 'p ', 'img onerror=x', ''])(
+    'refuses a fixed tag that is not an element name: %j',
+    tag => {
+      expect(() => checkSchema(type({ blocks: { paragraph: { render: { tag } } } }))).toThrow(SchemaDefinitionError);
+    },
+  );
+
   it('names the type, the kind and the node', () => {
     expect(() => checkSchema(type({ blocks: { paragraph: {} }, marks: { odd: { render: { tag: 'script' } } } }))).toThrow(
       'The schema of the text type "unsafe" (mark "odd") renders as <script>',

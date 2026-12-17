@@ -6,7 +6,7 @@ import type { SyntaxDefinition, Template } from './syntax';
 import { compileSyntax, readSyntax, writeSyntax } from './syntax/index';
 import type { SyntaxOptions } from './syntax/index';
 import type { CodecContext, TextType } from './text-type';
-import { SchemaDefinitionError, hasPlaceholder, isDangerousTag } from './render';
+import { SchemaDefinitionError, hasPlaceholder, isDangerousTag, isTagName } from './render';
 import { sanitizeDocument } from './sanitize';
 import { checkInputRules } from './input-rules';
 
@@ -93,7 +93,11 @@ export const checkSchema = (type: TextType): void => {
   for (const [kind, specs] of kinds) {
     for (const [name, spec] of Object.entries(specs ?? {})) {
       const tag = (spec as { render?: { tag?: string } }).render?.tag;
-      if (typeof tag === 'string' && !hasPlaceholder(tag) && isDangerousTag(tag))
+      if (typeof tag !== 'string' || hasPlaceholder(tag)) continue;
+      // A fixed tag is a plain element name: ProseMirror reads `namespace name` (a space) as an element of that namespace.
+      if (!isTagName(tag.trim().toLowerCase()) || tag !== tag.trim())
+        throw new SchemaDefinitionError(type.name, `${kind} "${name}"`, `renders as <${tag.trim()}>, which is not an element name (no spaces, namespaces or other characters).`);
+      if (isDangerousTag(tag))
         throw new SchemaDefinitionError(type.name, `${kind} "${name}"`, `renders as <${tag.trim()}>, an element a text type may not render (scripts, frames, forms and the like).`);
     }
   }

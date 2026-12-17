@@ -5,9 +5,11 @@
 /** The schemes a URL may have: others (`javascript`, `vbscript`, `data`, `file`…) are refused. Relative URLs and `#fragments` are fine. */
 export const SAFE_URL_SCHEMES: readonly string[] = ['http', 'https', 'mailto', 'tel'];
 
-/** ASCII control characters, whitespace (also the Unicode kinds a browser ignores) and the byte order mark. */
+/** Control characters (tab and line ends included) and the invisible characters a browser does not show: dropped wherever they are. */
 // eslint-disable-next-line no-control-regex
-const IGNORED = /[\u0000-\u0020\u007f-\u00a0\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]/g;
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u180e\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\ufeff]/g;
+/** The spaces that start or end a URL: dropped there only (inside, a space is not part of a scheme: `see notes: x` is relative). */
+const EDGE_SPACE = /^[\u0020\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+|[\u0020\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+$/g;
 
 /** The few named references that can hide a scheme (`javascript&colon;`, `java&Tab;script:`); numeric ones are all decoded. */
 const NAMED: Readonly<Record<string, string>> = {
@@ -37,7 +39,7 @@ const NAMED: Readonly<Record<string, string>> = {
 
 /** One round of decoding character references (`&#106;`, `&#x6A;`, `&colon;`; the semicolon is optional for numeric ones, as browsers read them). */
 const decodeReferences = (text: string): string =>
-  text.replace(/&(?:#(\d{1,8})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));?/g, (match, decimal?: string, hex?: string, name?: string) => {
+  text.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]{1,31}));?/g, (match, decimal?: string, hex?: string, name?: string) => {
     if (name) return NAMED[name.toLowerCase()] ?? match;
     const code = decimal !== undefined ? Number(decimal) : parseInt(hex as string, 16);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd';
@@ -54,7 +56,7 @@ const decodePercent = (text: string): string => {
 
 /** The scheme of a URL once control characters and whitespace are gone: lowercase, or `null` for a relative URL. */
 const schemeOf = (url: string): string | null => {
-  const match = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(url.replace(IGNORED, ''));
+  const match = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(url.replace(INVISIBLE, '').replace(EDGE_SPACE, '').replace(INVISIBLE, ''));
   return match ? match[1].toLowerCase() : null;
 };
 

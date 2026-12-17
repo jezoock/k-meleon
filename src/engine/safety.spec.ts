@@ -205,6 +205,19 @@ describe('rendering', () => {
       const type = custom({ tag });
       expect(() => compileSchema(type), tag).toThrow(/renders as <.*>/);
     }
+    for (const tag of [
+      'http://www.w3.org/1999/xhtml script',
+      'http://www.w3.org/1999/xhtml  SCRIPT',
+      'http://www.w3.org/1999/xhtml\tscript',
+      'a b',
+      'div\n',
+      'p<script>',
+      '',
+      'ns:script',
+      'x y',
+    ]) {
+      expect(() => compileSchema(custom({ tag })), JSON.stringify(tag)).toThrow(/not an element name|renders as/);
+    }
     expect(() => compileSchema({ ...plain, schema: { blocks: { paragraph: {} }, marks: { bad: { render: { tag: 'script' } } } } })).toThrow(/mark "bad"/);
     expect(() => compileSchema({ ...plain, schema: { blocks: { paragraph: {} }, atoms: { bad: { render: { tag: 'iframe' } } } } })).toThrow(/atom "bad"/);
   });

@@ -6,7 +6,7 @@ import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, JsonValue, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
-import { hasPlaceholder, isSafeRenderedAttribute, safeTag } from '../core/render';
+import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
 import { isSafeUrl } from '../core/url';
 
 type AttrSpecs = Readonly<Record<string, AttrSpec>> | undefined;
@@ -153,7 +153,8 @@ const renderAttrs = (spec: RenderSpec, attrs: Attrs): Record<string, string> => 
 };
 
 /** The element of a render spec for a node: its tag, which when filled from attributes must be a safe element, else a `div` or a `span`. */
-const renderTag = (spec: RenderSpec, attrs: Attrs, fallback: 'div' | 'span'): string => (hasPlaceholder(spec.tag) ? safeTag(fillTemplate(spec.tag, attrs), fallback) : spec.tag);
+const renderTag = (spec: RenderSpec, attrs: Attrs, fallback: 'div' | 'span'): string =>
+  hasPlaceholder(spec.tag) ? safeTag(fillTemplate(spec.tag, attrs), fallback) : isTagName(spec.tag.toLowerCase()) && !isDangerousTag(spec.tag) ? spec.tag.toLowerCase() : fallback;
 
 /** The parse rule of a render spec: its tag and classes when they have no placeholder, and the attributes written `{name}`. */
 const renderParseRule = (spec: RenderSpec): TagParseRule[] => {
