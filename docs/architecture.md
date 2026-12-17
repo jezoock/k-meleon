@@ -114,12 +114,15 @@ A `SyntaxDefinition` ([ADR 0004](adr/0004-declarative-syntax.md)) lists rules fo
 | ----------- | -------------------- | ------------------------------------------------------------------------------------ |
 | `prefix`    | blocks               | `# ` (with `repeat` for the level), `> `, `- `, `{n}. ` (with an implicit container) |
 | `fence`     | blocks               | ` ``` ` with an info string                                                          |
+| `underline` | blocks               | setext headings: a line of `===` or `---` under the text (read only)                 |
+| `line`      | blocks               | a leaf block written as one line: `---` (read as `***`, `_ _ _`)                     |
+| `indent`    | blocks               | indented code (read only)                                                            |
 | `tag`       | blocks, marks, atoms | `<h{level}>`, `<strong>` (or `<b>`), `<a href>`, `<br>`                              |
 | `template`  | blocks, marks, atoms | `[b]`…`[/b]`, `[`…`]({href})`, `{\b `…`}`, `[{label}]({kind}:{id})`                  |
 | `delimiter` | marks                | `**`…`**` (or `__`), with CommonMark flanking                                        |
 | `comment`   | blocks (V3)          | `<!-- km:heading {"level":2} -->`…`<!-- /km:heading -->`                             |
 
-Around them: the default block and the block separator (`\n`, a blank line, RTF's `\par`), escapes per context (prefix, replacement, Unicode code), a document wrapper (`{\rtf1 … }`), the whitespace policy, and how markup is read (`html`: through `DOMParser`, so real-world HTML is parsed as browsers do). Every rule writes the first form and reads its alternatives; templates take attributes as `{name}` placeholders. Rules marked `inputRule` also convert while typing (`## ` → heading).
+Around them: the default block and the block separator (`\n`, a blank line, RTF's `\par`), escapes per context (prefix, replacement, Unicode code), a document wrapper (`{\rtf1 … }`), the whitespace policy, and how markup is read (`html`: through `DOMParser`, so real-world HTML is parsed as browsers do). Every rule writes the first form and reads its alternatives; templates take attributes as `{name}` placeholders. Rules marked `inputRule` also convert while typing (`## ` → heading): see [Input rules, paste and URL safety](#input-rules-paste-and-url-safety).
 
 The engine (`src/core/syntax/`, KM-10) reads and writes any definition, without ProseMirror (it runs in Node):
 
@@ -152,20 +155,29 @@ Reading never throws and is linear in the size of the source (a 200 KB Markdown 
 
 **V4, autocompletion.** An `EditorPlugin` ([ADR 0006](adr/0006-plugins-and-entities.md)): on each update it looks at `textBefore()` for a trigger (`@`, `#`, `[[`), queries a `DataProvider` (sync or async, aborted when the query changes), shows a list placed with `coordsAt()` and `mount()`, takes the arrow keys with `onKey()`, and inserts either text or a standard `entity` atom (`kind`, `id`, `label`), which every type writes in its own syntax (`[@Léa](user:42)`, `<span data-km-entity="user" data-id="42">@Léa</span>`). See `test/fixtures/plugins/mention-autocomplete.ts`.
 
+## Input rules, paste and URL safety
+
+**Input rules** (KM-11). The conversions while typing in the rich view are data: the `inputRules` of a text type (regular expression before the caret → set a block, wrap, mark, replace text, with groups of the match as attributes) and the rules its syntax implies (`inputRule: true` on a `prefix`, `fence` or `delimiter` rule; `src/core/input-rules.ts` derives them). The engine (`src/engine/input-rules.ts`) compiles any list of rules into ProseMirror input rules, plus Enter for the rules that trigger on it, plus Backspace, which undoes the conversion just made. The engine, and so its plugins, is made for the active type: changing type replaces the rules. A conversion is one undo step; nothing converts in a code block or in inline code. Plugins' input rules are not wired yet.
+
+**Paste** (`src/engine/clipboard.ts`, `paste.ts`). The type's `clipboard.read` says which format is read and as what. HTML is cleaned (`cleanPastedHtml()`: no scripts or comments, an image whose URL is not safe becomes its alt text, Word's list paragraphs become lists) and read by ProseMirror with the schema: unknown elements are dropped and their text kept, styles, classes and attributes are ignored but the styles that mean a mark, which the default `bold`, `italic` and `strike` rules read (`font-weight: 700`, `font-style: italic`, `text-decoration: line-through`; `font-weight: normal` clears bold, as Google Docs' wrapper needs). Plain text is read as the type's source. In a code block the text is inserted as it is. A safe URL pasted over selected text makes the selection a link.
+
+**URL safety and safe rendering** (`src/core/url.ts`, `render.ts`, `sanitize.ts`; [ADR 0003](adr/0003-text-type-contract.md)). One pure function, `isSafeUrl()`, decides what a URL may be; an attribute says it holds one (`AttrSpec.format: 'url'`). It is enforced at every entry (the syntax readers, HTML paste, `setDocument()`, operations and commands) and again in `toDOM`. A `RenderSpec` cannot render a script, a frame or a form, a tag filled from attributes must be on a list of safe elements, and `on*` attributes, unsafe URLs and a style filled from an attribute are never rendered.
+
 ## The contracts
 
-| File              | Contents                                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `document.ts`     | `KmDocument`, `KmNode`, `KmMark`, `Attrs`, `JsonValue`, `Position`                                                      |
-| `vocabulary.ts`   | The standard blocks, marks and atoms, with their attributes                                                             |
-| `schema.ts`       | `TextTypeSchema`, `BlockSpec`, `MarkSpec`, `AtomSpec`, `AttrSpec`, `RenderSpec`                                         |
-| `syntax.ts`       | `SyntaxDefinition`, the rule kinds, `Template`, `Separator`, `EscapeRules`, `WhitespacePolicy`                          |
-| `commands.ts`     | `CommandSpec`, `EditOperation`, `StateQuery`, key bindings, `InputRule`, `CORE_COMMAND_IDS`                             |
-| `context.ts`      | `EditorContext`, `SelectionInfo`                                                                                        |
-| `text-type.ts`    | `TextType`, `TextCodec`, toolbar items, `ClipboardSpec`, behaviours, `Highlighter`                                      |
-| `plugin.ts`       | `EditorPlugin`, `PluginContext`, `Decoration`                                                                           |
-| `registry.ts`     | `TextTypeRegistry`, `TextTypeLoader`                                                                                    |
-| `editor.ts`       | `EditorProperties`, `EditorMethods`, `CommandState`, `ToolbarSpec`, `ConversionReport`, event details, `EditorEventMap` |
-| `autocomplete.ts` | `DataProvider`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                                               |
+| File                                                   | Contents                                                                                                                                 |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `document.ts`                                          | `KmDocument`, `KmNode`, `KmMark`, `Attrs`, `JsonValue`, `Position`                                                                       |
+| `vocabulary.ts`                                        | The standard blocks, marks and atoms, with their attributes                                                                              |
+| `schema.ts`                                            | `TextTypeSchema`, `BlockSpec`, `MarkSpec`, `AtomSpec`, `AttrSpec`, `RenderSpec`                                                          |
+| `syntax.ts`                                            | `SyntaxDefinition`, the rule kinds, `Template`, `Separator`, `EscapeRules`, `WhitespacePolicy`                                           |
+| `commands.ts`                                          | `CommandSpec`, `EditOperation`, `StateQuery`, key bindings, `InputRule`, `CORE_COMMAND_IDS`                                              |
+| `url.ts`, `render.ts`, `sanitize.ts`, `input-rules.ts` | Not contracts but pure code shared by the layers: `isSafeUrl()`, safe rendering, the sanitizing of documents, the input rules a type has |
+| `context.ts`                                           | `EditorContext`, `SelectionInfo`                                                                                                         |
+| `text-type.ts`                                         | `TextType`, `TextCodec`, toolbar items, `ClipboardSpec`, behaviours, `Highlighter`                                                       |
+| `plugin.ts`                                            | `EditorPlugin`, `PluginContext`, `Decoration`                                                                                            |
+| `registry.ts`                                          | `TextTypeRegistry`, `TextTypeLoader`                                                                                                     |
+| `editor.ts`                                            | `EditorProperties`, `EditorMethods`, `CommandState`, `ToolbarSpec`, `ConversionReport`, event details, `EditorEventMap`                  |
+| `autocomplete.ts`                                      | `DataProvider`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                                                                |
 
 They are types only (but `VERSION` and `CORE_COMMAND_IDS`), so they add nothing to the bundle. `test/fixtures/text-types/` holds the proof that they can express the planned types, as data; `src/core/contracts.spec.ts` checks it.

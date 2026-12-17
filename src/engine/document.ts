@@ -5,6 +5,7 @@
 import { Fragment, Mark, Node, Schema } from 'prosemirror-model';
 import type { NodeType } from 'prosemirror-model';
 import type { ContentLoss, KmDocument, KmElementNode, KmMark, KmNode } from '../core';
+import { fillTemplate } from '../core/format';
 import { splitLines } from './lines';
 
 /** Counts what a conversion dropped. */
@@ -23,11 +24,13 @@ class Losses {
   }
 }
 
-/** The plain text of a JSON node: its text, else the `label` of an atom (an entity). */
-const textOf = (node: KmNode): string => {
+/** The plain text of a JSON node: its text, else the text of an atom (its `text` template: an image's alt text), else its `label` (an entity). */
+const textOf = (schema: Schema, node: KmNode): string => {
   if (node.type === 'text') return (node as { text: string }).text;
   const { content, attrs } = node as KmElementNode;
-  if (content) return content.map(textOf).join('');
+  if (content) return content.map(child => textOf(schema, child)).join('');
+  const template = schema.nodes[node.type]?.spec.kmText as string | undefined;
+  if (template) return fillTemplate(template, attrs);
   return typeof attrs?.label === 'string' ? attrs.label : '';
 };
 
@@ -67,7 +70,7 @@ const convertInline = (schema: Schema, nodes: readonly KmNode[] | undefined, par
         // An atom with attributes it does not allow: lost, as an unknown one.
       }
     }
-    const text = textOf(json);
+    const text = textOf(schema, json);
     losses.add(type?.isBlock ? 'block' : 'atom', json.type, text ? 'text' : undefined);
     if (text) result.push(schema.text(text));
   }

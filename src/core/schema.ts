@@ -13,6 +13,13 @@ export interface AttrSpec {
   default?: JsonValue;
   /** The values it may take (an enumeration). */
   values?: readonly JsonValue[];
+  /**
+   * What the value is, beyond its type. `'url'`: a URL (`link.href`, `image.src`) that is relative, a `#fragment`, or has
+   * the scheme `http`, `https`, `mailto` or `tel` (`isSafeUrl()`), whatever enters the editor: a value, a pasted HTML, a
+   * document, a command or an operation. A link whose URL is not safe loses its mark and keeps its text; an image keeps
+   * its `text` (its alt text). It also holds when the attribute is rendered (docs/adr/0003-text-type-contract.md).
+   */
+  format?: 'url';
 }
 
 /**

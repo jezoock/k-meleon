@@ -1,0 +1,129 @@
+// The input rules of a text type: the ones it lists (`TextType.inputRules`) and the ones its syntax implies (the rules marked
+// `inputRule: true`: `## ` makes a heading, `**bold**` makes bold). Both are data (`InputRule`); the engine compiles them.
+
+import type { InputRule, MatchGroup } from './commands';
+import type { PrefixBlockRule, SyntaxDefinition, Template } from './syntax';
+import { SchemaDefinitionError } from './render';
+import type { TextType } from './text-type';
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+
+/** A template as a regular expression source: its text, with `{n}` (the number of a list item) as a group of digits. */
+const prefixPattern = (template: Template): { source: string; number: boolean } | undefined => {
+  const parts = template.split(/(\{[A-Za-z][\w-]*\})/);
+  let number = false;
+  let source = '';
+  for (const part of parts) {
+    if (!part) continue;
+    if (part === '{n}') {
+      if (number) return undefined;
+      number = true;
+      source += '([0-9]{1,9})';
+    } else if (/^\{[A-Za-z][\w-]*\}$/.test(part)) return undefined;
+    else source += escapeRegExp(part);
+  }
+  return { source, number };
+};
+
+const group = (index: number, as: MatchGroup['as']): MatchGroup => ({ group: index, as });
+
+const prefixRules = (rule: PrefixBlockRule, defaultBlock: string): InputRule[] => {
+  const rules: InputRule[] = [];
+  const inDefault = [defaultBlock];
+  for (const template of [rule.prefix, ...(rule.alternatives ?? [])]) {
+    // Typing the last character, a space, triggers it: a form that does not end in whitespace would fire while typing.
+    if (!/\s$/.test(template)) continue;
+    const pattern = prefixPattern(template);
+    if (!pattern) continue;
+    if (rule.repeat && !pattern.number) {
+      // The first character repeated: `#`, `##`… then the rest of the prefix.
+      const char = [...template][0];
+      const rest = template.slice(char.length);
+      const { min = 1, max = 6 } = rule.repeat;
+      rules.push({
+        match: `^(${escapeRegExp(char)}{${min},${max}})${escapeRegExp(rest)}`,
+        setBlock: rule.block,
+        in: inDefault,
+        attrs: { ...rule.attrs, [rule.repeat.attr]: group(1, 'length') },
+      });
+    } else if (rule.container) {
+      const numbering = rule.container.numbering;
+      const attrs = { ...rule.container.attrs, ...(numbering && pattern.number ? { [numbering]: group(1, 'number') } : {}) };
+      rules.push({ match: `^${pattern.source}`, wrap: rule.container.block, in: inDefault, ...(Object.keys(attrs).length ? { attrs } : {}) });
+    } else if (rule.content === 'blocks') {
+      rules.push({ match: `^${pattern.source}`, wrap: rule.block, in: inDefault, ...(rule.attrs ? { attrs: rule.attrs } : {}) });
+    } else {
+      rules.push({ match: `^${pattern.source}`, setBlock: rule.block, in: inDefault, ...(rule.attrs ? { attrs: rule.attrs } : {}) });
+    }
+  }
+  return rules;
+};
+
+/** The rules a syntax implies, from its rules marked `inputRule: true` (prefix, fence and delimiter rules). */
+export const syntaxInputRules = (syntax: SyntaxDefinition): InputRule[] => {
+  const defaultBlock = syntax.defaultBlock ?? 'paragraph';
+  const rules: InputRule[] = [];
+  const delimiters: { mark: string; char: string; length: number; word: boolean }[] = [];
+  for (const rule of syntax.blocks ?? []) {
+    if (rule.kind !== 'prefix' && rule.kind !== 'fence') continue;
+    if (!rule.inputRule || rule.readOnly) continue;
+    if (rule.kind === 'prefix') rules.push(...prefixRules(rule, defaultBlock));
+    else {
+      for (const fence of [rule.fence, ...(rule.alternatives ?? [])]) {
+        const char = [...fence][0];
+        if (![...fence].every(c => c === char)) continue;
+        const opening = `^${escapeRegExp(char)}{${[...fence].length},}`;
+        const info = `([^\\s${escapeRegExp(char)}]*)`;
+        const attrs = { ...rule.attrs, ...(rule.info ? { [rule.info]: group(1, 'string') } : {}) };
+        const result = { setBlock: rule.block, in: [defaultBlock], ...(Object.keys(attrs).length ? { attrs } : {}) };
+        // The opening fence and its info string, then a space or Enter.
+        rules.push({ match: `${opening}${rule.info ? info : ''} `, ...result }, { match: `${opening}${rule.info ? info : ''}`, trigger: 'enter', ...result });
+      }
+    }
+  }
+  for (const rule of syntax.marks ?? []) {
+    if (rule.kind !== 'delimiter' || !rule.inputRule || rule.readOnly) continue;
+    for (const delimiter of [rule.delimiter, ...(rule.alternatives ?? [])]) {
+      const char = [...delimiter][0];
+      if (![...delimiter].every(c => c === char)) continue;
+      delimiters.push({ mark: rule.mark, char, length: [...delimiter].length, word: /\w/.test(char) });
+    }
+  }
+  // The longest delimiter first: `**bold**` is not `*` and `*`.
+  delimiters.sort((a, b) => b.length - a.length);
+  for (const { mark, char, length, word } of delimiters) {
+    const c = escapeRegExp(char);
+    // Not preceded by the delimiter character (a `*` inside a `**` that is still being typed) or a backslash, nor, for a
+    // character that is part of words, by a word character (`snake_case_name`); the text does not start or end with a space.
+    const before = `(?<![${c}\\\\${word ? '\\w' : ''}])`;
+    rules.push({ match: `${before}${c}{${length}}(?![${c}\\s])([^${c}]*?[^${c}\\s])${c}{${length}}`, mark, group: 1 });
+  }
+  return rules;
+};
+
+/** The input rules of a text type: its own, then its syntax's. */
+export const inputRulesOf = (type: TextType): InputRule[] => [...(type.inputRules ?? []), ...(type.syntax ? syntaxInputRules(type.syntax) : [])];
+
+/**
+ * Checks the input rules of a type: each regular expression compiles, and the blocks and the mark they name exist in its schema.
+ * Throws a `SchemaDefinitionError` for the first that does not.
+ */
+export const checkInputRules = (type: TextType): void => {
+  const rules = inputRulesOf(type);
+  rules.forEach((rule, index) => {
+    const where = `input rule ${index + 1} (${rule.match})`;
+    const fail = (reason: string): never => {
+      throw new SchemaDefinitionError(type.name, where, reason);
+    };
+    try {
+      new RegExp(rule.match, rule.ignoreCase ? 'i' : '');
+    } catch {
+      fail('is not a valid regular expression.');
+    }
+    const blocks = type.schema.blocks;
+    const names = 'setBlock' in rule ? [rule.setBlock] : 'wrap' in rule ? [rule.wrap] : [];
+    for (const name of names) if (!(name in blocks)) fail(`names the block "${name}", which the schema does not have.`);
+    if ('mark' in rule && !(rule.mark in (type.schema.marks ?? {}))) fail(`names the mark "${rule.mark}", which the schema does not have.`);
+    for (const name of rule.in ?? []) if (!(name in blocks)) fail(`applies in the block "${name}", which the schema does not have.`);
+  });
+};

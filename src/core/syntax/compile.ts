@@ -2,13 +2,15 @@
 // can read back, valid regular expressions, rules it can combine) and builds what the readers and writers use. A definition
 // it cannot honour throws a `SyntaxDefinitionError` that names the type, the rule and the reason.
 
-import type { Attrs, TextType } from '../index';
+import type { Attrs, JsonValue, TextType } from '../index';
 import type {
   AttrMapping,
   BlockRule,
   CommentBlockRule,
   DelimiterMarkRule,
   FenceBlockRule,
+  IndentBlockRule,
+  LineBlockRule,
   MarkRule,
   PrefixBlockRule,
   Separator,
@@ -19,6 +21,7 @@ import type {
   TemplateAtomRule,
   TemplateBlockRule,
   TemplateMarkRule,
+  UnderlineBlockRule,
 } from '../syntax';
 import { SchemaModel } from './model';
 import type { BlockInfo } from './model';
@@ -35,6 +38,8 @@ export interface CompiledSeparator {
   terminates: boolean;
   /** Two separators in a row read as one (a blank line of Markdown): an empty item cannot be written between two others. */
   absorbs: boolean;
+  /** Written instead between a paragraph and a block that starts with block syntax. */
+  tight?: string;
 }
 
 /** A tag attribute mapping, compiled. */
@@ -51,6 +56,8 @@ interface CompiledRuleBase {
   index: number;
   /** Its fixed attributes. */
   attrs: Attrs;
+  /** Only read, never written. */
+  readOnly: boolean;
 }
 
 export interface CompiledPrefixRule extends CompiledRuleBase {
@@ -62,9 +69,41 @@ export interface CompiledPrefixRule extends CompiledRuleBase {
   repeat?: { attr: string; char: string; min: number; max: number };
   content: 'inline' | 'blocks';
   continuation?: string;
+  indentToContent: boolean;
+  lazy: boolean;
+  /** Tested at the marker of a line in the middle of a paragraph: the rule starts a block there only when it matches. */
+  interrupt?: RegExp;
+  /** The character of a closing run that is not content (`#`). */
+  closing?: string;
   /** The children of a block with block content: their separator. */
   separator: CompiledSeparator;
-  container?: { block: string; attrs: Attrs; separator: CompiledSeparator; numbering?: string };
+  container?: { block: string; attrs: Attrs; separator: CompiledSeparator; numbering?: string; byForm: boolean };
+}
+
+export interface CompiledUnderlineRule extends CompiledRuleBase {
+  kind: 'underline';
+  rule: UnderlineBlockRule;
+  block: string;
+  attr: string;
+  /** The value of the attribute, by underline character. */
+  chars: ReadonlyMap<string, JsonValue>;
+}
+
+export interface CompiledLineRule extends CompiledRuleBase {
+  kind: 'line';
+  rule: LineBlockRule;
+  block: string;
+  line: string;
+  /** Matches a whole line (sticky, from after the indentation). */
+  read: RegExp;
+}
+
+export interface CompiledIndentRule extends CompiledRuleBase {
+  kind: 'indent';
+  rule: IndentBlockRule;
+  block: string;
+  /** The indentation: this many columns. */
+  width: number;
 }
 
 export interface CompiledFenceRule extends CompiledRuleBase {
@@ -107,7 +146,8 @@ export interface CompiledTagBlockRule extends CompiledRuleBase {
   content: 'inline' | 'blocks' | 'raw';
 }
 
-export type CompiledBlockRule = CompiledPrefixRule | CompiledFenceRule | CompiledTemplateBlockRule | CompiledCommentRule | CompiledTagBlockRule;
+export type CompiledBlockRule =
+  CompiledPrefixRule | CompiledFenceRule | CompiledUnderlineRule | CompiledLineRule | CompiledIndentRule | CompiledTemplateBlockRule | CompiledCommentRule | CompiledTagBlockRule;
 
 export interface CompiledDelimiterRule extends CompiledRuleBase {
   kind: 'delimiter';
@@ -125,6 +165,7 @@ export interface CompiledTemplateMarkRule extends CompiledRuleBase {
   mark: string;
   forms: { open: CompiledTemplate; close: CompiledTemplate }[];
   raw: boolean;
+  textAttr?: string;
 }
 
 export interface CompiledTagMarkRule extends CompiledRuleBase {
@@ -178,7 +219,7 @@ export interface CompiledSyntax {
   separator: CompiledSeparator;
   wrapper?: { open: CompiledTemplate; close: CompiledTemplate };
   escapes: { text: Escapes; attribute: Escapes; raw: Escapes };
-  whitespace: { collapse: boolean; ignoreNewlines: boolean; softBreak: 'space' | 'newline'; newline: '\n' | '\r\n' };
+  whitespace: { collapse: boolean; ignoreNewlines: boolean; softBreak: 'space' | 'newline'; newline: '\n' | '\r\n'; trimLines: boolean };
   /** By priority, then by order. */
   blocks: CompiledBlockRule[];
   marks: CompiledMarkRule[];
@@ -220,7 +261,14 @@ const compileSeparator = (separator: Separator | undefined, fallback: Separator,
   };
   if (!reads(read(write))) fail(`its read form does not read its written form ${JSON.stringify(write)}`);
   if (reads('')) fail('its read form matches the empty string');
-  return { write, find, at, terminates: typeof value === 'object' && !!value.terminates, absorbs: reads(read(write + write)) };
+  return {
+    write,
+    find,
+    at,
+    terminates: typeof value === 'object' && !!value.terminates,
+    absorbs: reads(read(write + write)),
+    tight: typeof value === 'object' ? value.tight : undefined,
+  };
 };
 
 /** Whether a string is one character repeated (`**`, `~~`, `` ` ``). */
@@ -259,7 +307,13 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     raw: new Escapes(syntax.escapes?.raw, failer(name, 'escapes.raw')),
   };
   const ws = syntax.whitespace ?? {};
-  const whitespace = { collapse: !!ws.collapse, ignoreNewlines: !!ws.ignoreNewlines, softBreak: ws.softBreak ?? 'newline', newline: ws.newline ?? '\n' } as const;
+  const whitespace = {
+    collapse: !!ws.collapse,
+    ignoreNewlines: !!ws.ignoreNewlines,
+    softBreak: ws.softBreak ?? 'newline',
+    newline: ws.newline ?? '\n',
+    trimLines: !!ws.trimLines,
+  } as const;
   const separator = compileSeparator(syntax.blockSeparator, '\n', failer(name, 'blockSeparator'), whitespace.ignoreNewlines);
 
   const hasTag = [...(syntax.blocks ?? []), ...(syntax.marks ?? []), ...(syntax.atoms ?? [])].some(rule => rule.kind === 'tag');
@@ -310,7 +364,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
   const blocks: CompiledBlockRule[] = (syntax.blocks ?? []).map((rule: BlockRule, index) => {
     const where = `blocks[${index}] (${rule.kind} rule of "${rule.block}")`;
     const fail = failer(name, where);
-    const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {} };
+    const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {}, readOnly: !!rule.readOnly };
     if (rule.kind === 'comment') {
       if (!rule.namespace || !/^[A-Za-z][\w-]*$/.test(rule.namespace)) fail('its namespace must be a word');
       const known = rule.block === '*' ? [] : blockAttrs(rule.block, where);
@@ -366,8 +420,20 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
             attrs: rule.container.attrs ?? {},
             separator: compileSeparator(rule.container.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines),
             numbering: rule.container.numbering,
+            byForm: !!rule.container.byForm,
           };
         }
+        let interrupt: RegExp | undefined;
+        if (rule.interrupt !== undefined) {
+          try {
+            interrupt = new RegExp(rule.interrupt, 'yu');
+          } catch (error) {
+            fail(`its interrupt is not a valid regular expression (${(error as Error).message})`);
+          }
+        }
+        if (rule.closing !== undefined && ([...rule.closing].length !== 1 || content !== 'inline')) fail('closing must be one character, on a block with inline content');
+        if (rule.indentToContent && content !== 'blocks') fail('indentToContent needs block content');
+        if (rule.lazy && content !== 'blocks') fail('lazy needs block content');
         return {
           ...base,
           kind: 'prefix',
@@ -377,9 +443,40 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
           repeat,
           content,
           continuation: rule.continuation,
+          indentToContent: !!rule.indentToContent,
+          lazy: !!rule.lazy,
+          interrupt,
+          closing: rule.closing,
           separator: compileSeparator(rule.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines),
           container,
         };
+      }
+      case 'underline': {
+        textOnly(where, 'underline');
+        if (!info.textblock) fail(`"${rule.block}" is not a textblock`);
+        if (!known.includes(rule.attr)) fail(`the attribute "${rule.attr}" is not an attribute of the block`);
+        const chars = new Map(Object.entries(rule.chars));
+        if (!chars.size || [...chars.keys()].some(char => [...char].length !== 1)) fail('chars must name underline characters, one character each');
+        return { ...base, kind: 'underline', rule, block: rule.block, attr: rule.attr, chars };
+      }
+      case 'line': {
+        textOnly(where, 'line');
+        if (info.content || info.textblock) fail(`"${rule.block}" is not a leaf: it cannot be written as a line`);
+        let read: RegExp;
+        try {
+          read = new RegExp(`(?:${rule.read ?? escapeRegExp(rule.line)})[ \\t]*(?=\\n|$)`, 'yu');
+        } catch (error) {
+          return fail(`its read form is not a valid regular expression (${(error as Error).message})`);
+        }
+        read.lastIndex = 0;
+        if (!rule.line || !read.test(rule.line)) fail('its read form does not read its written line');
+        return { ...base, kind: 'line', rule, block: rule.block, line: rule.line, read };
+      }
+      case 'indent': {
+        textOnly(where, 'indent');
+        if (!info.textblock) fail(`"${rule.block}" is not a textblock`);
+        if (!rule.indent || /[^ \t]/.test(rule.indent)) fail('the indent must be spaces and tabs');
+        return { ...base, kind: 'indent', rule, block: rule.block, width: rule.indent.replace(/\t/g, '    ').length };
       }
       case 'fence': {
         textOnly(where, 'fence');
@@ -444,7 +541,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     const fail = failer(name, where);
     const known = markAttrs(rule.mark, where);
     checkFixed(rule.attrs, known, where);
-    const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {} };
+    const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {}, readOnly: !!rule.readOnly };
     switch (rule.kind) {
       case 'delimiter': {
         textOnly(where, 'delimiter');
@@ -457,12 +554,14 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
       case 'template': {
         textOnly(where, 'template');
         const forms = [{ open: rule.open, close: rule.close }, ...(rule.alternatives ?? [])].map(form => {
-          const open = template(form.open, where, known, { patterns: rule.patterns });
-          const close = template(form.close, where, known, { patterns: rule.patterns });
+          const patterns = { ...rule.patterns, ...('patterns' in form ? form.patterns : undefined) };
+          const open = template(form.open, where, known, { patterns });
+          const close = template(form.close, where, known, { patterns });
           if (!open.head || !close.head) fail('a mark template must start with literal text, opening and closing');
           return { open, close };
         });
-        return { ...base, kind: 'template', rule, mark: rule.mark, forms, raw: rule.content === 'raw' };
+        if (rule.textAttr && (rule.content !== 'raw' || !known.includes(rule.textAttr))) fail('textAttr needs raw content and an attribute of the mark');
+        return { ...base, kind: 'template', rule, mark: rule.mark, forms, raw: rule.content === 'raw', textAttr: rule.textAttr };
       }
       case 'tag': {
         const attrMap = compileAttrMap(rule.attrMap);
@@ -483,11 +582,13 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     if (!info) return fail(`the schema has no atom "${rule.atom}"`);
     const known = Object.keys(info.attrs);
     checkFixed(rule.attrs, known, where);
-    const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {} };
+    const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {}, readOnly: !!rule.readOnly };
     if (rule.kind === 'template') {
       textOnly(where, 'template');
       const forms = [rule.template, ...(rule.alternatives ?? [])].map(value => {
-        const compiled = template(value, where, known, { patterns: rule.patterns });
+        const compiled = template(typeof value === 'string' ? value : value.template, where, known, {
+          patterns: { ...rule.patterns, ...(typeof value === 'string' ? undefined : value.patterns) },
+        });
         if (!compiled.head) fail('an atom template must start with literal text');
         return compiled;
       });

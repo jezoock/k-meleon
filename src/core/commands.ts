@@ -83,7 +83,10 @@ export type KeyBinding = CommandId | { command: CommandId; args?: CommandArgs };
 /** Key bindings, by chord. */
 export type KeyBindings = Readonly<Record<KeyChord, KeyBinding>>;
 
-/** A group of the match of an input rule, as an attribute value: its text, as a number, or its length (`###` → 3). */
+/**
+ * A group of the match of an input rule, as an attribute value: its text, as a number, or its length (`###` → 3). A group
+ * that matched nothing leaves the attribute at its default.
+ */
 export interface MatchGroup {
   group: number;
   as?: 'string' | 'number' | 'length';
@@ -102,6 +105,12 @@ export type InputRule = {
   in?: readonly string[];
   /** Attributes of the result; values may be groups of the match. */
   attrs?: Readonly<Record<string, JsonValue | MatchGroup>>;
+  /**
+   * What triggers it: `'text'` (default), a typed character that completes the match, or `'enter'`, the Enter key pressed with
+   * the caret after text that matches (a code fence: ```` ```js ````, Enter). The conversion then takes the place of the line
+   * break. Backspace right after undoes either.
+   */
+  trigger?: 'text' | 'enter';
 } & (
   | { /** The textblock becomes this block (`# ` → heading). */ setBlock: string }
   | { /** The textblock is wrapped in this block (`- ` → bullet list). */ wrap: string }

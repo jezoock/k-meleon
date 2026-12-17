@@ -17,6 +17,7 @@ import { MarkupReader, MarkupWriter } from './markup';
 import type { BlockInfo, Draft } from './model';
 
 import { SyntaxDefinitionError } from './errors';
+import { trimEnd, trimStart } from './trim';
 
 export { compileSyntax } from './compile';
 export { SyntaxDefinitionError } from './errors';
@@ -141,7 +142,7 @@ const readDrafts = (syntax: CompiledSyntax, source: string, options: SyntaxOptio
   let position = 0;
   const readBetween = (part: string) => {
     // The line ends between the comments and the blocks around them are not blocks.
-    const trimmed = part.replace(/^\n+|\n+$/g, '');
+    const trimmed = trimEnd(trimStart(part, '\n'), '\n');
     if (trimmed.trim()) drafts.push(...readSource(trimmed));
   };
   for (const segment of segments) {

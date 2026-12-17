@@ -8,7 +8,18 @@
 
 import type { Attrs, JsonValue, KmElementNode, KmNode, KmTextNode } from '../index';
 import { readInline, writeInline } from './inline';
-import type { CompiledBlockRule, CompiledFenceRule, CompiledPrefixRule, CompiledSeparator, CompiledSyntax, CompiledTemplateBlockRule } from './compile';
+import { closingRun, trimEnd } from './trim';
+import type {
+  CompiledBlockRule,
+  CompiledFenceRule,
+  CompiledIndentRule,
+  CompiledLineRule,
+  CompiledPrefixRule,
+  CompiledSeparator,
+  CompiledSyntax,
+  CompiledTemplateBlockRule,
+  CompiledUnderlineRule,
+} from './compile';
 import type { BlockInfo, Draft } from './model';
 
 interface Read {
@@ -108,9 +119,18 @@ export class TextReader {
     };
     const skip = () => {
       for (;;) {
+        // A line of spaces (tried first: searching a separator from each of a thousand such lines reads the rest each time).
+        const spaces = (source[position] === ' ' || source[position] === '\t') && separator.absorbs && (position === 0 || source[position - 1] === '\n');
+        const blankLine = () => position < length && (position === 0 || source[position - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(source.slice(position, position + 80));
         if (ignoreNewlines && source[position] === '\n') position++;
-        else if (separator.absorbs && separatorAt() !== -1) position = separatorAt();
-        else return;
+        else if (spaces && blankLine()) {
+          const newline = source.indexOf('\n', position);
+          position = newline === -1 ? length : newline + 1;
+        } else if (separator.absorbs && separatorAt() !== -1) position = separatorAt();
+        else if (separator.absorbs && blankLine()) {
+          const newline = source.indexOf('\n', position);
+          position = newline === -1 ? length : newline + 1;
+        } else return;
       }
     };
     skip();
@@ -128,7 +148,7 @@ export class TextReader {
         if (position >= length && !separator.terminates && !separator.absorbs) drafts.push({ type: this.syntax.defaultBlock });
       } else if (source[position] === '\n') {
         position++;
-        if (ignoreNewlines) skip();
+        skip();
       } else if (position === start) position++;
     }
     return drafts;
@@ -165,8 +185,12 @@ export class TextReader {
     return result;
   }
 
-  /** Whether block syntax starts at a line start (a rule reads it): it ends a default block before it. */
-  startsBlock(source: string, at: number, depth: number): number {
+  /**
+   * Whether block syntax starts at a line start (a rule reads it): the length of what it starts with, or -1. With `interrupting`
+   * (the line follows a line of a paragraph), a rule with an `interrupt` test only counts when the line passes it, and a block
+   * of indented lines does not.
+   */
+  startsBlock(source: string, at: number, depth: number, interrupting = true): number {
     if (depth >= this.syntax.maxDepth || at >= source.length) return -1;
     const indent = indentation(source, at);
     const start = at + indent;
@@ -176,11 +200,20 @@ export class TextReader {
           for (const form of rule.forms) {
             form.regex.lastIndex = start;
             const match = form.regex.exec(source);
-            if (match) return indent + Math.max(1, match[0].length);
+            if (!match) continue;
+            if (interrupting && rule.interrupt) {
+              rule.interrupt.lastIndex = start;
+              if (!rule.interrupt.test(source.slice(0, lineEnd(source, start)))) continue;
+            }
+            return indent + Math.max(1, match[0].length);
           }
           break;
         case 'fence':
           for (const fence of rule.fences) if (source.startsWith(fence, start) && opensFence(source, start, fence)) return indent + fence.length;
+          break;
+        case 'line':
+          rule.read.lastIndex = start;
+          if (rule.read.test(source)) return indent + 1;
           break;
         case 'template':
           for (const form of rule.forms) if (form.open.match(source, start)) return indent + form.open.head.length;
@@ -192,6 +225,25 @@ export class TextReader {
     return -1;
   }
 
+  /** The underline rule and the value that the line at a position is an underline of (after up to three spaces), or `null`. */
+  private underlineAt(source: string, at: number): { rule: CompiledUnderlineRule; value: JsonValue } | null {
+    const start = at + indentation(source, at);
+    const char = source[start];
+    for (const rule of this.syntax.blocks) {
+      if (rule.kind !== 'underline' || !rule.chars.has(char)) continue;
+      let end = start;
+      while (source[end] === char) end++;
+      const stop = lineEnd(source, end);
+      if (!source.slice(end, stop).trim()) return { rule, value: rule.chars.get(char) as JsonValue };
+    }
+    return null;
+  }
+
+  /** Whether a line is an underline of a block (a setext underline): what a thematic break written right after a paragraph would be read as. */
+  isUnderline(line: string): boolean {
+    return this.underlineAt(line, 0) !== null;
+  }
+
   private readBlock(source: string, position: number, separator: CompiledSeparator, depth: number): Read {
     if (depth < this.syntax.maxDepth) {
       const atLineStart = position === 0 || source[position - 1] === '\n';
@@ -200,6 +252,8 @@ export class TextReader {
         let read: Read | null = null;
         if (rule.kind === 'prefix') read = rule.container ? this.readContainer(rule, source, start, depth) : this.readPrefix(rule, source, start, depth);
         else if (rule.kind === 'fence') read = this.readFence(rule, source, start);
+        else if (rule.kind === 'line') read = this.readLine(rule, source, start);
+        else if (rule.kind === 'indent') read = atLineStart ? this.readIndent(rule, source, position) : null;
         else if (rule.kind === 'template') read = this.readTemplate(rule, source, start, depth);
         if (read) return read;
       }
@@ -210,16 +264,88 @@ export class TextReader {
   private readDefault(source: string, position: number, separator: CompiledSeparator, depth: number): Read {
     const next = this.nextSeparator(source, position, separator);
     let end = next.at === -1 ? source.length : next.at;
+    let underline: { rule: CompiledUnderlineRule; value: JsonValue } | null = null;
+    let after = end;
     if (!this.syntax.whitespace.ignoreNewlines) {
       for (let at = source.indexOf('\n', position); at !== -1 && at < end; at = source.indexOf('\n', at + 1)) {
+        // The line after the text is an underline: the text is a block of the rule (a setext heading).
+        const found = this.underlineAt(source, at + 1);
+        if (found && at + 1 < end) {
+          underline = found;
+          end = at;
+          after = lineEnd(source, at + 1);
+          break;
+        }
         if (this.startsBlock(source, at + 1, depth) !== -1) {
           end = at;
+          after = end;
           break;
         }
       }
     }
+    if (underline) {
+      const info = this.syntax.model.blocks.get(underline.rule.block) as BlockInfo;
+      return {
+        drafts: [
+          { type: info.name, attrs: { ...underline.rule.attrs, [underline.rule.attr]: underline.value }, content: readInline(this.syntax, info, source.slice(position, end)) },
+        ],
+        end: after,
+      };
+    }
     const info = this.syntax.model.blocks.get(this.syntax.defaultBlock) as BlockInfo;
     return { drafts: [{ type: info.name, content: readInline(this.syntax, info, source.slice(position, end)) }], end };
+  }
+
+  private readLine(rule: CompiledLineRule, source: string, start: number): Read | null {
+    rule.read.lastIndex = start;
+    const match = rule.read.exec(source);
+    if (!match) return null;
+    return { drafts: [{ type: rule.block, attrs: { ...rule.attrs } }], end: start + match[0].length };
+  }
+
+  /** Lines indented by the rule's width (or blank), from a line start: the block of raw lines, without the indentation. */
+  private readIndent(rule: CompiledIndentRule, source: string, position: number): Read | null {
+    /** The indentation of a line in columns (a tab is four), and where its text starts. */
+    const columns = (at: number) => {
+      let width = 0;
+      let i = at;
+      for (; source[i] === ' ' || source[i] === '\t'; i++) width = source[i] === '\t' ? width + 4 - (width % 4) : width + 1;
+      return { width, text: i };
+    };
+    const first = columns(position);
+    if (first.width < rule.width || first.text >= source.length || source[first.text] === '\n') return null;
+    const lines: string[] = [];
+    let end = position;
+    let at = position;
+    for (;;) {
+      const stop = lineEnd(source, at);
+      const { width, text } = columns(at);
+      const blank = text >= stop;
+      if (!blank && width < rule.width) break;
+      // Without the indentation: its columns, and what is left of a tab that was cut.
+      let removed = 0;
+      let i = at;
+      let rest = '';
+      for (; i < stop && removed < rule.width; i++) {
+        const c = source[i];
+        if (c === ' ') removed++;
+        else if (c === '\t') {
+          const size = 4 - (removed % 4);
+          if (removed + size > rule.width) rest = ' '.repeat(removed + size - rule.width);
+          removed += size;
+        } else break;
+      }
+      lines.push(rest + source.slice(i, stop));
+      if (!blank) end = stop;
+      if (stop >= source.length) break;
+      at = stop + 1;
+    }
+    // The blank lines at the end are not part of the block.
+    let last = lines.length - 1;
+    while (last >= 0 && !lines[last].trim()) last--;
+    const kept = lines.slice(0, last + 1);
+    const text = this.syntax.escapes.raw.read(kept.join('\n'));
+    return { drafts: [{ type: rule.block, attrs: { ...rule.attrs }, content: text ? [{ type: 'text', text }] : [] }], end };
   }
 
   /** The attributes of a prefix match, or `null` when they are not valid. */
@@ -234,14 +360,14 @@ export class TextReader {
     return { ...rule.attrs, ...raw } as Record<string, JsonValue>;
   }
 
-  /** A prefix block at a position: the rule's block, its attributes, its number (`{n}`) and where its marker ends. */
-  private matchPrefix(rule: CompiledPrefixRule, source: string, start: number): { attrs: Record<string, JsonValue>; n?: string; end: number } | null {
-    for (const form of rule.forms) {
+  /** A prefix block at a position: the rule's block, its attributes, its number (`{n}`), the form that matched and where its marker ends. */
+  private matchPrefix(rule: CompiledPrefixRule, source: string, start: number): { attrs: Record<string, JsonValue>; n?: string; end: number; form: number } | null {
+    for (const [index, form] of rule.forms.entries()) {
       form.regex.lastIndex = start;
       const match = form.regex.exec(source);
       if (!match) continue;
       const attrs = this.prefixAttrs(rule, form, match);
-      if (attrs) return { attrs, n: match.groups?.n, end: start + match[0].length };
+      if (attrs) return { attrs, n: match.groups?.n, end: start + match[0].length, form: index };
     }
     return null;
   }
@@ -249,24 +375,60 @@ export class TextReader {
   private readPrefix(rule: CompiledPrefixRule, source: string, start: number, depth: number): Read | null {
     const marker = this.matchPrefix(rule, source, start);
     if (!marker) return null;
-    return this.readPrefixContent(rule, source, marker.end, marker.attrs, depth);
+    return this.readPrefixContent(rule, source, start, marker.end, marker.attrs, depth);
   }
 
-  private readPrefixContent(rule: CompiledPrefixRule, source: string, from: number, attrs: Record<string, JsonValue>, depth: number): Read {
+  /**
+   * The content of a prefix block, from where its marker ends; `lineStart` is where the marker starts: the indentation of the
+   * continuation lines (`indentToContent`) counts from there.
+   */
+  private readPrefixContent(rule: CompiledPrefixRule, source: string, markerStart: number, from: number, attrs: Record<string, JsonValue>, depth: number): Read {
     const info = this.syntax.model.blocks.get(rule.block) as BlockInfo;
     let end = lineEnd(source, from);
-    if (rule.content === 'inline') return { drafts: [{ type: rule.block, attrs, content: readInline(this.syntax, info, source.slice(from, end)) }], end };
-    const lines = [source.slice(from, end)];
-    const continuation = rule.continuation;
-    if (continuation !== undefined) {
-      const trimmed = continuation.replace(/[ \t]+$/, '');
-      const strip = (line: string): string | null => {
-        if (line.startsWith(continuation)) return line.slice(continuation.length);
+    if (rule.content === 'inline') {
+      let line = source.slice(from, end);
+      if (rule.closing) {
+        const closing = closingRun(line, rule.closing);
+        if (closing) line = line.slice(0, closing.before);
+      }
+      return { drafts: [{ type: rule.block, attrs, content: readInline(this.syntax, info, line) }], end };
+    }
+    let first = source.slice(from, end);
+    let continuation = rule.continuation;
+    if (rule.indentToContent) {
+      // The content starts after the marker and up to four spaces; with more, one space belongs to the marker and the rest is content.
+      const lineStart = source.lastIndexOf('\n', markerStart - 1) + 1;
+      const spaces = /^ */.exec(first)?.[0].length ?? 0;
+      const blank = !first.trim();
+      const extra = blank || spaces >= 4 ? 0 : spaces;
+      const markerWidth = from - lineStart + (blank && source[from - 1] !== ' ' ? 1 : 0);
+      continuation = ' '.repeat(markerWidth + extra);
+      first = first.slice(extra);
+    }
+    const lines = [first];
+    // A list item can begin with one blank line, not two: the item is empty.
+    let emptyStart = false;
+    if (rule.indentToContent && !first.trim() && source[end] === '\n') {
+      const next = lineEnd(source, end + 1);
+      if (!source.slice(end + 1, next).trim()) emptyStart = true;
+    }
+    if (continuation !== undefined && !emptyStart) {
+      const trimmed = trimEnd(continuation);
+      // A marker with an alternative that is its bare form (`>` for `> `) also continues the block without the space.
+      const bare = !!trimmed && rule.forms.some(form => form.template.source === trimmed);
+      const strip = (text: string): string | null => {
+        // A marker may be indented by up to three spaces.
+        const line = trimmed ? text.slice(indentation(text, 0)) : text;
+        if (line.startsWith(continuation as string)) return line.slice((continuation as string).length);
+        if (bare && line.startsWith(trimmed)) return line.slice(trimmed.length);
         // A blank line of the block: the marker without the whitespace after it (`>` alone). As `>text` does not start the
         // block, it does not continue it either.
         if (trimmed && line.startsWith(trimmed) && !line.slice(trimmed.length).trim()) return '';
         return null;
       };
+      // What the lines so far end in, tracked line by line (a lazy line continues text), never by reading them again.
+      let state: 'text' | 'closed' | 'unknown' = 'closed';
+      let resolved = 0;
       let at = end;
       while (at < source.length && source[at] === '\n') {
         const start = at + 1;
@@ -277,6 +439,19 @@ export class TextReader {
           lines.push(stripped);
           at = end = stop;
           continue;
+        }
+        // A lazy continuation line: text that follows a line of a paragraph of the block, and starts no block.
+        // A line that starts another item of the same list is not one: nor is any block start.
+        const sibling = rule.container ? this.matchPrefix(rule, source, start + indentation(source, start)) : null;
+        if (rule.lazy && !sibling && line.trim() && lines[lines.length - 1].trim() && this.startsBlock(source, start, depth + 1) === -1) {
+          // What the lines added since the last time end in (each line is looked at once, and only when a lazy line asks).
+          for (; resolved < lines.length; resolved++) state = this.lineState(lines[resolved], state, rule, depth);
+          if (state === 'unknown') state = this.endsInText(lines, rule, depth) ? 'text' : 'unknown';
+          if (state === 'text') {
+            lines.push(line);
+            at = end = stop;
+            continue;
+          }
         }
         if (trimmed || line.trim()) break;
         // Blank lines belong to the block when a continuation line follows them.
@@ -298,6 +473,49 @@ export class TextReader {
     return { drafts: [{ type: rule.block, attrs, content }], end };
   }
 
+  /**
+   * What lines end in once a line is added, from the state before it: `'text'` (a paragraph is open: a lazy line continues it),
+   * `'closed'` (a block that is complete, or a blank line), or `'unknown'` (code, where only reading the lines again tells).
+   * A line is read alone only when it starts a block, so that the work does not grow with the lines before it.
+   */
+  private lineState(line: string, previous: 'text' | 'closed' | 'unknown', rule: CompiledPrefixRule, depth: number): 'text' | 'closed' | 'unknown' {
+    if (!line.trim()) return previous === 'unknown' ? 'unknown' : 'closed';
+    // Reading one line to know what it starts reads the blocks nested in it too: they have no lines after it, so no lazy line to tell.
+    if (previous === 'unknown' || this.probing) return 'unknown';
+    if (previous === 'text') {
+      if (this.isUnderline(line.split('\n')[0])) return 'closed';
+      if (this.startsBlock(line, 0, depth + 1) === -1) return 'text';
+    }
+    this.probing++;
+    let draft: Draft | undefined;
+    try {
+      draft = this.readBlocks(line, rule.separator, depth + 1).pop();
+    } finally {
+      this.probing--;
+    }
+    while (draft) {
+      if (draft.type === this.syntax.defaultBlock) return 'text';
+      const info = this.syntax.model.blocks.get(draft.type);
+      if (info?.textblock) return info.code ? 'unknown' : 'closed';
+      if (!draft.content?.length) return 'closed';
+      draft = draft.content[draft.content.length - 1];
+    }
+    return 'closed';
+  }
+
+  /** How many single-line reads of `lineState()` are running. */
+  private probing = 0;
+
+  /** Whether the blocks read from some lines end in a paragraph (the default block): what a lazy continuation line continues. */
+  private endsInText(lines: string[], rule: CompiledPrefixRule, depth: number): boolean {
+    let draft: Draft | undefined = this.readBlocks(lines.join('\n'), rule.separator, depth + 1).pop();
+    while (draft && draft.type !== this.syntax.defaultBlock) {
+      if (this.syntax.model.blocks.get(draft.type)?.textblock) return false;
+      draft = draft.content?.[draft.content.length - 1];
+    }
+    return !!draft;
+  }
+
   /** Items of one rule that follow each other across the container separator, in their container (a list). */
   private readContainer(rule: CompiledPrefixRule, source: string, start: number, depth: number): Read | null {
     const container = rule.container as NonNullable<CompiledPrefixRule['container']>;
@@ -306,15 +524,19 @@ export class TextReader {
     const items: Draft[] = [];
     let marker: ReturnType<TextReader['matchPrefix']> = first;
     let end = start;
+    let itemStart = start;
     while (marker) {
-      const item = this.readPrefixContent(rule, source, marker.end, marker.attrs, depth + 1);
+      const item = this.readPrefixContent(rule, source, itemStart, marker.end, marker.attrs, depth + 1);
       items.push(...item.drafts);
       end = item.end;
       container.separator.at.lastIndex = end;
       const match = container.separator.at.exec(source);
       if (!match || !match[0].length) break;
       const next = end + match[0].length;
-      marker = this.matchPrefix(rule, source, next + (next === 0 || source[next - 1] === '\n' ? indentation(source, next) : 0));
+      itemStart = next + (next === 0 || source[next - 1] === '\n' ? indentation(source, next) : 0);
+      marker = this.matchPrefix(rule, source, itemStart);
+      // Another form of the marker starts another list.
+      if (marker && container.byForm && marker.form !== first.form) marker = null;
     }
     const attrs: Record<string, JsonValue> = { ...container.attrs };
     if (container.numbering && first.n !== undefined) attrs[container.numbering] = first.n;
@@ -346,7 +568,14 @@ export class TextReader {
           break;
         }
       }
-      const raw = openEnd >= source.length ? '' : source.slice(openEnd + 1, Math.max(openEnd + 1, contentEnd));
+      let raw = openEnd >= source.length ? '' : source.slice(openEnd + 1, Math.max(openEnd + 1, contentEnd));
+      // The lines of the block lose as much indentation as the opening fence has.
+      const indent = start - (source.lastIndexOf('\n', start - 1) + 1);
+      if (indent > 0 && raw)
+        raw = raw
+          .split('\n')
+          .map(line => line.slice(Math.min(indent, /^ */.exec(line)?.[0].length ?? 0)))
+          .join('\n');
       const attrs: Record<string, JsonValue> = { ...rule.attrs };
       if (rule.info && info) attrs[rule.info] = this.syntax.escapes.attribute.read(info);
       const text = this.syntax.escapes.raw.read(raw);
@@ -447,6 +676,13 @@ export class TextReader {
 
 // Writing
 
+/** A block written: its text, and the container it was written as, if one (the form of its marker). */
+interface Written {
+  text: string;
+  node: KmElementNode;
+  container?: { rule: CompiledPrefixRule; form: number };
+}
+
 /** Writes blocks in text mode. */
 export class TextWriter {
   private readonly syntax: CompiledSyntax;
@@ -457,19 +693,38 @@ export class TextWriter {
     this.reader = reader;
   }
 
+  /** The container rule and form the last container written used (read right after `writeBlock()` by `writeParts()`). */
+  private lastContainer: { rule: CompiledPrefixRule; form: number } | undefined;
+
   /** Blocks, separated by a separator. */
   writeBlocks(nodes: readonly KmNode[], separator: CompiledSeparator, depth: number): string {
-    return this.join(this.writeParts(nodes, separator, depth), separator, true);
+    return this.join(this.writeParts(nodes, separator, depth), separator, true, depth);
   }
 
-  /** Written blocks joined by a separator, and ended by it when it ends blocks (and `terminate`). */
-  private join(parts: string[], separator: CompiledSeparator, terminate: boolean): string {
+  /**
+   * Written blocks joined by a separator, and ended by it when it ends blocks (and `terminate`). A tight separator joins a
+   * paragraph and a block that starts with block syntax that ends a paragraph.
+   */
+  private join(parts: Written[], separator: CompiledSeparator, terminate: boolean, depth: number): string {
     if (separator.absorbs && parts.length > 1) {
       // Two separators in a row read as one: a block written as nothing (an empty paragraph) cannot be between two others.
-      const kept = parts.filter(part => /\S/.test(part));
+      const kept = parts.filter(part => /\S/.test(part.text));
       parts = kept.length ? kept : parts.slice(0, 1);
     }
-    return parts.join(separator.write) + (terminate && separator.terminates && parts.length ? separator.write : '');
+    let out = '';
+    parts.forEach((part, index) => {
+      if (index) {
+        const previous = parts[index - 1];
+        const tight =
+          separator.tight !== undefined &&
+          previous.node.type === this.syntax.defaultBlock &&
+          this.reader.startsBlock(part.text, 0, depth, true) !== -1 &&
+          !this.reader.isUnderline(part.text.split('\n')[0]);
+        out += tight ? separator.tight : separator.write;
+      }
+      out += part.text;
+    });
+    return out + (terminate && separator.terminates && parts.length ? separator.write : '');
   }
 
   /**
@@ -477,24 +732,27 @@ export class TextWriter {
    * syntax reads) gives its blocks, in its place: iteratively, as a document given to write can be nested deeper than the
    * stack allows. The blocks written with a syntax nest no deeper than `maxDepth`.
    */
-  private writeParts(nodes: readonly KmNode[], separator: CompiledSeparator, depth: number): string[] {
-    const parts: string[] = [];
+  private writeParts(nodes: readonly KmNode[], separator: CompiledSeparator, depth: number): Written[] {
+    const parts: Written[] = [];
     const pending = nodes.slice().reverse() as KmElementNode[];
     while (pending.length) {
       const node = pending.pop() as KmElementNode;
-      const written = this.writeBlock(node, separator, depth);
-      if (written !== null) parts.push(written);
+      const previous = parts[parts.length - 1];
+      this.lastContainer = undefined;
+      const written = this.writeBlock(node, separator, depth, previous);
+      if (written !== null) parts.push({ text: written, node, container: this.lastContainer });
       else for (let i = (node.content?.length ?? 0) - 1; i >= 0; i--) pending.push((node.content as KmElementNode[])[i]);
     }
     return parts;
   }
 
   /** A block written with its syntax, or as the default block; `null` for one that holds blocks and has no syntax here. */
-  private writeBlock(node: KmElementNode, separator: CompiledSeparator, depth: number): string | null {
+  private writeBlock(node: KmElementNode, separator: CompiledSeparator, depth: number, previous?: Written): string | null {
     const info = this.syntax.model.blocks.get(node.type);
     if (depth < this.syntax.maxDepth && info) {
       for (const rule of this.syntax.blocks) {
-        const written = this.writeRule(rule, node, info, depth);
+        if (rule.readOnly) continue;
+        const written = this.writeRule(rule, node, info, depth, previous);
         if (written !== null) return written;
       }
     }
@@ -502,13 +760,30 @@ export class TextWriter {
     return null;
   }
 
-  private writeRule(rule: CompiledBlockRule, node: KmElementNode, info: BlockInfo, depth: number): string | null {
+  private writeRule(rule: CompiledBlockRule, node: KmElementNode, info: BlockInfo, depth: number, previous?: Written): string | null {
     const attrs = node.attrs ?? {};
     switch (rule.kind) {
       case 'prefix': {
-        if (rule.container && rule.container.block === node.type && sameAttrs(rule.container.attrs, attrs)) return this.writeContainer(rule, node, depth);
+        if (rule.container && rule.container.block === node.type && sameAttrs(rule.container.attrs, attrs)) return this.writeContainer(rule, node, depth, previous);
         if (rule.block !== node.type || !sameAttrs(rule.attrs, attrs)) return null;
-        return this.writeItem(rule, node, depth, undefined);
+        return this.writeItem(rule, node, depth, undefined, 0);
+      }
+      case 'line':
+        return rule.block === node.type && sameAttrs(rule.attrs, attrs) ? rule.line : null;
+      case 'underline': {
+        const value = attrs[rule.attr];
+        const char = [...rule.chars].find(([, candidate]) => JSON.stringify(candidate) === JSON.stringify(value))?.[0];
+        if (rule.block !== node.type || !sameAttrs(rule.attrs, attrs) || char === undefined) return null;
+        return `${this.writeTextblock(info, node.content ?? [], { blockStart: true, lineStart: (line, interrupting) => this.reader.startsBlock(line, 0, depth, interrupting) })}\n${char.repeat(3)}`;
+      }
+      case 'indent': {
+        if (rule.block !== node.type || !sameAttrs(rule.attrs, attrs)) return null;
+        const text = (node.content ?? []).map(child => this.syntax.model.textOf(child as Draft)).join('');
+        return this.syntax.escapes.raw
+          .write(text)
+          .split('\n')
+          .map(line => (line ? rule.rule.indent + line : line))
+          .join('\n');
       }
       case 'fence': {
         if (rule.block !== node.type || !sameAttrs(rule.attrs, attrs)) return null;
@@ -545,22 +820,26 @@ export class TextWriter {
     }
   }
 
-  private writeContainer(rule: CompiledPrefixRule, node: KmElementNode, depth: number): string {
+  private writeContainer(rule: CompiledPrefixRule, node: KmElementNode, depth: number, previous?: Written): string {
     const container = rule.container as NonNullable<CompiledPrefixRule['container']>;
     const start = container.numbering ? Number(node.attrs?.[container.numbering] ?? 1) : 1;
-    return (node.content ?? [])
+    // A list that follows another one of the same rule is written with the next form of the marker, or they would read as one.
+    const form = container.byForm && previous?.container?.rule === rule ? (previous.container.form + 1) % rule.forms.length : 0;
+    const text = (node.content ?? [])
       .map((item, index) =>
         item.type === rule.block
-          ? this.writeItem(rule, item as KmElementNode, depth + 1, (Number.isFinite(start) ? start : 1) + index)
-          : this.join(this.writeParts([item], rule.separator, depth + 1), rule.separator, false),
+          ? this.writeItem(rule, item as KmElementNode, depth + 1, (Number.isFinite(start) ? start : 1) + index, form)
+          : this.join(this.writeParts([item], rule.separator, depth + 1), rule.separator, false, depth + 1),
       )
       .join(container.separator.write);
+    this.lastContainer = { rule, form };
+    return text;
   }
 
   /** A block written with its prefix: on one line (inline content), or with its blocks on continuation lines. */
-  private writeItem(rule: CompiledPrefixRule, node: KmElementNode, depth: number, n: number | undefined): string {
+  private writeItem(rule: CompiledPrefixRule, node: KmElementNode, depth: number, n: number | undefined, form: number): string {
     const attrs = node.attrs ?? {};
-    const template = rule.forms[0].template;
+    const template = rule.forms[form].template;
     let prefix = template.fill({ ...attrs, n: n ?? 1 }) ?? template.source.replace(/\{[A-Za-z][\w-]*\}/g, '');
     if (rule.repeat) {
       // The first character of the prefix, repeated: `###` for a level 3.
@@ -568,13 +847,22 @@ export class TextWriter {
       prefix = rule.repeat.char.repeat((Number.isInteger(count) ? Math.min(rule.repeat.max, Math.max(rule.repeat.min, count)) : rule.repeat.min) - 1) + prefix;
     }
     const info = this.syntax.model.blocks.get(rule.block) as BlockInfo;
-    if (rule.content === 'inline') return prefix + this.writeTextblock(info, node.content ?? [], { blockStart: false, flatten: true });
+    if (rule.content === 'inline') {
+      let text = this.writeTextblock(info, node.content ?? [], { blockStart: false, flatten: true });
+      // A run of the closing character that ends the text would read as a closing sequence: its first character is escaped.
+      const escape = this.syntax.escapes.text.prefix;
+      if (rule.closing && escape && this.syntax.escapes.text.chars.has(rule.closing)) {
+        const run = closingRun(text, rule.closing);
+        if (run) text = `${text.slice(0, run.runStart)}${escape}${text.slice(run.runStart, run.runEnd)}`;
+      }
+      return prefix + text;
+    }
     const body = this.writeBlocks(node.content ?? [], rule.separator, depth + 1);
     const lines = body.split('\n');
     // Blank lines that end the block are not its own: an empty paragraph cannot end it.
     while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
-    const continuation = rule.continuation ?? '';
-    const blank = continuation.replace(/[ \t]+$/, '');
+    const continuation = rule.indentToContent ? ' '.repeat(prefix.length) : (rule.continuation ?? '');
+    const blank = trimEnd(continuation);
     return [prefix + lines[0], ...lines.slice(1).map(line => (line ? continuation + line : blank))].join('\n');
   }
 
@@ -588,7 +876,12 @@ export class TextWriter {
         : (node.content ?? [])
       : [];
     const fitted = model.fitInline(info, content as Draft[]);
-    const lineStart = (line: string) => this.reader.startsBlock(line, 0, depth);
+    const lineStart = (line: string, interrupting: boolean) =>
+      this.reader.startsBlock(line, 0, depth, interrupting) !== -1
+        ? this.reader.startsBlock(line, 0, depth, interrupting)
+        : interrupting && this.reader.isUnderline(line.split('\n')[0])
+          ? 1
+          : -1;
     let written = this.writeTextblock(info, fitted, { blockStart: true, lineStart });
     // A line end that would read as a separator (a blank line): the content is written on one line.
     if (separator.absorbs && written.includes('\n') && this.breaks(written, separator)) written = this.writeTextblock(info, fitted, { blockStart: true, lineStart, flatten: true });
@@ -597,7 +890,7 @@ export class TextWriter {
 
   /** Whether written content holds what reads as a separator (a blank line), or starts or ends with a line end. */
   private breaks(written: string, separator: CompiledSeparator): boolean {
-    if (/^[ \t]*\n|\n[ \t]*$/.test(written)) return true;
+    if (/^[ \t]*\n/.test(written) || trimEnd(written).endsWith('\n')) return true;
     separator.find.lastIndex = 0;
     for (let match = separator.find.exec(written); match; match = separator.find.exec(written)) {
       if (!match[0].length) {

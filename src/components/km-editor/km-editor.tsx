@@ -15,7 +15,7 @@ import type {
   TypeChangeDetail,
   ValueChangeDetail,
 } from '../../core';
-import { checkSyntax } from '../../core/format';
+import { checkSchema, checkSyntax } from '../../core/format';
 import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine, buildToolbarSpec } from '../../engine';
 import type { ContentChange, ContentSnapshot } from '../../engine';
@@ -394,9 +394,10 @@ export class KmEditor {
     const previous = this.activeType;
     if (type === previous) return;
     try {
+      checkSchema(type);
       checkSyntax(type);
     } catch (error) {
-      // A syntax the engine cannot honour: the type does not load, the editor keeps the one it has.
+      // A schema the engine would not render, or a syntax it cannot honour: the type does not load, the editor keeps the one it has.
       this.kmError.emit({
         code: 'type-load-failed',
         message: `The text type "${type.name}" could not be loaded: ${(error as Error).message} The editor keeps "${previous.name}".`,

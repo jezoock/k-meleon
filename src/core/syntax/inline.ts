@@ -14,6 +14,7 @@ import type { Attrs, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledDelimiterRule, CompiledSyntax, CompiledTemplateAtomRule, CompiledTemplateMarkRule, EmphasisChar } from './compile';
 import type { BlockInfo, Draft } from './model';
 import type { CompiledTemplate } from './templates';
+import { BLANKS, leadingWhitespace, trailingWhitespace, trimEnd as stripEnd, trimStart as stripStart } from './trim';
 
 const WHITESPACE = /^\s$/u;
 const PUNCTUATION = /^[\p{P}\p{S}]$/u;
@@ -72,6 +73,7 @@ export const inlineRules = (syntax: CompiledSyntax, block: BlockInfo): InlineRul
         heads.push(form.head);
       }
     }
+    if (rule.readOnly) continue;
     if ('mark' in rule) markRules.set(rule.mark, [...(markRules.get(rule.mark) ?? []), rule]);
     else atomRules.set(rule.atom, [...(atomRules.get(rule.atom) ?? []), rule]);
   }
@@ -153,6 +155,11 @@ type AnyTok = TextTok | AtomTok | RawTok | BoundaryTok | RunTok | OpenerTok;
 export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => {
   const { model, whitespace } = syntax;
   if (block.code) return source ? [{ type: 'text', text: syntax.escapes.raw.read(source) }] : [];
+  // Spaces and tabs at the start of a line, at the end of the content, and a single one before a line end, are not content.
+  if (whitespace.trimLines)
+    source = stripEnd(stripStart(source, BLANKS), BLANKS)
+      .replace(/\n[ \t]+/g, '\n')
+      .replace(/([^ \t\n])[ \t]\n/g, '$1\n');
   const rules = inlineRules(syntax, block);
   const escapes = syntax.escapes.text;
   const length = source.length;
@@ -183,6 +190,20 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
     if (ref.prev) ref.prev.next = node;
     else head = node;
     ref.prev = node;
+  };
+
+  /** The whitespace that ends the text so far (text tokens that are only spaces go). */
+  const trimEnd = () => {
+    while (tail && tail.kind === 'text') {
+      const trimmed = stripEnd(tail.text);
+      if (trimmed) {
+        tail.text = trimmed;
+        return;
+      }
+      tail = tail.prev as AnyTok | null;
+      if (tail) tail.next = null;
+      else head = null;
+    }
   };
 
   const softText = (text: string) => {
@@ -364,11 +385,11 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         const size = end - position;
         const close = nextRun(char, size, end);
         if (close === -1) return -(end + 1);
-        let text = source.slice(end, close);
-        if (text.length >= 2 && text.startsWith(' ') && text.endsWith(' ') && text.trim()) text = text.slice(1, -1);
+        // Line ends are spaces first, then one space on each side goes when both are there and the text is not only spaces.
+        let value = softText(syntax.escapes.raw.read(source.slice(end, close)));
+        if (value.length >= 2 && value.startsWith(' ') && value.endsWith(' ') && value.trim()) value = value.slice(1, -1);
         const mark = markOf(rule);
         if (!mark) return -(end + 1);
-        const value = softText(syntax.escapes.raw.read(text));
         if (value) append<RawTok>({ kind: 'raw', text: value, mark });
         return close + size;
       }
@@ -390,6 +411,8 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         if (!match || !model.validAttrs(info.attrs, match.values)) continue;
         const attrs = model.attrs(info.attrs, { ...rule.attrs, ...match.values });
         if (!attrs) continue;
+        // The spaces before a hard break (`foo   ` then a line end) are part of it.
+        if (whitespace.trimLines && /^[ \t]/.test(form.head)) trimEnd();
         append<AtomTok>({ kind: 'atom', draft: { type: rule.atom, attrs } });
         return match.end;
       }
@@ -402,7 +425,15 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         // Raw content: up to the first closing form.
         const { at, close } = rawCloseOf(form.close, match.end);
         if (!close) continue;
-        const mark = markOf(rule, { ...match.values, ...close.values });
+        const inner = source.slice(match.end, at);
+        // The text between is an attribute too (an autolink: its URL), where it matches the pattern of the attribute.
+        const textValues: Record<string, string> = {};
+        if (rule.textAttr) {
+          const pattern = rule.rule.patterns?.[rule.textAttr];
+          if (pattern !== undefined && !new RegExp(`^(?:${pattern})$`, 'u').test(inner)) continue;
+          textValues[rule.textAttr] = inner;
+        }
+        const mark = markOf(rule, { ...match.values, ...close.values, ...textValues });
         if (!mark) continue;
         const value = softText(syntax.escapes.raw.read(source.slice(match.end, at)));
         if (value) append<RawTok>({ kind: 'raw', text: value, mark });
@@ -481,8 +512,35 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
 
   // The tokens as drafts, with the marks of the boundaries around them.
   const drafts: Draft[] = [];
-  const stack: KmMark[] = [];
-  const marks = () => (stack.length ? stack.slice() : undefined);
+  // The marks around a token: one per type, the innermost (a mark excludes itself, so it replaces the outer one of its type; the
+  // result is the same as the whole stack's, but a thousand nested links are one mark, not a thousand copies of it).
+  const active: KmMark[] = [];
+  const nested = new Map<string, KmMark[]>();
+  const stack = {
+    begin(mark: KmMark) {
+      const list = nested.get(mark.type);
+      if (list) {
+        list.push(mark);
+        active[active.findIndex(other => other.type === mark.type)] = mark;
+      } else {
+        nested.set(mark.type, [mark]);
+        active.push(mark);
+      }
+    },
+    end(mark: KmMark) {
+      const list = nested.get(mark.type);
+      const index = list ? list.lastIndexOf(mark) : -1;
+      if (!list || index === -1) return;
+      list.splice(index, 1);
+      const at = active.findIndex(other => other.type === mark.type);
+      if (list.length) active[at] = list[list.length - 1];
+      else {
+        nested.delete(mark.type);
+        active.splice(at, 1);
+      }
+    },
+  };
+  const marks = () => (active.length ? active.slice() : undefined);
   for (let tok: AnyTok | null = head; tok; tok = tok.next as AnyTok | null) {
     switch (tok.kind) {
       case 'text':
@@ -495,19 +553,17 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         if (!tok.matched) drafts.push({ type: 'text', text: tok.source, marks: marks() });
         break;
       case 'raw':
-        drafts.push({ type: 'text', text: tok.text, marks: [...stack, tok.mark] });
+        drafts.push({ type: 'text', text: tok.text, marks: [...active, tok.mark] });
         break;
       case 'atom':
         drafts.push({ ...tok.draft, marks: marks() });
         break;
       case 'begin':
-        stack.push(tok.mark);
+        stack.begin(tok.mark);
         break;
-      case 'end': {
-        const index = stack.lastIndexOf(tok.mark);
-        if (index !== -1) stack.splice(index, 1);
+      case 'end':
+        stack.end(tok.mark);
         break;
-      }
     }
   }
   return drafts;
@@ -532,7 +588,7 @@ export interface WriteInlineOptions {
   /** The content starts where a block may start (a paragraph): what would read as block syntax there is escaped. */
   blockStart?: boolean;
   /** The length of the block syntax a line of text starts with (`# `), or -1. */
-  lineStart?: (line: string) => number;
+  lineStart?: (line: string, interrupting: boolean) => number;
   /** Every line end of the content is written as a space: it must stay on one line (a heading), or blank lines would end it. */
   flatten?: boolean;
 }
@@ -573,12 +629,16 @@ export const writeInline = (syntax: CompiledSyntax, block: BlockInfo, nodes: rea
         result = { rule, open: text, close: text, raw: rule.raw };
         break;
       }
-      const open = rule.forms[0].open.fill(mark.attrs ?? {});
-      const close = rule.forms[0].close.fill(mark.attrs ?? {});
-      if (open !== null && close !== null) {
-        result = { rule, open, close, raw: rule.raw };
-        break;
+      // The first form that can be filled with the values of the mark.
+      for (const form of rule.forms) {
+        const open = form.open.fill(mark.attrs ?? {});
+        const close = form.close.fill(mark.attrs ?? {});
+        if (open !== null && close !== null) {
+          result = { rule, open, close, raw: rule.raw };
+          break;
+        }
       }
+      if (result) break;
     }
     markSyntax.set(key, result);
     return result;
@@ -587,8 +647,10 @@ export const writeInline = (syntax: CompiledSyntax, block: BlockInfo, nodes: rea
     const element = node as { type: string; attrs?: Attrs };
     for (const rule of rules.atomRules.get(node.type) ?? []) {
       if (!fixedMatch(rule.attrs, element.attrs)) continue;
-      const text = rule.forms[0].fill(element.attrs ?? {});
-      if (text !== null) return { syntax: true, text };
+      for (const form of rule.forms) {
+        const text = form.fill(element.attrs ?? {});
+        if (text !== null) return { syntax: true, text };
+      }
     }
     return { syntax: false, text: syntax.model.textOf(node as Draft) };
   };
@@ -641,8 +703,10 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
   // line end is a hard break): they are not written.
   if (endsWithSpaceAtom(syntax)) {
     for (let last = pieces.length - 1; last >= 0 && pieces[last].node.type === 'text'; last--) {
+      // The text of a raw span (inline code) is written as it is: its spaces are not the end of the content.
+      if (pieces[last].marks.some(mark => writer.syntaxOf(mark)?.raw)) break;
       const text = (pieces[last].node as KmTextNode).text;
-      const trimmed = text.replace(/[ \t]+$/u, '');
+      const trimmed = stripEnd(text);
       pieces[last] = { ...pieces[last], node: { ...(pieces[last].node as KmTextNode), text: trimmed } };
       if (trimmed) break;
     }
@@ -747,8 +811,8 @@ const expel = (pieces: Piece[], syntaxOf: (mark: KmMark) => MarkSyntax | null): 
     const text = (piece.node as KmTextNode).text;
     const starting = piece.marks.filter(mark => delimited(mark) && !has(pieces[index - 1], mark));
     const ending = piece.marks.filter(mark => delimited(mark) && !has(pieces[index + 1], mark));
-    const lead = starting.length ? (/^\s+/u.exec(text)?.[0].length ?? 0) : 0;
-    const trail = ending.length ? (/\s+$/u.exec(text)?.[0].length ?? 0) : 0;
+    const lead = starting.length ? leadingWhitespace(text) : 0;
+    const trail = ending.length ? trailingWhitespace(text) : 0;
     const without = (marks: KmMark[], drop: KmMark[]) => marks.filter(mark => !drop.some(other => markKey(other) === markKey(mark)));
     if (lead >= text.length || trail >= text.length) {
       out.push({ node: piece.node, marks: without(piece.marks, [...starting, ...ending]) });
@@ -889,24 +953,32 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
   // A line that would start a block.
   if (options.lineStart) {
     const lineStart = options.lineStart;
-    const following = () =>
-      parts
-        .slice(index + 1)
-        .map(part => part.text)
-        .join('');
+    // What follows the text in the next parts, up to the end of its line: the line that starts a block is the first one.
+    const following = () => {
+      let rest = '';
+      for (let at = index + 1; at < parts.length; at++) {
+        const newline = parts[at].text.indexOf('\n');
+        if (newline !== -1) return rest + parts[at].text.slice(0, newline + 1);
+        rest += parts[at].text;
+      }
+      return rest;
+    };
     const starts: number[] = [];
     if ((index === 0 && options.blockStart) || (previous && previous.text.endsWith('\n'))) starts.push(0);
     for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
     for (const start of starts) {
-      // Leading whitespace is part of the line, as the reader allows indentation.
-      const line = text.slice(start) + following();
-      const length = lineStart(line);
+      // Leading whitespace is part of the line, as the reader allows indentation. The first line of the block starts it; the
+      // others continue a paragraph, which fewer lines interrupt.
+      const newline = text.indexOf('\n', start);
+      const line = newline === -1 ? text.slice(start) + following() : text.slice(start, newline + 1);
+      const length = lineStart(line, !(start === 0 && index === 0 && options.blockStart));
       if (length > 0) force(start, start + length);
     }
   }
   return escapes.write(text, i => {
     const char = text[i];
     if (forced.has(i)) return true;
+    if (char === '&' && escapes.startsEntity(text, i)) return true;
     if (!level) return false;
     if (char === escapes.prefix || rules.raw.has(char)) return true;
     const entry = rules.emphasis.get(char);

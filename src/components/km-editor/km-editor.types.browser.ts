@@ -467,6 +467,43 @@ describe('km-editor, text types of the registry', () => {
     });
   });
 
+  describe('a type that does not render safely (KM-11)', () => {
+    it.each([
+      ['a script', { tag: 'script' }],
+      ['an iframe', { tag: 'iframe' }],
+      ['a form control', { tag: 'input' }],
+    ])('a block that renders as %s does not load: kmError names the block, and the editor keeps its type', async (_name, render) => {
+      const known = uniqueName();
+      const broken = uniqueName();
+      registerTextType(items(known));
+      registerTextType({ name: broken, label: broken, schema: { blocks: { paragraph: { render } } }, syntax: { defaultBlock: 'paragraph' } });
+      const editor = await mount<Editor>(`<km-editor type="${known}" value="a;b"></km-editor>`);
+      const errors = recordErrors();
+      editor.type = broken;
+      await nextFrame();
+      errors.stop();
+      expect(errors.errors.map(error => [error.code, error.type])).toEqual([['type-load-failed', broken]]);
+      expect(errors.errors[0].message).toContain('block "paragraph"');
+      expect(editor.value).toBe('a;b');
+      expect(editor.classList.contains(`km-editor--${known}`)).toBe(true);
+    });
+
+    it('a type with an input rule of a block the schema does not have does not load', async () => {
+      const known = uniqueName();
+      const broken = uniqueName();
+      registerTextType(items(known));
+      registerTextType({ name: broken, label: broken, schema: { blocks: { paragraph: {} } }, syntax: {}, inputRules: [{ match: '^# ', setBlock: 'heading' }] });
+      const editor = await mount<Editor>(`<km-editor type="${known}" value="a;b"></km-editor>`);
+      const errors = recordErrors();
+      editor.type = broken;
+      await nextFrame();
+      errors.stop();
+      expect(errors.errors.map(error => [error.code, error.type])).toEqual([['type-load-failed', broken]]);
+      expect(errors.errors[0].message).toContain('the block "heading"');
+      expect(editor.classList.contains(`km-editor--${known}`)).toBe(true);
+    });
+  });
+
   describe('a type with a declarative syntax (the syntax engine)', () => {
     it('reads and writes its syntax: the value as it was set until the first edit, then as the type writes it', async () => {
       const name = uniqueName();

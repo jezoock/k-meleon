@@ -3,11 +3,14 @@
 
 import { Fragment, Slice } from 'prosemirror-model';
 import type { Schema } from 'prosemirror-model';
-import { Plugin } from 'prosemirror-state';
+import { Plugin, TextSelection } from 'prosemirror-state';
+import type { EditorState, Transaction } from 'prosemirror-state';
 import type { ClipboardContent, KmDocument, TextType } from '../core';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
 import { SyntaxDefinitionError } from '../core/syntax/errors';
+import { isSafeUrl } from '../core/url';
 import { toEngineDocument } from './document';
+import { cleanPastedHtml } from './paste';
 
 /** The default of a type without a clipboard spec: its rich content as HTML, else its text. */
 const DEFAULT_READ: readonly { format: string; as: ClipboardContent }[] = [
@@ -51,6 +54,31 @@ const pasted = (type: TextType, content: ClipboardContent, data: string, resolve
 /** Finds a registered text type by name (for the content of another type's syntax, and embedded documents). */
 export type ResolveType = ((name: string) => TextType | undefined) | undefined;
 
+/** A URL that a paste makes a link of: one word that starts with a scheme, and is safe (`https://…`, `mailto:…`; not `javascript:`). */
+const pastedUrl = (text: string): string | undefined => {
+  const url = text.trim();
+  return /^[a-z][a-z0-9+.-]*:\S+$/i.test(url) && isSafeUrl(url) ? url : undefined;
+};
+
+/** A URL pasted over selected text: the selection becomes a link (nothing is inserted), when the schema has links and the text can have them. */
+const linkSelection = (state: EditorState, url: string): Transaction | undefined => {
+  const { selection } = state;
+  const link = state.schema.marks.link;
+  if (!link || !(selection instanceof TextSelection) || selection.empty || !selection.$from.sameParent(selection.$to)) return undefined;
+  if (!selection.$from.parent.type.allowsMarkType(link) || selection.$from.parent.type.spec.code) return undefined;
+  if (!link.spec.attrs || !('href' in link.spec.attrs)) return undefined;
+  try {
+    return state.tr
+      .removeMark(selection.from, selection.to, link)
+      .addMark(selection.from, selection.to, link.create({ href: url }))
+      .scrollIntoView()
+      .setMeta('uiEvent', 'paste');
+  } catch {
+    // An attribute the mark does not take.
+    return undefined;
+  }
+};
+
 /** The plugin of a text type's clipboard. */
 export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: ResolveType): Plugin => {
   const read = type.clipboard?.read ?? DEFAULT_READ;
@@ -64,6 +92,20 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
     props: {
       handlePaste(view, event, slice) {
         const data = event.clipboardData;
+        const { selection } = view.state;
+        // In a code block: the text as it is (never markup, never read as Markdown).
+        if (selection.$from.parent.type.spec.code) {
+          const raw = (data?.getData('text/plain') || slice.content.textBetween(0, slice.content.size, '\n')).replace(/\r\n?/g, '\n');
+          view.dispatch(view.state.tr.insertText(raw).scrollIntoView().setMeta('uiEvent', 'paste'));
+          return true;
+        }
+        // A URL over selected text: the text becomes a link.
+        const url = data && pastedUrl(data.getData('text/plain'));
+        const linked = url ? linkSelection(view.state, url) : undefined;
+        if (linked) {
+          view.dispatch(linked);
+          return true;
+        }
         let document: KmDocument | undefined;
         const entry = data && read.find(({ format }) => data.types.includes(format));
         if (entry && data) {
@@ -79,6 +121,8 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
         view.dispatch(view.state.tr.replaceSelection(sliceOf(schema, document)).scrollIntoView().setMeta('uiEvent', 'paste'));
         return true;
       },
+      // The HTML of a paste, cleaned before the schema reads it (src/engine/paste.ts).
+      transformPastedHTML: cleanPastedHtml,
       // Plain text that the engine reads itself (a drop, a paste without clipboard data): as a paste of text/plain reads
       // it, so that both keep the lines. In a `code` block, the text as it is.
       clipboardTextParser(text, $context) {
