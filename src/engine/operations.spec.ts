@@ -400,7 +400,8 @@ describe('commands as functions', () => {
   it('changes nothing when the function returns false, whatever it applied', () => {
     const type = withCommands({ id: 'half', run: context => context.apply([{ op: 'insertText', text: 'x' }]) && false });
     const { engine, value } = create('a', type);
-    expect(engine.canExec('half')).toBe(false);
+    // It can run (a function is not run to tell): it is its run that does nothing.
+    expect(engine.canExec('half')).toBe(true);
     expect(engine.exec('half')).toBe(false);
     expect(value()).toBe('a');
     expect(engine.undo()).toBe(false);
@@ -470,11 +471,53 @@ describe('commands as functions', () => {
     caret('one', true);
     expect(engine.commandStates(['in-heading', 'loop'])).toEqual({
       'in-heading': { enabled: true, active: true, toggle: true },
-      'loop': { enabled: false, active: false, toggle: false },
+      'loop': { enabled: true, active: false, toggle: false },
     });
     caret('two');
     expect(engine.commandStates(['in-heading'])['in-heading']).toEqual({ enabled: false, active: false, toggle: true });
     expect(engine.exec('loop')).toBe(false);
+  });
+
+  it('does not run a function to tell whether it can run: the toolbar asks at each move of the caret', () => {
+    let runs = 0;
+    const type = withCommands(
+      { id: 'dialog', run: () => (runs++, true) },
+      { id: 'in-heading', run: () => (runs++, true), isEnabled: context => context.selection.block.type === 'heading' },
+    );
+    const { engine, caret } = create('# one\n\ntwo', type);
+    caret('two');
+    expect(engine.commandStates(['dialog', 'in-heading'])).toMatchObject({ 'dialog': { enabled: true }, 'in-heading': { enabled: false } });
+    expect(engine.canExec('dialog')).toBe(true);
+    caret('one');
+    expect(engine.canExec('in-heading')).toBe(true);
+    expect(runs).toBe(0);
+    expect(engine.exec('in-heading')).toBe(true);
+    expect(runs).toBe(1);
+  });
+
+  it('gives isActive and isEnabled a context that never edits, even kept for later', () => {
+    const kept: EditorContext[] = [];
+    const type = withCommands({
+      id: 'watch',
+      run: [{ op: 'insertText', text: '!' }],
+      isEnabled: context => (kept.push(context), context.apply([{ op: 'insertText', text: 'Z' }])),
+      isActive: context => (kept.push(context), context.exec('bold')),
+    });
+    const { engine, value } = create('hello', type);
+    expect(engine.commandStates(['watch'])).toEqual({ watch: { enabled: true, active: true, toggle: true } });
+    expect(value()).toBe('hello');
+    expect(kept.length).toBe(2);
+    for (const context of kept) {
+      expect(
+        context.apply([
+          { op: 'select', anchor: 1 },
+          { op: 'insertText', text: 'Z' },
+        ]),
+      ).toBe(false);
+      expect(context.exec('bold')).toBe(false);
+    }
+    expect(value()).toBe('hello');
+    expect(engine.undo()).toBe(false);
   });
 
   it('can be made of select-all, not of undo, redo or the source view', () => {

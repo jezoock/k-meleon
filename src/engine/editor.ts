@@ -320,16 +320,20 @@ export class EditorEngine {
     if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state, this.dispatch);
     if (command === 'toggle-source') throw new NotSupportedError(`The command "${command}" is not supported yet.`);
     const tr = this.state.tr;
-    if (!this.perform(command, args, tr, 0)) return false;
+    if (!this.perform(command, args, tr, 0, false)) return false;
     this.dispatchStep(tr);
     return true;
   }
 
-  /** Whether a command can run now: what `exec()` would do, on a copy of the state. Never throws (an error is `false`). */
+  /**
+   * Whether a command can run now: its `isEnabled` holds, and its operations apply to a copy of the state (a dry run). A
+   * command function is not run for this (it could open a dialog): it can run unless its `isEnabled` says otherwise. Never
+   * throws (an error is `false`).
+   */
   canExec(command: CommandId, args?: CommandArgs): boolean {
     try {
       if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state);
-      return this.perform(command, args, this.state.tr, 0);
+      return this.perform(command, args, this.state.tr, 0, true);
     } catch {
       return false;
     }
@@ -363,9 +367,10 @@ export class EditorEngine {
   /**
    * Adds what a command does to a transaction: all of it, or, when it cannot run, nothing (`false`). Its operations, or its
    * function, act on a transaction of their own, from the state the given one has reached; it is added once it is done.
-   * `depth` counts the commands that run it (a command function running others), to stop endless recursions.
+   * `depth` counts the commands that run it (a command function running others), to stop endless recursions. A `dry` run
+   * (to tell whether it can run) does not run a function: it says what its `isEnabled` says.
    */
-  private perform(id: CommandId, args: CommandArgs | undefined, tr: Transaction, depth: number): boolean {
+  private perform(id: CommandId, args: CommandArgs | undefined, tr: Transaction, depth: number, dry: boolean): boolean {
     if (depth > MAX_COMMAND_DEPTH) return false;
     const spec = this.commands.get(id);
     if (!spec) {
@@ -376,9 +381,10 @@ export class EditorEngine {
     }
     const { isEnabled, run } = spec;
     if (isEnabled && !(typeof isEnabled === 'function' ? this.evaluate(isEnabled, tr, depth) : matchesQuery(tr, isEnabled))) return false;
+    if (typeof run === 'function' && dry) return true;
     const own = transactionFrom(tr);
     if (typeof run === 'function') {
-      const context = this.contextOf(own, depth + 1);
+      const context = this.contextOf(own, depth + 1, true);
       try {
         if (!run(context.context, args)) return false;
       } finally {
@@ -393,7 +399,7 @@ export class EditorEngine {
 
   /** The result of an `isActive` or `isEnabled` function, at the state a transaction has reached; an error is `false`. */
   private evaluate(test: (context: EditorContext) => boolean, tr: Transaction, depth: number): boolean {
-    const context = this.contextOf(transactionFrom(tr), depth + 1);
+    const context = this.contextOf(transactionFrom(tr), depth + 1, false);
     try {
       return !!test(context.context);
     } catch {
@@ -405,10 +411,11 @@ export class EditorEngine {
 
   /**
    * The editor, for a command function or an `isActive` or `isEnabled` function: while it runs, its reads and edits are
-   * those of a transaction (one undo step, dispatched when the command is done); after it, once closed, those of the editor
-   * (an edit it makes later, after a dialog, is then a transaction of its own).
+   * those of a transaction (one undo step, dispatched when the command is done). Once closed, the context of a command that
+   * ran (`live`) is the editor's: an edit it makes later, after a dialog, is a transaction of its own. The context of a
+   * test (`isActive`, `isEnabled`), which ran on a copy, edits nothing ever: its `apply()` and `exec()` are `false`.
    */
-  private contextOf(transaction: Transaction, depth: number): { context: EditorContext; close(): void } {
+  private contextOf(transaction: Transaction, depth: number, live: boolean): { context: EditorContext; close(): void } {
     let tr: Transaction | undefined = transaction;
     const current = (): QueryState => tr ?? this.state;
     const readOnly = () => !this.editable;
@@ -428,17 +435,18 @@ export class EditorEngine {
       textBetween: (from, to) => textBetween(current().doc, from, to),
       is: query => matchesQuery(current(), query),
       apply: operations => {
-        if (!tr) return this.apply(operations);
+        if (!tr) return live && this.apply(operations);
         const own = transactionFrom(tr);
         if (!applyOperations(own, operations)) return false;
         appendTransaction(tr, own);
         return true;
       },
-      exec: (command, args) => (tr ? this.perform(command, args, tr, depth) : this.exec(command, args)),
+      // In a test, on its copy, a command is a dry run: a function is not run.
+      exec: (command, args) => (tr ? this.perform(command, args, tr, depth, !live) : live && this.exec(command, args)),
       canExec: (command, args) => {
         if (!tr) return this.canExec(command, args);
         try {
-          return this.perform(command, args, transactionFrom(tr), depth);
+          return this.perform(command, args, transactionFrom(tr), depth, true);
         } catch {
           return false;
         }

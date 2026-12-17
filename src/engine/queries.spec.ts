@@ -216,9 +216,10 @@ describe('exec and canExec with a state query as isEnabled', () => {
       ],
     };
     const engine = new EditorEngine({ textType: broken });
-    expect(engine.canExec('broken')).toBe(false);
+    // A function is not run to tell whether it can run: only its isEnabled is.
+    expect(engine.canExec('broken')).toBe(true);
     expect(engine.commandStates(['broken', 'unsure'])).toEqual({
-      broken: { enabled: false, active: false, toggle: true },
+      broken: { enabled: true, active: false, toggle: true },
       unsure: { enabled: false, active: false, toggle: false },
     });
     expect(() => engine.exec('broken')).toThrow('broken run');
