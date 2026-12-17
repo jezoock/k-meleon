@@ -20,7 +20,7 @@ export namespace Components {
      */
     interface KmEditor {
         /**
-          * Whether a command can run now: its `isEnabled` holds and its edit applies. Never rejects (an error is `false`).
+          * Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this). Never rejects (an error is `false`).
          */
         "canExec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         /**

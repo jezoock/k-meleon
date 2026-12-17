@@ -140,7 +140,8 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 
 ### `canExec(command: CommandId, args?: CommandArgs) => Promise<boolean>`
 
-Whether a command can run now: its `isEnabled` holds and its edit applies. Never rejects (an error is `false`).
+Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this).
+Never rejects (an error is `false`).
 
 #### Parameters
 
