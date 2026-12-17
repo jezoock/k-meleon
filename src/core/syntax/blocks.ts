@@ -419,7 +419,8 @@ export class TextReader {
         if (trimmed && line.startsWith(trimmed) && !line.slice(trimmed.length).trim()) return '';
         return null;
       };
-      let lazyOpen = false;
+      // What the lines so far end in, tracked line by line (a lazy line continues text), never by reading them again.
+      let state = this.lineState(first, 'closed', rule, depth);
       let at = end;
       while (at < source.length && source[at] === '\n') {
         const start = at + 1;
@@ -428,17 +429,18 @@ export class TextReader {
         const stripped = strip(line);
         if (stripped !== null) {
           lines.push(stripped);
+          state = this.lineState(stripped, state, rule, depth);
           at = end = stop;
-          lazyOpen = false;
           continue;
         }
         // A lazy continuation line: text that follows a line of a paragraph of the block, and starts no block.
         // A line that starts another item of the same list is not one: nor is any block start.
         const sibling = rule.container ? this.matchPrefix(rule, source, start + indentation(source, start)) : null;
         if (rule.lazy && !sibling && line.trim() && lines[lines.length - 1].trim() && this.startsBlock(source, start, depth + 1) === -1) {
-          if (lazyOpen || this.endsInText(lines, rule, depth)) {
-            lazyOpen = true;
+          if (state === 'unknown') state = this.endsInText(lines, rule, depth) ? 'text' : 'unknown';
+          if (state === 'text') {
             lines.push(line);
+            state = this.lineState(line, state, rule, depth);
             at = end = stop;
             continue;
           }
@@ -456,12 +458,46 @@ export class TextReader {
         }
         if (probe >= source.length || strip(source.slice(probe + 1, lineEnd(source, probe + 1))) === null) break;
         lines.push(...blanks.map(() => ''));
+        state = state === 'unknown' ? state : 'closed';
         at = end = probe;
       }
     }
     const content = this.readBlocks(lines.join('\n'), rule.separator, depth + 1);
     return { drafts: [{ type: rule.block, attrs, content }], end };
   }
+
+  /**
+   * What lines end in once a line is added, from the state before it: `'text'` (a paragraph is open: a lazy line continues it),
+   * `'closed'` (a block that is complete, or a blank line), or `'unknown'` (code, where only reading the lines again tells).
+   * A line is read alone only when it starts a block, so that the work does not grow with the lines before it.
+   */
+  private lineState(line: string, previous: 'text' | 'closed' | 'unknown', rule: CompiledPrefixRule, depth: number): 'text' | 'closed' | 'unknown' {
+    if (!line.trim()) return previous === 'unknown' ? 'unknown' : 'closed';
+    // Reading one line to know what it starts reads the blocks nested in it too: they have no lines after it, so no lazy line to tell.
+    if (previous === 'unknown' || this.probing) return 'unknown';
+    if (previous === 'text') {
+      if (this.isUnderline(line.split('\n')[0])) return 'closed';
+      if (this.startsBlock(line, 0, depth + 1) === -1) return 'text';
+    }
+    this.probing++;
+    let draft: Draft | undefined;
+    try {
+      draft = this.readBlocks(line, rule.separator, depth + 1).pop();
+    } finally {
+      this.probing--;
+    }
+    while (draft) {
+      if (draft.type === this.syntax.defaultBlock) return 'text';
+      const info = this.syntax.model.blocks.get(draft.type);
+      if (info?.textblock) return info.code ? 'unknown' : 'closed';
+      if (!draft.content?.length) return 'closed';
+      draft = draft.content[draft.content.length - 1];
+    }
+    return 'closed';
+  }
+
+  /** How many single-line reads of `lineState()` are running. */
+  private probing = 0;
 
   /** Whether the blocks read from some lines end in a paragraph (the default block): what a lazy continuation line continues. */
   private endsInText(lines: string[], rule: CompiledPrefixRule, depth: number): boolean {
