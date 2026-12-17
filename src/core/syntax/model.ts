@@ -193,14 +193,19 @@ export class SchemaModel {
 
   /** The text of a draft: its text, its children's, an atom's text template (a node without text: nothing). */
   textOf(draft: Draft): string {
-    if (draft.type === 'text') return draft.text ?? '';
+    if (this.isText(draft)) return draft.text ?? '';
     const atom = this.atoms.get(draft.type);
     if (atom) return atom.text === undefined ? (typeof draft.attrs?.label === 'string' ? draft.attrs.label : '') : fillText(atom.text, draft.attrs);
     return (draft.content ?? []).map(child => this.textOf(child)).join('');
   }
 
+  /** Whether a draft is a text node (a schema may name a block `text`: then a text node is one with text). */
+  private isText(draft: Draft): boolean {
+    return draft.type === 'text' && (typeof draft.text === 'string' || !this.blocks.has('text'));
+  }
+
   private isInline(draft: Draft): boolean {
-    return draft.type === 'text' || this.atoms.has(draft.type);
+    return this.isText(draft) || this.atoms.has(draft.type);
   }
 
   /** A valid block from a draft of a known block, or `null` when it cannot be one (attributes it does not allow). */
@@ -252,7 +257,7 @@ export class SchemaModel {
     };
     const visit = (draft: Draft, outer: readonly KmMark[]) => {
       const marks = [...outer, ...(draft.marks ?? [])];
-      if (draft.type === 'text') {
+      if (this.isText(draft)) {
         pushText(draft.text ?? '', this.markSet(marks, info));
         return;
       }

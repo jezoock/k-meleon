@@ -428,7 +428,7 @@ export class TextWriter {
       }
       case 'fence': {
         if (rule.block !== node.type || !sameAttrs(rule.attrs, attrs)) return null;
-        const text = (node.content ?? []).map(child => (child as KmTextNode).text ?? '').join('');
+        const text = (node.content ?? []).map(child => this.syntax.model.textOf(child as Draft)).join('');
         const content = this.syntax.escapes.raw.write(text);
         const infoValue = rule.info ? attrs[rule.info] : null;
         const infoText = infoValue === null || infoValue === undefined ? '' : this.syntax.escapes.attribute.write(String(infoValue)).replace(/\n/g, ' ').trim();
@@ -452,7 +452,7 @@ export class TextWriter {
         if (open === null || close === null) return null;
         let content: string;
         if (rule.content === 'blocks') content = this.writeBlocks(node.content ?? [], rule.separator, depth + 1);
-        else if (rule.content === 'raw') content = this.syntax.escapes.raw.write((node.content ?? []).map(child => (child as KmTextNode).text ?? '').join(''));
+        else if (rule.content === 'raw') content = this.syntax.escapes.raw.write((node.content ?? []).map(child => this.syntax.model.textOf(child as Draft)).join(''));
         else content = this.writeTextblock(info, node.content ?? [], { blockStart: false });
         return open + content + close;
       }

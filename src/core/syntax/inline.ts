@@ -543,7 +543,7 @@ interface Writer {
 
 /** Writes the inline content of a textblock (canonical nodes). */
 export const writeInline = (syntax: CompiledSyntax, block: BlockInfo, nodes: readonly KmNode[], options: WriteInlineOptions = {}): string => {
-  if (block.code) return nodes.map(node => (node.type === 'text' ? syntax.escapes.raw.write((node as KmTextNode).text) : '')).join('');
+  if (block.code) return syntax.escapes.raw.write(nodes.map(node => syntax.model.textOf(node as Draft)).join(''));
   const rules = inlineRules(syntax, block);
   const markSyntax = new Map<string, MarkSyntax | null>();
   const syntaxOf = (mark: KmMark): MarkSyntax | null => {
@@ -592,7 +592,9 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
     pieces = pieces.map(piece => {
       if (piece.node.type === 'text') return { ...piece, node: { ...(piece.node as KmTextNode), text: (piece.node as KmTextNode).text.replace(/\n/g, newline) } };
       const atom = atomText(piece.node);
-      return !atom.syntax && atom.text.includes('\n') ? { ...piece, node: { type: 'text', text: atom.text.replace(/\n/g, newline) } as KmTextNode } : piece;
+      // An atom written with a line end (a hard break) where there can be none: a space.
+      if (atom.text.includes('\n') && (!atom.syntax || options.flatten)) return { ...piece, node: { type: 'text', text: atom.syntax ? ' ' : atom.text.replace(/\n/g, newline) } as KmTextNode };
+      return piece;
     });
   }
   if (whitespace.collapse) {
@@ -614,18 +616,23 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
   return writeFixed(writer, syntax.model.fitInline(block, readInline(syntax, block, output.text)), round + 1);
 };
 
+/**
+ * Writes pieces, escaping as little as reads back: nothing but block syntax at line starts (level 0), then what could read
+ * as syntax (level 1), then every escapable character (level 2). Marks that still do not read back are left out.
+ */
 const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[]): { text: string; ok: boolean } => {
   const { syntax, block } = writer;
-  const first = render(writer, pieces, false);
-  let actual = signature(syntax, block, readInline(syntax, block, first));
-  if (sameSignature(expected, actual)) return { text: first, ok: true };
-  let output = first;
-  if (!sameText(expected, actual)) {
-    output = render(writer, pieces, true);
+  let output = '';
+  let actual: SignatureEntry[] = [];
+  for (const level of [0, 1, 2] as const) {
+    output = render(writer, pieces, level);
     actual = signature(syntax, block, readInline(syntax, block, output));
     if (sameSignature(expected, actual)) return { text: output, ok: true };
-    if (!sameText(expected, actual)) return { text: first, ok: false };
+    if (sameText(expected, actual)) break;
+    // Nothing to escape: another level writes the same.
+    if (!syntax.escapes.text.prefix) break;
   }
+  if (!sameText(expected, actual)) return { text: output, ok: false };
   // The marks that do not read back are not written.
   const bad = new Set<string>();
   expected.forEach((entry, index) => {
@@ -700,7 +707,7 @@ const sameText = (a: SignatureEntry[], b: SignatureEntry[]) => a.length === b.le
 const sameSignature = (a: SignatureEntry[], b: SignatureEntry[]) => sameText(a, b) && a.every((entry, index) => entry.marks === b[index].marks);
 
 /** Writes pieces: marks nested, text escaped (where needed, or every escapable character with `all`). */
-const render = (writer: Writer, pieces: Piece[], all: boolean): string => {
+const render = (writer: Writer, pieces: Piece[], level: 0 | 1 | 2): string => {
   const { syntax, rules, syntaxOf, atomText, options } = writer;
   const parts: Part[] = [];
   const stack: { key: string; written: MarkSyntax }[] = [];
@@ -743,7 +750,7 @@ const render = (writer: Writer, pieces: Piece[], all: boolean): string => {
       out += part.text;
       return;
     }
-    out += escapes.touches(part.text) || options.lineStart ? escapeText(syntax, rules, parts, index, options, all) : part.text;
+    out += escapes.touches(part.text) || options.lineStart ? escapeText(syntax, rules, parts, index, options, level) : part.text;
   });
   return out;
 };
@@ -760,10 +767,10 @@ const rawSpan = (syntax: CompiledSyntax, written: MarkSyntax, text: string): Par
 };
 
 /** Escapes a text part: what would read as syntax there, or every escapable character (`all`). */
-const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], index: number, options: WriteInlineOptions, all: boolean): string => {
+const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], index: number, options: WriteInlineOptions, level: 0 | 1 | 2): string => {
   const escapes = syntax.escapes.text;
   const text = parts[index].text;
-  if (all) return escapes.write(text, () => true);
+  if (level === 2) return escapes.write(text, () => true);
   const previous = parts[index - 1];
   const next = parts[index + 1];
   const before = previous ? (previous.text.slice(-1) || '\n') : '\n';
@@ -778,7 +785,7 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
     }
   };
   // Literal text that starts a template, wherever it is (also cut at the end of the part).
-  for (const head of rules.heads) {
+  for (const head of level ? rules.heads : []) {
     for (let at = text.indexOf(head[0]); at !== -1; at = text.indexOf(head[0], at + 1)) {
       const rest = text.slice(at, at + head.length);
       if (head.startsWith(rest)) force(at, at + head.length);
@@ -800,7 +807,9 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
   }
   return escapes.write(text, i => {
     const char = text[i];
-    if (char === escapes.prefix || forced.has(i) || rules.raw.has(char)) return true;
+    if (forced.has(i)) return true;
+    if (!level) return false;
+    if (char === escapes.prefix || rules.raw.has(char)) return true;
     const entry = rules.emphasis.get(char);
     if (!entry) return escapes.always;
     let start = i;

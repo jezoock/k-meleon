@@ -1,0 +1,413 @@
+import { appendFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bbcode, blockBuilder, html, htmlWithMentions, markdown, markdownWithMentions, plain, rtf } from '../../../test/fixtures/text-types';
+import type { KmDocument, SyntaxDefinition, TextType } from '../index';
+import { compileSyntax, readSyntax, SyntaxDefinitionError, writeSyntax } from './index';
+
+const read = (type: TextType, source: string, syntax = type.syntax as SyntaxDefinition) => readSyntax(type, syntax, source, { resolveType: name => types[name] });
+const write = (type: TextType, document: KmDocument, syntax = type.syntax as SyntaxDefinition) => writeSyntax(type, syntax, document, { resolveType: name => types[name] });
+const types: Record<string, TextType> = { markdown, plain, html };
+
+const p = (...content: object[]) => ({ type: 'paragraph', content });
+const t = (text: string, ...marks: string[]) => (marks.length ? { type: 'text', text, marks: marks.map(type => ({ type })) } : { type: 'text', text });
+const doc = (...content: object[]) => ({ type: 'doc', content }) as KmDocument;
+
+/** Reads a source, writes it back: the same source. */
+const expectStable = (type: TextType, source: string) => expect(write(type, read(type, source))).toBe(source);
+
+describe('Markdown (the fixture)', () => {
+  it.each([
+    ['a heading', '# Title'],
+    ['heading levels', '## Two\n\n###### Six'],
+    ['marks', 'Some **bold**, *italic*, `code` and [a link](https://example.com/a_b).'],
+    ['nested marks', '***both*** and *a **b** c* and **a *b* c**'],
+    ['a link with marks', '[a **b**](u)'],
+    ['inline code with backticks', '`` a`b ``'],
+    ['a hard break', 'a\\\nb'],
+    ['lists', '- a\n- b\n  - c\n    - d\n- e'],
+    ['ordered lists', '3. three\n4. four'],
+    ['two lists', '- a\n\n- b'],
+    ['a list item with paragraphs', '- a\n  b'],
+    ['a blockquote', '> quote\n>\n> - item\n>   - nested'],
+    ['nested blockquotes', '> > deep'],
+    ['a fenced code block', '```js\nlet a = `x`;\n\n```'],
+    ['a fence inside a code block', '````\n```\n````'],
+    ['an empty code block', '```\n```'],
+    ['escapes', '\\# not a heading\n\n1\\. not a list\n\n\\- not an item\n\n\\> not a quote'],
+    ['text that reads as text', 'un*closed and [open, a * b, snake_case_name'],
+  ])('reads and writes back %s', (_name, source) => expectStable(markdown, source));
+
+  it('reads into the schema', () => {
+    expect(read(markdown, '# T\n\n- a\n  - b\n\n> q\n\n```js\nx\n```')).toEqual(
+      doc(
+        { type: 'heading', attrs: { level: 1 }, content: [t('T')] },
+        {
+          type: 'bulletList',
+          content: [{ type: 'listItem', content: [p(t('a')), { type: 'bulletList', content: [{ type: 'listItem', content: [p(t('b'))] }] }] }],
+        },
+        { type: 'blockquote', content: [p(t('q'))] },
+        { type: 'codeBlock', attrs: { language: 'js' }, content: [t('x')] },
+      ),
+    );
+    expect(read(markdown, '*a **b** c*')).toEqual(doc(p(t('a ', 'italic'), { type: 'text', text: 'b', marks: [{ type: 'bold' }, { type: 'italic' }] }, t(' c', 'italic'))));
+    expect(read(markdown, '[x](u)')).toEqual(doc(p({ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'u' } }] })));
+  });
+
+  it('reads the alternatives, writes the first form', () => {
+    expect(write(markdown, read(markdown, '__b__ _i_\n\n* a\n+ b\n\n1) one\n\n~~~\nx\n~~~'))).toBe('**b** *i*\n\n- a\n- b\n\n1. one\n\n```\nx\n```');
+    expect(write(markdown, read(markdown, 'a  \nb'))).toBe('a\\\nb');
+  });
+
+  it('escapes text that would read as syntax', () => {
+    const texts = ['# a', '- a', '1. a', '> a', '**a**', '*a*', '`a`', '[a](b)', 'a\\', '```', '~~~ a', '\\*'];
+    for (const text of texts) {
+      const document = doc(p(t(text)));
+      expect(read(markdown, write(markdown, document)), text).toEqual(document);
+    }
+  });
+
+  it('moves the whitespace at the edges of a mark outside it', () => {
+    expect(write(markdown, doc(p(t('a'), t(' b ', 'bold'), t('c'))))).toBe('a **b** c');
+  });
+
+  it('leaves out a mark or a hard break it cannot write', () => {
+    expect(write(markdown, doc(p(t('a'), { type: 'hardBreak' })))).toBe('a');
+    expect(write(markdown, doc(p({ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'a b' } }] })))).toBe('x');
+  });
+});
+
+describe('BBCode, RTF (template syntaxes)', () => {
+  it.each([
+    ['marks', '[b]bold[/b] [i]it[/i] [u]u[/u] [s]s[/s] [url=http://x.y]l[/url]'],
+    ['nested marks', '[b][i]bi[/i] b[/b]'],
+    ['blocks', '[quote]\nq\n[/quote]\n[list]\n[*]a\n[*]b\n[/list]\n[code]\nx [b]y[/b]\n[/code]'],
+    ['nested quotes', '[quote]\n[quote]\nin\n[/quote]\nout\n[/quote]'],
+    ['text that reads as text', '[b]unclosed and [/i] stray'],
+  ])('BBCode: reads and writes back %s', (_name, source) => expectStable(bbcode, source));
+
+  it('BBCode: reads the alternatives', () => {
+    expect(write(bbcode, read(bbcode, '[B]x[/B]'))).toBe('[b]x[/b]');
+  });
+
+  it.each([
+    ['paragraphs', 'a\\par\nb\\par\n'],
+    ['marks', '{\\b bold} {\\i it {\\ul both}}\\par\n'],
+    ['escapes and Unicode', '\\{\\}\\\\ caf\\u233?, \\u-10179?\\u-8576?\\par\n'],
+    ['a line break', 'a\\line b\\par\n'],
+  ])('RTF: reads and writes back %s', (_name, body) => expectStable(rtf, `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\n${body}}`));
+
+  it('RTF: reads the document wrapper, line ends that are not content, and the alternatives', () => {
+    const source = '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\nr\u00e9\nsum\\u233?\\par \\b b\\b0 \\par}';
+    expect(read(rtf, source)).toEqual(doc(p(t('résumé')), p(t('b', 'bold'))));
+    expect(read(rtf, 'no wrapper')).toEqual(doc(p(t('no wrapper'))));
+  });
+});
+
+describe('HTML (markup)', () => {
+  it.each([
+    ['blocks and marks', '<h2>T</h2>\n<p>a <strong>b</strong> <em>c</em> <u>d</u> <code>e</code> <a href="u?a=1&amp;b=2">l</a><br>f</p>'],
+    ['lists', '<ul>\n<li><p>a</p>\n<ol start="3">\n<li><p>b</p></li>\n</ol></li>\n</ul>'],
+    ['a code block', '<pre><code class="language-js">a &lt; b &amp;&amp; c\n  d</code></pre>'],
+    ['a blockquote', '<blockquote>\n<p>a</p>\n<p>b</p>\n</blockquote>'],
+  ])('reads and writes back %s', (_name, source) => expectStable(html, source));
+
+  it('reads loose HTML into the schema', () => {
+    expect(write(html, read(html, '<p>a</p><div>b</div>c<ul><li>i</li></ul><script>x()</script><b>  bold\n </b> <span>s</span>'))).toBe(
+      '<p>a</p>\n<p>b</p>\n<p>c</p>\n<ul>\n<li><p>i</p></li>\n</ul>\n<p><strong>bold</strong> s</p>',
+    );
+    expect(read(html, '<p>a <i>b <b>c</p>')).toEqual(doc(p(t('a '), t('b ', 'italic'), { type: 'text', text: 'c', marks: [{ type: 'bold' }, { type: 'italic' }] })));
+  });
+
+  it('collapses whitespace as HTML renders it', () => {
+    expect(read(html, '<p>  a \n  b <br>  c  </p>')).toEqual(doc(p(t('a b'), { type: 'hardBreak' }, t('c'))));
+    expect(write(html, doc(p(t('  a   b  '))))).toBe('<p>a b</p>');
+  });
+
+  describe('without DOMParser (Node)', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('reads with its own tolerant parser, as with DOMParser', () => {
+      const sources = [
+        '<h2>T</h2>\n<p>a <strong>b</strong> <a href="u">l</a><br>c &amp; &lt;d&gt; &#233;&#xE9;</p>',
+        '<ul>\n<li><p>a</p>\n<ol start="3">\n<li><p>b</p></li>\n</ol></li>\n</ul>',
+        '<pre><code class="language-js">a &lt; b\n</code></pre>',
+        '<p>a<p>b<ul><li>c<li>d</ul><!-- comment --><style>p {}</style>',
+      ];
+      const withParser = sources.map(source => read(html, source));
+      vi.stubGlobal('DOMParser', undefined);
+      expect(sources.map(source => read(html, source))).toEqual(withParser);
+    });
+  });
+
+  it('reads and writes atoms with text (mentions)', () => {
+    const source = '<p>hi <span data-km-entity="user" data-id="42">@Léa</span> <span>plain</span></p>';
+    expect(read(htmlWithMentions, source)).toEqual(doc(p(t('hi '), { type: 'entity', attrs: { kind: 'user', id: '42', label: '@Léa' } }, t(' plain'))));
+    expect(write(htmlWithMentions, read(htmlWithMentions, source))).toBe('<p>hi <span data-km-entity="user" data-id="42">@Léa</span> plain</p>');
+  });
+
+  it('reads XML with its own parser', () => {
+    const type = {
+      name: 'xml',
+      label: 'XML',
+      schema: { blocks: { para: {}, title: {} }, marks: { em: {} }, atoms: { br: { text: '\n' } } },
+      syntax: {
+        markup: 'xml',
+        defaultBlock: 'para',
+        blocks: [
+          { kind: 'tag', block: 'para', tag: 'Para' },
+          { kind: 'tag', block: 'title', tag: 'Title' },
+        ],
+        marks: [{ kind: 'tag', mark: 'em', tag: 'Em' }],
+        atoms: [{ kind: 'tag', atom: 'br', tag: 'Br', void: true }],
+        escapes: { text: { replace: { '&': '&amp;', '<': '&lt;' } }, attribute: { replace: { '&': '&amp;', '"': '&quot;' } } },
+      },
+    } satisfies TextType;
+    const source = '<Title>T</Title>\n<Para>a <Em>b</Em><Br/>&lt;c&gt;</Para>';
+    expect(read(type, source)).toEqual(doc({ type: 'title', content: [t('T')] }, { type: 'para', content: [t('a '), t('b', 'em'), { type: 'br' }, t('<c>')] }));
+    expect(write(type, read(type, source))).toBe('<Title>T</Title>\n<Para>a <Em>b</Em><Br/>&lt;c></Para>');
+  });
+});
+
+describe('comment rules and embedded documents (block builder)', () => {
+  it('reads and writes blocks in comments, with their attributes as JSON', () => {
+    const source =
+      '<!-- km:heading {"level":2} --><h2>Title</h2><!-- /km:heading -->\n<!-- km:paragraph --><p>a</p><!-- /km:paragraph -->\n<!-- km:text {"textType":"markdown"} -->Some **Markdown**<!-- /km:text -->';
+    const document = read(blockBuilder, source);
+    expect(document.content[0]).toEqual({ type: 'heading', attrs: { level: 2 }, content: [t('Title')] });
+    expect(document.content[2]).toEqual({
+      type: 'text',
+      attrs: { textType: 'markdown', document: doc(p(t('Some '), t('Markdown', 'bold'))) },
+    });
+    expect(write(blockBuilder, document)).toBe(source);
+  });
+
+  it('lets the JSON attributes win, and keeps the text of an unknown embedded type', () => {
+    const document = read(blockBuilder, '<!-- km:heading {"level":3} --><h2>T</h2><!-- /km:heading -->\n<!-- km:text {"textType":"nope"} -->a\nb<!-- /km:text -->');
+    expect(document.content[0]).toEqual({ type: 'heading', attrs: { level: 3 }, content: [t('T')] });
+    expect(write(blockBuilder, document)).toBe('<!-- km:heading {"level":3} --><h3>T</h3><!-- /km:heading -->\n<!-- km:text {"textType":"nope"} -->a\nb<!-- /km:text -->');
+  });
+
+  it('writes JSON that a comment can hold', () => {
+    const document = doc({ type: 'heading', attrs: { level: 2 }, content: [t('x')] });
+    const type = { ...blockBuilder, schema: { ...blockBuilder.schema, blocks: { ...blockBuilder.schema.blocks, heading: { attrs: { level: { type: 'json', default: 1 } } } } } } as TextType;
+    const value = { level: '-->--<' };
+    const written = write(type, doc({ ...document.content[0], attrs: value }));
+    expect(written).not.toMatch(/-->.*-->.*-->/);
+    expect(read(type, written).content[0]).toMatchObject({ type: 'heading', attrs: value });
+  });
+});
+
+describe('mentions (template atoms)', () => {
+  it('reads an entity before the link it looks like', () => {
+    expect(read(markdownWithMentions, 'hi [@Léa](user:42) and [site](https://x)')).toEqual(
+      doc(p(t('hi '), { type: 'entity', attrs: { kind: 'user', id: '42', label: '@Léa' } }, t(' and '), { type: 'text', text: 'site', marks: [{ type: 'link', attrs: { href: 'https://x' } }] })),
+    );
+    expectStable(markdownWithMentions, 'hi [@Léa](user:42) and [site](https://x)');
+  });
+});
+
+describe('plain', () => {
+  it('reads and writes the text as it is', () => {
+    for (const value of ['', 'a', 'a\n', '\n\na\n\n', '# not *markdown*', '  a\t b  ']) expectStable(plain, value);
+  });
+});
+
+describe('definitions the engine cannot honour', () => {
+  const base = { name: 'bad', label: 'Bad', schema: { blocks: { paragraph: {}, heading: { attrs: { level: { type: 'number', default: 1 } } } }, marks: { bold: {} } } } satisfies Omit<TextType, 'syntax'>;
+  const fails = (syntax: SyntaxDefinition, message: RegExp) => {
+    const type = { ...base, syntax } as TextType;
+    let error: unknown;
+    try {
+      compileSyntax(type, syntax);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(SyntaxDefinitionError);
+    expect((error as Error).message).toMatch(message);
+  };
+
+  it('fails with the type, the rule and the reason', () => {
+    fails({ defaultBlock: 'nope' }, /"bad".*defaultBlock: the schema has no block "nope"/);
+    fails({ marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '*_' }] }, /marks\[0\] \(delimiter rule of "bold"\): the delimiter "\*_" must be one character/);
+    fails({ blocks: [{ kind: 'prefix', block: 'heading', prefix: '{nope} ' }] }, /blocks\[0\].*placeholder \{nope\}/);
+    fails({ blocks: [{ kind: 'tag', block: 'paragraph', tag: 'p' }, { kind: 'prefix', block: 'heading', prefix: '# ' }] }, /cannot be read in a syntax that has tag rules/);
+    fails({ marks: [{ kind: 'template', mark: 'bold', open: '{a}{b}', close: ']' }] }, /must start with literal text|must be separated/);
+    fails({ marks: [{ kind: 'template', mark: 'bold', open: '[', close: ']', patterns: { x: '(' } }] }, /./);
+    fails({ blockSeparator: { write: '\n', read: '' } }, /matches the empty string|does not read/);
+  });
+});
+
+describe('adversarial input', () => {
+  const all = [markdown, bbcode, rtf, html, plain, markdownWithMentions, blockBuilder];
+  const inputs = [
+    '**unclosed *emphasis _and `code',
+    '[unclosed link](',
+    '<p><b>mismatched</i></p></div>',
+    '[b][i]mismatched[/b][/i][quote]\nunclosed',
+    '{\\b unclosed {\\i group',
+    '```\nunclosed fence',
+    '> '.repeat(5000) + 'deep',
+    '- '.repeat(5000) + 'deep',
+    '<blockquote>'.repeat(3000) + 'deep',
+    '[quote]\n'.repeat(3000) + 'deep',
+    '*'.repeat(10000),
+    '['.repeat(5000) + ']('.repeat(5000),
+    'a'.repeat(100000),
+    'line\r\nwindows\rold mac\n\r',
+    '<!-- km:heading {"level":2 --><!-- /km:nope -->',
+    '\\u99999999? \\',
+    '\u0000\uffff\ud800',
+  ];
+  it.each(all.map(type => [type.name, type] as const))('%s: never throws, and gives a document of the schema that writes stably', (_name, type) => {
+    for (const input of inputs) {
+      const document = read(type, input);
+      expect(document.type).toBe('doc');
+      expect(document.content.length).toBeGreaterThan(0);
+      const written = write(type, document);
+      expect(write(type, read(type, written))).toBe(written);
+    }
+  });
+
+  it('reads line ends of any kind', () => {
+    expect(read(markdown, '# a\r\n\r\nb\rc')).toEqual(read(markdown, '# a\n\nb\nc'));
+  });
+});
+
+describe('generated documents', () => {
+  /** A small seeded generator (mulberry32). */
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const generate = (type: TextType, next: () => number, alphabet: string, exact = false): KmDocument => {
+    const model = compileSyntax(type, type.syntax as SyntaxDefinition).model;
+    const pick = <T,>(items: readonly T[]): T => items[Math.floor(next() * items.length)];
+    const text = () => Array.from({ length: 1 + Math.floor(next() * 8) }, () => pick([...alphabet])).join('');
+    const marks = Object.keys(type.schema.marks ?? {});
+    const inline = (block: string): object[] => {
+      const info = model.blocks.get(block);
+      const allowed = info?.code ? [] : marks.filter(mark => !info?.marks || info.marks.has(mark));
+      const count = 1 + Math.floor(next() * 4);
+      return Array.from({ length: count }, (_, index) => {
+        const atoms = [...model.atoms.keys()].filter(atom => !info?.code && info?.content?.alphabet.has(atom));
+        // A hard break that ends a block, or two in a row, cannot be written: only between texts, for documents it can express.
+        if (atoms.length && next() < 0.15 && (!exact || (index > 0 && index < count - 1))) {
+          const atom = pick(atoms);
+          return atom === 'entity' ? { type: atom, attrs: { kind: 'user', id: String(Math.floor(next() * 100)), label: `@${text()}` } } : { type: atom };
+        }
+        const chosen = allowed.filter(() => next() < 0.3).map(mark => (mark === 'link' ? { type: mark, attrs: { href: pick(['u', 'http://x.y/a', 'b_c']) } } : { type: mark }));
+        return chosen.length ? { type: 'text', text: text(), marks: chosen } : { type: 'text', text: text() };
+      });
+    };
+    const blocks = (start: NonNullable<ReturnType<typeof model.blocks.get>>['content'] | typeof model.doc, depth: number): object[] => {
+      let state = (start as typeof model.doc).start;
+      const out: object[] = [];
+      const count = 1 + Math.floor(next() * 3);
+      for (let i = 0; i < count; i++) {
+        const allowed = state.next.filter(name => model.blocks.get(name)?.content && (depth < 3 || model.blocks.get(name)?.textblock));
+        // A list item outside a list is in the schema (it is a block), but no one writes it.
+        const options = allowed.filter(name => !(name === 'listItem' && allowed.some(other => other !== 'listItem')));
+        if (!options.length) break;
+        const name = pick(options);
+        out.push(node(name, depth));
+        state = state.step(name) ?? state;
+      }
+      return out;
+    };
+    const node = (name: string, depth: number): object => {
+      const info = model.blocks.get(name);
+      const languages = exact && type.name === 'bbcode' ? [null] : [null, 'js'];
+      const attrs = name === 'heading' ? { level: 1 + Math.floor(next() * 3) } : name === 'codeBlock' ? { language: pick(languages) } : name === 'orderedList' ? { start: pick([1, 3]) } : undefined;
+      if (info?.textblock) return { type: name, attrs, content: inline(name) };
+      return { type: name, attrs, content: blocks(info?.content as never, depth + 1) };
+    };
+    return model.fitDocument({ type: 'doc', content: blocks(model.doc as never, 0) } as KmDocument);
+  };
+
+  const fixtures = [markdown, bbcode, rtf, html, plain, markdownWithMentions, htmlWithMentions];
+
+  it.each(fixtures.map(type => [type.name, type] as const))('%s: what it writes reads back as itself (any text)', (_name, type) => {
+    const next = random(42);
+    for (let i = 0; i < 150; i++) {
+      const document = generate(type, next, 'ab \\*_`[]()#-+.!>~{}<&;/=é');
+      const written = write(type, document);
+      const reread = read(type, written);
+      if (process.env.KM_DEBUG && write(type, reread) !== written) {
+        appendFileSync(process.env.KM_DEBUG, JSON.stringify({ type: type.name, document, written, reread, again: write(type, reread) }, null, 1) + '\n');
+        break;
+      }
+      expect(write(type, reread), JSON.stringify(document)).toBe(written);
+      expect(read(type, write(type, reread))).toEqual(reread);
+    }
+  });
+
+  it.each(fixtures.map(type => [type.name, type] as const))('%s: a document it can express reads back exactly', (_name, type) => {
+    const next = random(7);
+    for (let i = 0; i < 150; i++) {
+      const document = generate(type, next, 'abcxyz', true);
+      if (process.env.KM_DEBUG && JSON.stringify(read(type, write(type, document))) !== JSON.stringify(normalize(type, document))) {
+        appendFileSync(process.env.KM_DEBUG, JSON.stringify({ exact: type.name, document: normalize(type, document), written: write(type, document), reread: read(type, write(type, document)) }, null, 1) + '\n');
+        break;
+      }
+      expect(read(type, write(type, document)), write(type, document)).toEqual(normalize(type, document));
+    }
+  });
+
+  /** The document as it can be expressed: adjacent texts with the same marks are one (the generator writes words apart). */
+  const normalize = (type: TextType, document: KmDocument) => compileSyntax(type, type.syntax as SyntaxDefinition).model.fitDocument(document);
+});
+
+describe('performance', () => {
+  const source = (size: number) => {
+    const parts: string[] = [];
+    let length = 0;
+    for (let i = 0; length < size; i++) {
+      const part = [
+        `## Heading ${i}`,
+        `Some **bold** text, *italic* text, \`code\` and a [link](https://example.com/${i}) in paragraph ${i}, with \\*escapes\\*.`,
+        `- item ${i}\n- item **two**\n  - nested *item*`,
+        `> a quote ${i}\n>\n> with two paragraphs`,
+        '```js\nconst a = 1;\n```',
+      ][i % 5];
+      parts.push(part);
+      length += part.length + 2;
+    }
+    return parts.join('\n\n');
+  };
+
+  it('reads and writes 200 KB of Markdown well under a second', () => {
+    const text = source(200_000);
+    read(markdown, text.slice(0, 2000));
+    const start = performance.now();
+    const document = read(markdown, text);
+    const written = write(markdown, document);
+    const elapsed = performance.now() - start;
+    expect(written).toBe(text);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it('is about linear: four times the text takes about four times as long', () => {
+    const time = (text: string) => {
+      const start = performance.now();
+      write(markdown, read(markdown, text));
+      return performance.now() - start;
+    };
+    const small = source(50_000);
+    const large = source(200_000);
+    time(small);
+    const ratio = Math.min(...[0, 1].map(() => time(large))) / Math.max(1, Math.min(...[0, 1].map(() => time(small))));
+    expect(ratio).toBeLessThan(10);
+  });
+
+  it('reads pathological input fast', () => {
+    for (const text of ['*a'.repeat(50_000), '[a'.repeat(50_000), '`'.repeat(1000) + 'a`'.repeat(20_000), '[quote]\n'.repeat(20_000), '> '.repeat(20_000)]) {
+      const start = performance.now();
+      write(markdown, read(markdown, text));
+      write(bbcode, read(bbcode, text));
+      expect(performance.now() - start, text.slice(0, 20)).toBeLessThan(1000);
+    }
+  });
+});

@@ -349,7 +349,7 @@ export class MarkupWriter {
     if (!info || info.textblock || !info.content) {
       // A textblock without a rule: the default block, with its text.
       const block = model.blocks.get(this.syntax.defaultBlock) as BlockInfo;
-      const content = info?.code ? (node.content ?? []).map(child => ({ type: 'text', text: (child as KmTextNode).text ?? '' }) as KmNode) : (node.content ?? []);
+      const content = info?.code ? (node.content ?? []).map(child => ({ type: 'text', text: model.textOf(child as Draft) }) as KmNode) : (node.content ?? []);
       return this.writeDefault(model.fitInline(block, content as Draft[]));
     }
     return this.writeBlocks(node.content ?? [], this.syntax.separator.write);
@@ -382,7 +382,7 @@ export class MarkupWriter {
       return single ? open + written[0] + close : open + separator + written.join(separator) + separator + close;
     }
     if (rule.content === 'raw' || info.code) {
-      const text = children.map(child => (child as KmTextNode).text ?? '').join('');
+      const text = children.map(child => this.syntax.model.textOf(child as Draft)).join('');
       // The HTML parser drops a line end right after `<pre>`: one more keeps the text's own.
       const lead = this.syntax.markup === 'html' && !rule.inner && ['pre', 'textarea', 'listing'].includes(tag.toLowerCase()) && text.startsWith('\n') ? '\n' : '';
       return open + lead + this.syntax.escapes.raw.write(text) + close;
