@@ -14,6 +14,7 @@ import type { Attrs, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledDelimiterRule, CompiledSyntax, CompiledTemplateAtomRule, CompiledTemplateMarkRule, EmphasisChar } from './compile';
 import type { BlockInfo, Draft } from './model';
 import type { CompiledTemplate } from './templates';
+import { BLANKS, leadingWhitespace, trailingWhitespace, trimEnd as stripEnd, trimStart as stripStart } from './trim';
 
 const WHITESPACE = /^\s$/u;
 const PUNCTUATION = /^[\p{P}\p{S}]$/u;
@@ -156,8 +157,7 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
   if (block.code) return source ? [{ type: 'text', text: syntax.escapes.raw.read(source) }] : [];
   // Spaces and tabs at the start of a line, at the end of the content, and a single one before a line end, are not content.
   if (whitespace.trimLines)
-    source = source
-      .replace(/^[ \t\n]+|[ \t\n]+$/g, '')
+    source = stripEnd(stripStart(source, BLANKS), BLANKS)
       .replace(/\n[ \t]+/g, '\n')
       .replace(/([^ \t\n])[ \t]\n/g, '$1\n');
   const rules = inlineRules(syntax, block);
@@ -195,7 +195,7 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
   /** The whitespace that ends the text so far (text tokens that are only spaces go). */
   const trimEnd = () => {
     while (tail && tail.kind === 'text') {
-      const trimmed = tail.text.replace(/[ \t]+$/, '');
+      const trimmed = stripEnd(tail.text);
       if (trimmed) {
         tail.text = trimmed;
         return;
@@ -706,7 +706,7 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
       // The text of a raw span (inline code) is written as it is: its spaces are not the end of the content.
       if (pieces[last].marks.some(mark => writer.syntaxOf(mark)?.raw)) break;
       const text = (pieces[last].node as KmTextNode).text;
-      const trimmed = text.replace(/[ \t]+$/u, '');
+      const trimmed = stripEnd(text);
       pieces[last] = { ...pieces[last], node: { ...(pieces[last].node as KmTextNode), text: trimmed } };
       if (trimmed) break;
     }
@@ -811,8 +811,8 @@ const expel = (pieces: Piece[], syntaxOf: (mark: KmMark) => MarkSyntax | null): 
     const text = (piece.node as KmTextNode).text;
     const starting = piece.marks.filter(mark => delimited(mark) && !has(pieces[index - 1], mark));
     const ending = piece.marks.filter(mark => delimited(mark) && !has(pieces[index + 1], mark));
-    const lead = starting.length ? (/^\s+/u.exec(text)?.[0].length ?? 0) : 0;
-    const trail = ending.length ? (/\s+$/u.exec(text)?.[0].length ?? 0) : 0;
+    const lead = starting.length ? leadingWhitespace(text) : 0;
+    const trail = ending.length ? trailingWhitespace(text) : 0;
     const without = (marks: KmMark[], drop: KmMark[]) => marks.filter(mark => !drop.some(other => markKey(other) === markKey(mark)));
     if (lead >= text.length || trail >= text.length) {
       out.push({ node: piece.node, marks: without(piece.marks, [...starting, ...ending]) });
@@ -953,18 +953,24 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
   // A line that would start a block.
   if (options.lineStart) {
     const lineStart = options.lineStart;
-    const following = () =>
-      parts
-        .slice(index + 1)
-        .map(part => part.text)
-        .join('');
+    // What follows the text in the next parts, up to the end of its line: the line that starts a block is the first one.
+    const following = () => {
+      let rest = '';
+      for (let at = index + 1; at < parts.length; at++) {
+        const newline = parts[at].text.indexOf('\n');
+        if (newline !== -1) return rest + parts[at].text.slice(0, newline + 1);
+        rest += parts[at].text;
+      }
+      return rest;
+    };
     const starts: number[] = [];
     if ((index === 0 && options.blockStart) || (previous && previous.text.endsWith('\n'))) starts.push(0);
     for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
     for (const start of starts) {
       // Leading whitespace is part of the line, as the reader allows indentation. The first line of the block starts it; the
       // others continue a paragraph, which fewer lines interrupt.
-      const line = text.slice(start) + following();
+      const newline = text.indexOf('\n', start);
+      const line = newline === -1 ? text.slice(start) + following() : text.slice(start, newline + 1);
       const length = lineStart(line, !(start === 0 && index === 0 && options.blockStart));
       if (length > 0) force(start, start + length);
     }

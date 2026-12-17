@@ -8,6 +8,7 @@
 
 import type { Attrs, JsonValue, KmElementNode, KmNode, KmTextNode } from '../index';
 import { readInline, writeInline } from './inline';
+import { closingRun, trimEnd } from './trim';
 import type {
   CompiledBlockRule,
   CompiledFenceRule,
@@ -118,9 +119,15 @@ export class TextReader {
     };
     const skip = () => {
       for (;;) {
+        // A line of spaces (tried first: searching a separator from each of a thousand such lines reads the rest each time).
+        const spaces = (source[position] === ' ' || source[position] === '\t') && separator.absorbs && (position === 0 || source[position - 1] === '\n');
+        const blankLine = () => position < length && (position === 0 || source[position - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(source.slice(position, position + 80));
         if (ignoreNewlines && source[position] === '\n') position++;
-        else if (separator.absorbs && separatorAt() !== -1) position = separatorAt();
-        else if (separator.absorbs && position < length && (position === 0 || source[position - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(source.slice(position, position + 80))) {
+        else if (spaces && blankLine()) {
+          const newline = source.indexOf('\n', position);
+          position = newline === -1 ? length : newline + 1;
+        } else if (separator.absorbs && separatorAt() !== -1) position = separatorAt();
+        else if (separator.absorbs && blankLine()) {
           const newline = source.indexOf('\n', position);
           position = newline === -1 ? length : newline + 1;
         } else return;
@@ -381,8 +388,8 @@ export class TextReader {
     if (rule.content === 'inline') {
       let line = source.slice(from, end);
       if (rule.closing) {
-        const char = rule.closing.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        line = line.replace(new RegExp(`(?:^|[ \\t]+)${char}+[ \\t]*$`), '');
+        const closing = closingRun(line, rule.closing);
+        if (closing) line = line.slice(0, closing.before);
       }
       return { drafts: [{ type: rule.block, attrs, content: readInline(this.syntax, info, line) }], end };
     }
@@ -406,7 +413,7 @@ export class TextReader {
       if (!source.slice(end + 1, next).trim()) emptyStart = true;
     }
     if (continuation !== undefined && !emptyStart) {
-      const trimmed = continuation.replace(/[ \t]+$/, '');
+      const trimmed = trimEnd(continuation);
       // A marker with an alternative that is its bare form (`>` for `> `) also continues the block without the space.
       const bare = !!trimmed && rule.forms.some(form => form.template.source === trimmed);
       const strip = (text: string): string | null => {
@@ -420,7 +427,8 @@ export class TextReader {
         return null;
       };
       // What the lines so far end in, tracked line by line (a lazy line continues text), never by reading them again.
-      let state = this.lineState(first, 'closed', rule, depth);
+      let state: 'text' | 'closed' | 'unknown' = 'closed';
+      let resolved = 0;
       let at = end;
       while (at < source.length && source[at] === '\n') {
         const start = at + 1;
@@ -429,7 +437,6 @@ export class TextReader {
         const stripped = strip(line);
         if (stripped !== null) {
           lines.push(stripped);
-          state = this.lineState(stripped, state, rule, depth);
           at = end = stop;
           continue;
         }
@@ -437,10 +444,11 @@ export class TextReader {
         // A line that starts another item of the same list is not one: nor is any block start.
         const sibling = rule.container ? this.matchPrefix(rule, source, start + indentation(source, start)) : null;
         if (rule.lazy && !sibling && line.trim() && lines[lines.length - 1].trim() && this.startsBlock(source, start, depth + 1) === -1) {
+          // What the lines added since the last time end in (each line is looked at once, and only when a lazy line asks).
+          for (; resolved < lines.length; resolved++) state = this.lineState(lines[resolved], state, rule, depth);
           if (state === 'unknown') state = this.endsInText(lines, rule, depth) ? 'text' : 'unknown';
           if (state === 'text') {
             lines.push(line);
-            state = this.lineState(line, state, rule, depth);
             at = end = stop;
             continue;
           }
@@ -458,7 +466,6 @@ export class TextReader {
         }
         if (probe >= source.length || strip(source.slice(probe + 1, lineEnd(source, probe + 1))) === null) break;
         lines.push(...blanks.map(() => ''));
-        state = state === 'unknown' ? state : 'closed';
         at = end = probe;
       }
     }
@@ -845,8 +852,8 @@ export class TextWriter {
       // A run of the closing character that ends the text would read as a closing sequence: its first character is escaped.
       const escape = this.syntax.escapes.text.prefix;
       if (rule.closing && escape && this.syntax.escapes.text.chars.has(rule.closing)) {
-        const closing = rule.closing.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        text = text.replace(new RegExp(`(^|[ \\t])(${closing}+)[ \\t]*$`), (_all, before: string, run: string) => `${before}${escape}${run}`);
+        const run = closingRun(text, rule.closing);
+        if (run) text = `${text.slice(0, run.runStart)}${escape}${text.slice(run.runStart, run.runEnd)}`;
       }
       return prefix + text;
     }
@@ -855,7 +862,7 @@ export class TextWriter {
     // Blank lines that end the block are not its own: an empty paragraph cannot end it.
     while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
     const continuation = rule.indentToContent ? ' '.repeat(prefix.length) : (rule.continuation ?? '');
-    const blank = continuation.replace(/[ \t]+$/, '');
+    const blank = trimEnd(continuation);
     return [prefix + lines[0], ...lines.slice(1).map(line => (line ? continuation + line : blank))].join('\n');
   }
 
@@ -883,7 +890,7 @@ export class TextWriter {
 
   /** Whether written content holds what reads as a separator (a blank line), or starts or ends with a line end. */
   private breaks(written: string, separator: CompiledSeparator): boolean {
-    if (/^[ \t]*\n|\n[ \t]*$/.test(written)) return true;
+    if (/^[ \t]*\n/.test(written) || trimEnd(written).endsWith('\n')) return true;
     separator.find.lastIndex = 0;
     for (let match = separator.find.exec(written); match; match = separator.find.exec(written)) {
       if (!match[0].length) {

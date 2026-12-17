@@ -9,7 +9,15 @@ export const SAFE_URL_SCHEMES: readonly string[] = ['http', 'https', 'mailto', '
 // eslint-disable-next-line no-control-regex
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u180e\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\ufeff]/g;
 /** The spaces that start or end a URL: dropped there only (inside, a space is not part of a scheme: `see notes: x` is relative). */
-const EDGE_SPACE = /^[\u0020\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+|[\u0020\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+$/g;
+const EDGE_SPACES = '\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000';
+/** A URL without the spaces at its ends (a loop: a regular expression on a long run of spaces is quadratic). */
+const trimEdges = (url: string): string => {
+  let start = 0;
+  let end = url.length;
+  while (start < end && EDGE_SPACES.includes(url[start])) start++;
+  while (end > start && EDGE_SPACES.includes(url[end - 1])) end--;
+  return url.slice(start, end);
+};
 
 /** The few named references that can hide a scheme (`javascript&colon;`, `java&Tab;script:`); numeric ones are all decoded. */
 const NAMED: Readonly<Record<string, string>> = {
@@ -56,7 +64,7 @@ const decodePercent = (text: string): string => {
 
 /** The scheme of a URL once control characters and whitespace are gone: lowercase, or `null` for a relative URL. */
 const schemeOf = (url: string): string | null => {
-  const match = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(url.replace(INVISIBLE, '').replace(EDGE_SPACE, '').replace(INVISIBLE, ''));
+  const match = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(trimEdges(url.replace(INVISIBLE, '')));
   return match ? match[1].toLowerCase() : null;
 };
 
