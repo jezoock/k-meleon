@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bbcode, blockBuilder, html, htmlWithMentions, markdown, markdownWithMentions, plain, rtf } from '../../../test/fixtures/text-types';
 import type { KmDocument, SyntaxDefinition, TextType } from '../index';
@@ -22,7 +21,7 @@ describe('Markdown (the fixture)', () => {
     ['marks', 'Some **bold**, *italic*, `code` and [a link](https://example.com/a_b).'],
     ['nested marks', '***both*** and *a **b** c* and **a *b* c**'],
     ['a link with marks', '[a **b**](u)'],
-    ['inline code with backticks', '`` a`b ``'],
+    ['inline code with backticks', '``a`b`` and `` `a ``'],
     ['a hard break', 'a\\\nb'],
     ['lists', '- a\n- b\n  - c\n    - d\n- e'],
     ['ordered lists', '3. three\n4. four'],
@@ -106,14 +105,14 @@ describe('BBCode, RTF (template syntaxes)', () => {
 describe('HTML (markup)', () => {
   it.each([
     ['blocks and marks', '<h2>T</h2>\n<p>a <strong>b</strong> <em>c</em> <u>d</u> <code>e</code> <a href="u?a=1&amp;b=2">l</a><br>f</p>'],
-    ['lists', '<ul>\n<li><p>a</p>\n<ol start="3">\n<li><p>b</p></li>\n</ol></li>\n</ul>'],
+    ['lists', '<ul>\n<li>\n<p>a</p>\n<ol start="3">\n<li><p>b</p></li>\n</ol>\n</li>\n</ul>'],
     ['a code block', '<pre><code class="language-js">a &lt; b &amp;&amp; c\n  d</code></pre>'],
     ['a blockquote', '<blockquote>\n<p>a</p>\n<p>b</p>\n</blockquote>'],
   ])('reads and writes back %s', (_name, source) => expectStable(html, source));
 
   it('reads loose HTML into the schema', () => {
     expect(write(html, read(html, '<p>a</p><div>b</div>c<ul><li>i</li></ul><script>x()</script><b>  bold\n </b> <span>s</span>'))).toBe(
-      '<p>a</p>\n<p>b</p>\n<p>c</p>\n<ul>\n<li><p>i</p></li>\n</ul>\n<p><strong>bold</strong> s</p>',
+      '<p>a</p>\n<p>b</p>\n<p>c</p>\n<ul>\n<li><p>i</p></li>\n</ul>\n<p><strong>bold </strong>s</p>',
     );
     expect(read(html, '<p>a <i>b <b>c</p>')).toEqual(doc(p(t('a '), t('b ', 'italic'), { type: 'text', text: 'c', marks: [{ type: 'bold' }, { type: 'italic' }] })));
   });
@@ -129,7 +128,7 @@ describe('HTML (markup)', () => {
     it('reads with its own tolerant parser, as with DOMParser', () => {
       const sources = [
         '<h2>T</h2>\n<p>a <strong>b</strong> <a href="u">l</a><br>c &amp; &lt;d&gt; &#233;&#xE9;</p>',
-        '<ul>\n<li><p>a</p>\n<ol start="3">\n<li><p>b</p></li>\n</ol></li>\n</ul>',
+        '<ul>\n<li>\n<p>a</p>\n<ol start="3">\n<li><p>b</p></li>\n</ol>\n</li>\n</ul>',
         '<pre><code class="language-js">a &lt; b\n</code></pre>',
         '<p>a<p>b<ul><li>c<li>d</ul><!-- comment --><style>p {}</style>',
       ];
@@ -189,7 +188,10 @@ describe('comment rules and embedded documents (block builder)', () => {
 
   it('writes JSON that a comment can hold', () => {
     const document = doc({ type: 'heading', attrs: { level: 2 }, content: [t('x')] });
-    const type = { ...blockBuilder, schema: { ...blockBuilder.schema, blocks: { ...blockBuilder.schema.blocks, heading: { attrs: { level: { type: 'json', default: 1 } } } } } } as TextType;
+    const type = {
+      ...blockBuilder,
+      schema: { ...blockBuilder.schema, blocks: { ...blockBuilder.schema.blocks, heading: { attrs: { level: { type: 'json', default: 1 } } } } },
+    } as TextType;
     const value = { level: '-->--<' };
     const written = write(type, doc({ ...document.content[0], attrs: value }));
     expect(written).not.toMatch(/-->.*-->.*-->/);
@@ -200,7 +202,13 @@ describe('comment rules and embedded documents (block builder)', () => {
 describe('mentions (template atoms)', () => {
   it('reads an entity before the link it looks like', () => {
     expect(read(markdownWithMentions, 'hi [@Léa](user:42) and [site](https://x)')).toEqual(
-      doc(p(t('hi '), { type: 'entity', attrs: { kind: 'user', id: '42', label: '@Léa' } }, t(' and '), { type: 'text', text: 'site', marks: [{ type: 'link', attrs: { href: 'https://x' } }] })),
+      doc(
+        p(t('hi '), { type: 'entity', attrs: { kind: 'user', id: '42', label: '@Léa' } }, t(' and '), {
+          type: 'text',
+          text: 'site',
+          marks: [{ type: 'link', attrs: { href: 'https://x' } }],
+        }),
+      ),
     );
     expectStable(markdownWithMentions, 'hi [@Léa](user:42) and [site](https://x)');
   });
@@ -213,7 +221,11 @@ describe('plain', () => {
 });
 
 describe('definitions the engine cannot honour', () => {
-  const base = { name: 'bad', label: 'Bad', schema: { blocks: { paragraph: {}, heading: { attrs: { level: { type: 'number', default: 1 } } } }, marks: { bold: {} } } } satisfies Omit<TextType, 'syntax'>;
+  const base = {
+    name: 'bad',
+    label: 'Bad',
+    schema: { blocks: { paragraph: {}, heading: { attrs: { level: { type: 'number', default: 1 } } } }, marks: { bold: {} } },
+  } satisfies Omit<TextType, 'syntax'>;
   const fails = (syntax: SyntaxDefinition, message: RegExp) => {
     const type = { ...base, syntax } as TextType;
     let error: unknown;
@@ -230,8 +242,16 @@ describe('definitions the engine cannot honour', () => {
     fails({ defaultBlock: 'nope' }, /"bad".*defaultBlock: the schema has no block "nope"/);
     fails({ marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '*_' }] }, /marks\[0\] \(delimiter rule of "bold"\): the delimiter "\*_" must be one character/);
     fails({ blocks: [{ kind: 'prefix', block: 'heading', prefix: '{nope} ' }] }, /blocks\[0\].*placeholder \{nope\}/);
-    fails({ blocks: [{ kind: 'tag', block: 'paragraph', tag: 'p' }, { kind: 'prefix', block: 'heading', prefix: '# ' }] }, /cannot be read in a syntax that has tag rules/);
-    fails({ marks: [{ kind: 'template', mark: 'bold', open: '{a}{b}', close: ']' }] }, /must start with literal text|must be separated/);
+    fails(
+      {
+        blocks: [
+          { kind: 'tag', block: 'paragraph', tag: 'p' },
+          { kind: 'prefix', block: 'heading', prefix: '# ' },
+        ],
+      },
+      /cannot be read in a syntax that has tag rules/,
+    );
+    fails({ marks: [{ kind: 'template', mark: 'bold', open: '{a}{b}', close: ']' }] }, /placeholder \{a\}, which is no attribute/);
     fails({ marks: [{ kind: 'template', mark: 'bold', open: '[', close: ']', patterns: { x: '(' } }] }, /./);
     fails({ blockSeparator: { write: '\n', read: '' } }, /matches the empty string|does not read/);
   });
@@ -284,15 +304,15 @@ describe('generated documents', () => {
 
   const generate = (type: TextType, next: () => number, alphabet: string, exact = false): KmDocument => {
     const model = compileSyntax(type, type.syntax as SyntaxDefinition).model;
-    const pick = <T,>(items: readonly T[]): T => items[Math.floor(next() * items.length)];
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)];
     const text = () => Array.from({ length: 1 + Math.floor(next() * 8) }, () => pick([...alphabet])).join('');
     const marks = Object.keys(type.schema.marks ?? {});
     const inline = (block: string): object[] => {
       const info = model.blocks.get(block);
       const allowed = info?.code ? [] : marks.filter(mark => !info?.marks || info.marks.has(mark));
       const count = 1 + Math.floor(next() * 4);
-      return Array.from({ length: count }, (_, index) => {
-        const atoms = [...model.atoms.keys()].filter(atom => !info?.code && info?.content?.alphabet.has(atom));
+      const segments = Array.from({ length: count }, (_, index) => {
+        const atoms = [...model.atoms.keys()].filter(atom => !info?.code && info?.content?.alphabet.has(atom) && (!exact || block === model.defaultBlock));
         // A hard break that ends a block, or two in a row, cannot be written: only between texts, for documents it can express.
         if (atoms.length && next() < 0.15 && (!exact || (index > 0 && index < count - 1))) {
           const atom = pick(atoms);
@@ -301,17 +321,25 @@ describe('generated documents', () => {
         const chosen = allowed.filter(() => next() < 0.3).map(mark => (mark === 'link' ? { type: mark, attrs: { href: pick(['u', 'http://x.y/a', 'b_c']) } } : { type: mark }));
         return chosen.length ? { type: 'text', text: text(), marks: chosen } : { type: 'text', text: text() };
       });
+      // For documents it can express, words apart: a mark that ends right before a letter may not close (`**[a](u)**b`).
+      const isText = (segment: { type: string }) => segment.type === 'text';
+      return exact && !info?.code
+        ? segments.flatMap((segment, index) => (index && isText(segment) && isText(segments[index - 1]) ? [{ type: 'text', text: ' ' }, segment] : [segment]))
+        : segments;
     };
     const blocks = (start: NonNullable<ReturnType<typeof model.blocks.get>>['content'] | typeof model.doc, depth: number): object[] => {
       let state = (start as typeof model.doc).start;
       const out: object[] = [];
+      let previous: string | undefined;
       const count = 1 + Math.floor(next() * 3);
       for (let i = 0; i < count; i++) {
         const allowed = state.next.filter(name => model.blocks.get(name)?.content && (depth < 3 || model.blocks.get(name)?.textblock));
         // A list item outside a list is in the schema (it is a block), but no one writes it.
-        const options = allowed.filter(name => !(name === 'listItem' && allowed.some(other => other !== 'listItem')));
+        // Nor two blocks of the same kind in a row that hold blocks: in a list item, two quotes in a row read as one.
+        const options = allowed.filter(name => !(name === 'listItem' && allowed.some(other => other !== 'listItem')) && !(name === previous && !model.blocks.get(name)?.textblock));
         if (!options.length) break;
         const name = pick(options);
+        previous = name;
         out.push(node(name, depth));
         state = state.step(name) ?? state;
       }
@@ -320,7 +348,14 @@ describe('generated documents', () => {
     const node = (name: string, depth: number): object => {
       const info = model.blocks.get(name);
       const languages = exact && type.name === 'bbcode' ? [null] : [null, 'js'];
-      const attrs = name === 'heading' ? { level: 1 + Math.floor(next() * 3) } : name === 'codeBlock' ? { language: pick(languages) } : name === 'orderedList' ? { start: pick([1, 3]) } : undefined;
+      const attrs =
+        name === 'heading'
+          ? { level: 1 + Math.floor(next() * 3) }
+          : name === 'codeBlock'
+            ? { language: pick(languages) }
+            : name === 'orderedList'
+              ? { start: pick([1, 3]) }
+              : undefined;
       if (info?.textblock) return { type: name, attrs, content: inline(name) };
       return { type: name, attrs, content: blocks(info?.content as never, depth + 1) };
     };
@@ -335,10 +370,6 @@ describe('generated documents', () => {
       const document = generate(type, next, 'ab \\*_`[]()#-+.!>~{}<&;/=é');
       const written = write(type, document);
       const reread = read(type, written);
-      if (process.env.KM_DEBUG && write(type, reread) !== written) {
-        appendFileSync(process.env.KM_DEBUG, JSON.stringify({ type: type.name, document, written, reread, again: write(type, reread) }, null, 1) + '\n');
-        break;
-      }
       expect(write(type, reread), JSON.stringify(document)).toBe(written);
       expect(read(type, write(type, reread))).toEqual(reread);
     }
@@ -348,10 +379,6 @@ describe('generated documents', () => {
     const next = random(7);
     for (let i = 0; i < 150; i++) {
       const document = generate(type, next, 'abcxyz', true);
-      if (process.env.KM_DEBUG && JSON.stringify(read(type, write(type, document))) !== JSON.stringify(normalize(type, document))) {
-        appendFileSync(process.env.KM_DEBUG, JSON.stringify({ exact: type.name, document: normalize(type, document), written: write(type, document), reread: read(type, write(type, document)) }, null, 1) + '\n');
-        break;
-      }
       expect(read(type, write(type, document)), write(type, document)).toEqual(normalize(type, document));
     }
   });

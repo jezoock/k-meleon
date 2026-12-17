@@ -38,11 +38,7 @@ interface CommentSegment {
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** JSON that a comment can hold: `--`, `<` and `>` written as escapes, which JSON reads back. */
-const commentJson = (value: unknown) =>
-  JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/--/g, '-\\u002d');
+const commentJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/--/g, '-\\u002d');
 
 const commentRegexes = new WeakMap<CompiledSyntax, RegExp>();
 

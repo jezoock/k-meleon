@@ -134,7 +134,7 @@ export class SchemaModel {
   /** Whether mark `a` excludes mark `b` (a mark always excludes itself). */
   excludes(a: string, b: string): boolean {
     const info = this.marks.get(a);
-    return a === b || !!info && (info.excludes === 'all' || info.excludes.has(b));
+    return a === b || (!!info && (info.excludes === 'all' || info.excludes.has(b)));
   }
 
   /** Adds a mark to a set, as the engine does: in schema order; a mark it excludes is replaced, one that excludes it wins. */

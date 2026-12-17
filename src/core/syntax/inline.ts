@@ -97,7 +97,8 @@ const flank = (char: string, before: string, after: string, flanking: 'markdown'
   return { canOpen: left, canClose: right };
 };
 
-const charBefore = (text: string, index: number): string => (index <= 0 ? '\n' : String.fromCodePoint(text.codePointAt(index - (index > 1 && /[\udc00-\udfff]/.test(text[index - 1]) ? 2 : 1)) as number));
+const charBefore = (text: string, index: number): string =>
+  index <= 0 ? '\n' : String.fromCodePoint(text.codePointAt(index - (index > 1 && /[\udc00-\udfff]/.test(text[index - 1]) ? 2 : 1)) as number);
 const charAt = (text: string, index: number): string => (index >= text.length ? '\n' : String.fromCodePoint(text.codePointAt(index) as number));
 
 // Reading
@@ -233,10 +234,7 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
       while (opener && opener !== bottom && opener !== limit) {
         if (opener.char === closer.char && opener.canOpen) {
           const odd =
-            closer.flanking === 'markdown' &&
-            (closer.canOpen || opener.canClose) &&
-            (opener.orig + closer.orig) % 3 === 0 &&
-            !(opener.orig % 3 === 0 && closer.orig % 3 === 0);
+            closer.flanking === 'markdown' && (closer.canOpen || opener.canClose) && (opener.orig + closer.orig) % 3 === 0 && !(opener.orig % 3 === 0 && closer.orig % 3 === 0);
           if (!odd) {
             use = entry.sorted.find(size => size <= (opener as RunTok).count && size <= (closer as RunTok).count) ?? 0;
             if (use) break;
@@ -593,12 +591,15 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
       if (piece.node.type === 'text') return { ...piece, node: { ...(piece.node as KmTextNode), text: (piece.node as KmTextNode).text.replace(/\n/g, newline) } };
       const atom = atomText(piece.node);
       // An atom written with a line end (a hard break) where there can be none: a space.
-      if (atom.text.includes('\n') && (!atom.syntax || options.flatten)) return { ...piece, node: { type: 'text', text: atom.syntax ? ' ' : atom.text.replace(/\n/g, newline) } as KmTextNode };
+      if (atom.text.includes('\n') && (!atom.syntax || options.flatten))
+        return { ...piece, node: { type: 'text', text: atom.syntax ? ' ' : atom.text.replace(/\n/g, newline) } as KmTextNode };
       return piece;
     });
   }
   if (whitespace.collapse) {
-    pieces = pieces.map(piece => (piece.node.type === 'text' ? { ...piece, node: { ...(piece.node as KmTextNode), text: (piece.node as KmTextNode).text.replace(/[ \t\n\f]+/g, ' ') } } : piece));
+    pieces = pieces.map(piece =>
+      piece.node.type === 'text' ? { ...piece, node: { ...(piece.node as KmTextNode), text: (piece.node as KmTextNode).text.replace(/[ \t\n\f]+/g, ' ') } } : piece,
+    );
   }
   // A line end that ends the content would read as the end of the block: it is not written, nor the whitespace after it.
   for (;;) {
@@ -610,7 +611,7 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
   pieces = pieces.filter(piece => piece.node.type !== 'text' || (piece.node as KmTextNode).text);
   const input = expel(pieces, writer.syntaxOf);
   const expected = signature(syntax, block, piecesAsDrafts(input, atomText));
-  let output = writeTiers(writer, input, expected);
+  const output = writeTiers(writer, input, expected);
   if (output.ok || round >= 2) return output.text;
   // Content the syntax cannot express (text that reads as syntax and cannot be escaped): what it reads as.
   return writeFixed(writer, syntax.model.fitInline(block, readInline(syntax, block, output.text)), round + 1);
@@ -757,13 +758,22 @@ const render = (writer: Writer, pieces: Piece[], level: 0 | 1 | 2): string => {
 
 /** A raw span: its delimiters (long enough not to appear in the text) and its text. */
 const rawSpan = (syntax: CompiledSyntax, written: MarkSyntax, text: string): Part[] => {
-  if (written.rule.kind === 'template') return [{ kind: 'syntax', text: written.open }, { kind: 'raw', text: syntax.escapes.raw.write(text) }, { kind: 'syntax', text: written.close }];
+  if (written.rule.kind === 'template')
+    return [
+      { kind: 'syntax', text: written.open },
+      { kind: 'raw', text: syntax.escapes.raw.write(text) },
+      { kind: 'syntax', text: written.close },
+    ];
   const { char, length } = written.rule.forms[0];
   let longest = 0;
   for (const match of text.matchAll(new RegExp(`${char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}+`, 'g'))) longest = Math.max(longest, match[0].length);
   const delimiter = char.repeat(Math.max(length, longest + 1));
   const pad = text.startsWith(char) || text.endsWith(char) || (text.length >= 2 && text.startsWith(' ') && text.endsWith(' ') && !!text.trim()) ? ' ' : '';
-  return [{ kind: 'syntax', text: delimiter + pad }, { kind: 'raw', text: syntax.escapes.raw.write(text) }, { kind: 'syntax', text: pad + delimiter }];
+  return [
+    { kind: 'syntax', text: delimiter + pad },
+    { kind: 'raw', text: syntax.escapes.raw.write(text) },
+    { kind: 'syntax', text: pad + delimiter },
+  ];
 };
 
 /** Escapes a text part: what would read as syntax there, or every escapable character (`all`). */
@@ -773,7 +783,7 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
   if (level === 2) return escapes.write(text, () => true);
   const previous = parts[index - 1];
   const next = parts[index + 1];
-  const before = previous ? (previous.text.slice(-1) || '\n') : '\n';
+  const before = previous ? previous.text.slice(-1) || '\n' : '\n';
   const after = next ? (next.text[0] ?? '\n') : '\n';
   const forced = new Set<number>();
   const force = (from: number, to: number) => {
@@ -794,7 +804,11 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
   // A line that would start a block.
   if (options.lineStart) {
     const lineStart = options.lineStart;
-    const following = () => parts.slice(index + 1).map(part => part.text).join('');
+    const following = () =>
+      parts
+        .slice(index + 1)
+        .map(part => part.text)
+        .join('');
     const starts: number[] = [];
     if ((index === 0 && options.blockStart) || (previous && previous.text.endsWith('\n'))) starts.push(0);
     for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1);

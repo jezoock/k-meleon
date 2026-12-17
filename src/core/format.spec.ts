@@ -10,8 +10,7 @@ const lines = (...texts: string[]): KmDocument => ({
 const base = { name: 'lines', label: 'Lines', schema: { blocks: { paragraph: {} } } } satisfies Omit<TextType, 'syntax'>;
 
 /** Reads with a syntax, for a type of paragraphs (and lines). */
-const read = (syntax: SyntaxDefinition, source: string) =>
-  parseSyntax({ ...base, schema: { blocks: { paragraph: {}, line: {} } }, syntax }, syntax, source);
+const read = (syntax: SyntaxDefinition, source: string) => parseSyntax({ ...base, schema: { blocks: { paragraph: {}, line: {} } }, syntax }, syntax, source);
 
 describe('the declarative syntax: default block and block separator', () => {
   it('reads one default block per item, the empty string as one empty block', () => {

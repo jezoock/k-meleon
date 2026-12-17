@@ -8,11 +8,7 @@ export interface ContentNames {
   resolve(name: string): readonly string[];
 }
 
-type Ast =
-  | { kind: 'name'; names: readonly string[] }
-  | { kind: 'seq'; items: Ast[] }
-  | { kind: 'choice'; items: Ast[] }
-  | { kind: 'repeat'; item: Ast; min: number; max: number };
+type Ast = { kind: 'name'; names: readonly string[] } | { kind: 'seq'; items: Ast[] } | { kind: 'choice'; items: Ast[] } | { kind: 'repeat'; item: Ast; min: number; max: number };
 
 const parse = (expression: string, names: ContentNames): Ast => {
   const tokens = expression.match(/\w+|[^\w\s]/g) ?? [];

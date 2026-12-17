@@ -102,7 +102,11 @@ export const parseSource = (source: string, markup: 'html' | 'xml'): MarkupNode[
 const mappedValue = (element: MarkupElement, mapping: CompiledAttrMapping): string | undefined => {
   const value = element.attrs[mapping.name.toLowerCase()] ?? element.attrs[mapping.name];
   if (value === undefined || !mapping.prefix) return value;
-  if (mapping.name.toLowerCase() === 'class') return value.split(/\s+/).find(token => token.startsWith(mapping.prefix))?.slice(mapping.prefix.length);
+  if (mapping.name.toLowerCase() === 'class')
+    return value
+      .split(/\s+/)
+      .find(token => token.startsWith(mapping.prefix))
+      ?.slice(mapping.prefix.length);
   return value.startsWith(mapping.prefix) ? value.slice(mapping.prefix.length) : undefined;
 };
 
@@ -173,7 +177,9 @@ export class MarkupReader {
     const out: Draft[] = [];
     let run: Draft[] = [];
     const flush = () => {
-      const content = this.inlineContent(run);
+      // Whitespace between blocks is not a block.
+      const blank = run.every(draft => draft.type === 'text' && !/\S/.test(draft.text ?? ''));
+      const content = blank ? [] : this.inlineContent(run);
       run = [];
       if (content.length) out.push({ type: this.syntax.defaultBlock, content });
     };
@@ -397,7 +403,8 @@ export class MarkupWriter {
     const isBreak = (node: KmNode) => !!model.atoms.get(node.type) && model.textOf(node as Draft) === '\n';
     let content = nodes.filter(node => node.type !== 'text' || (node as KmTextNode).text);
     if (this.syntax.whitespace.collapse) content = collapseInline(content, isBreak);
-    const markRule = (mark: KmMark) => this.syntax.marks.find((rule): rule is CompiledTagMarkRule => rule.kind === 'tag' && rule.mark === mark.type && sameAttrs(rule.attrs, mark.attrs));
+    const markRule = (mark: KmMark) =>
+      this.syntax.marks.find((rule): rule is CompiledTagMarkRule => rule.kind === 'tag' && rule.mark === mark.type && sameAttrs(rule.attrs, mark.attrs));
     const key = (mark: KmMark) => JSON.stringify([mark.type, mark.attrs ?? null]);
     const written = (node: KmNode) => ((node as { marks?: KmMark[] }).marks ?? []).filter(mark => markRule(mark));
     let out = '';

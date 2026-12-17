@@ -3,7 +3,7 @@
 
 import type { Attrs, JsonValue, KmDocument } from './document';
 import type { SyntaxDefinition, Template } from './syntax';
-import { readSyntax, writeSyntax } from './syntax/index';
+import { compileSyntax, readSyntax, writeSyntax } from './syntax/index';
 import type { SyntaxOptions } from './syntax/index';
 import type { CodecContext, TextType } from './text-type';
 
@@ -31,6 +31,14 @@ export const fillTemplate = (template: Template, attrs: Attrs = {}): string =>
     return value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
   });
 
+/**
+ * Checks that the syntax engine can honour the syntax of a type (it compiles it, once per type): throws a
+ * `SyntaxDefinitionError` that names the type, the rule and the reason when it cannot. A type without a syntax passes.
+ */
+export const checkSyntax = (type: TextType): void => {
+  if (type.syntax) compileSyntax(type, type.syntax);
+};
+
 /** The options of reading and writing a value. */
 export interface ValueOptions extends SyntaxOptions {
   /** Reports content a codec could not read or write. */
@@ -44,7 +52,8 @@ export interface ValueOptions extends SyntaxOptions {
 export const parseSyntax = (type: TextType, syntax: SyntaxDefinition, source: string, options: SyntaxOptions = {}): KmDocument => readSyntax(type, syntax, source, options);
 
 /** Writes a document with a syntax, escaping what would read back as syntax. */
-export const serializeSyntax = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, options: SyntaxOptions = {}): string => writeSyntax(type, syntax, document, options);
+export const serializeSyntax = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, options: SyntaxOptions = {}): string =>
+  writeSyntax(type, syntax, document, options);
 
 /** The context of a codec of a type. */
 const codecContext = (type: TextType, options: ValueOptions): CodecContext => ({

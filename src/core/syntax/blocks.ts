@@ -108,7 +108,10 @@ export class TextReader {
       }
       const start = match.index;
       const stop = start + match[0].length;
-      const inAtom = this.newlineHeads.some(({ head, offset }) => start - offset >= from && stop <= start - offset + head.length && source.startsWith(head, start - offset) && !escapes.isEscaped(source, start - offset));
+      const inAtom = this.newlineHeads.some(
+        ({ head, offset }) =>
+          start - offset >= from && stop <= start - offset + head.length && source.startsWith(head, start - offset) && !escapes.isEscaped(source, start - offset),
+      );
       if (!escapes.isEscaped(source, start) && !inAtom) {
         at = start;
         end = stop;
@@ -465,7 +468,11 @@ export class TextWriter {
     const container = rule.container as NonNullable<CompiledPrefixRule['container']>;
     const start = container.numbering ? Number(node.attrs?.[container.numbering] ?? 1) : 1;
     return (node.content ?? [])
-      .map((item, index) => (item.type === rule.block ? this.writeItem(rule, item as KmElementNode, depth + 1, (Number.isFinite(start) ? start : 1) + index) : this.writeBlock(item as KmElementNode, rule.separator, depth + 1)))
+      .map((item, index) =>
+        item.type === rule.block
+          ? this.writeItem(rule, item as KmElementNode, depth + 1, (Number.isFinite(start) ? start : 1) + index)
+          : this.writeBlock(item as KmElementNode, rule.separator, depth + 1),
+      )
       .join(container.separator.write);
   }
 
@@ -483,6 +490,8 @@ export class TextWriter {
     if (rule.content === 'inline') return prefix + this.writeTextblock(info, node.content ?? [], { blockStart: false, flatten: true });
     const body = this.writeBlocks(node.content ?? [], rule.separator, depth + 1);
     const lines = body.split('\n');
+    // Blank lines that end the block are not its own: an empty paragraph cannot end it.
+    while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
     const continuation = rule.continuation ?? '';
     const blank = continuation.replace(/[ \t]+$/, '');
     return [prefix + lines[0], ...lines.slice(1).map(line => (line ? continuation + line : blank))].join('\n');

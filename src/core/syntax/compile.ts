@@ -230,7 +230,9 @@ const runOf = (delimiter: string): { char: string; length: number } | null => {
 };
 
 const compileAttrMap = (map: Readonly<Record<string, AttrMapping>> | undefined): CompiledAttrMapping[] =>
-  Object.entries(map ?? {}).map(([attr, mapping]) => (typeof mapping === 'string' ? { attr, name: mapping, prefix: '' } : { attr, name: mapping.name, prefix: mapping.prefix ?? '' }));
+  Object.entries(map ?? {}).map(([attr, mapping]) =>
+    typeof mapping === 'string' ? { attr, name: mapping, prefix: '' } : { attr, name: mapping.name, prefix: mapping.prefix ?? '' },
+  );
 
 const compiledCache = new WeakMap<TextType, WeakMap<SyntaxDefinition, CompiledSyntax>>();
 
@@ -264,10 +266,23 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
   const mode = hasTag ? 'markup' : 'text';
   const markup = syntax.markup ?? 'html';
 
-  const template = (value: string, where: string, attrNames: readonly string[], options: { patterns?: Readonly<Record<string, string>>; reserved?: Record<string, string> } = {}) => {
+  const template = (
+    value: string,
+    where: string,
+    attrNames: readonly string[],
+    options: { patterns?: Readonly<Record<string, string>>; reserved?: Record<string, string> } = {},
+  ) => {
     const fail = failer(name, where);
+    for (const [placeholder, pattern] of Object.entries(options.patterns ?? {})) {
+      try {
+        new RegExp(pattern, 'u');
+      } catch (error) {
+        fail(`the pattern of {${placeholder}} is not a valid regular expression (${(error as Error).message})`);
+      }
+    }
     for (const placeholder of placeholderNames(value)) {
-      if (!(placeholder in (options.reserved ?? {})) && !attrNames.includes(placeholder)) fail(`the template "${value}" has the placeholder {${placeholder}}, which is no attribute`);
+      if (!(placeholder in (options.reserved ?? {})) && !attrNames.includes(placeholder))
+        fail(`the template "${value}" has the placeholder {${placeholder}}, which is no attribute`);
     }
     return new CompiledTemplate(value, { patterns: options.patterns, escapes: escapes.attribute, reserved: options.reserved, fail });
   };
@@ -303,7 +318,8 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
       if (typeof rule.inner === 'object') {
         if (rule.block === '*') fail('an embedded document needs a block, not "*"');
         const { typeAttr, documentAttr } = rule.inner.embed;
-        if (!known.includes(typeAttr) || !known.includes(documentAttr)) fail(`the attributes of its embedded document ("${typeAttr}", "${documentAttr}") must be attributes of the block`);
+        if (!known.includes(typeAttr) || !known.includes(documentAttr))
+          fail(`the attributes of its embedded document ("${typeAttr}", "${documentAttr}") must be attributes of the block`);
         embed = { typeAttr, documentAttr };
       }
       return { ...base, kind: 'comment', rule, block: rule.block, namespace: rule.namespace, embed };
@@ -343,7 +359,8 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
           const containerInfo = model.blocks.get(rule.container.block) as BlockInfo;
           if (!containerInfo.content?.start.step(rule.block)) fail(`its container "${rule.container.block}" cannot hold a "${rule.block}"`);
           checkFixed(rule.container.attrs, containerKnown, where);
-          if (rule.container.numbering && !containerKnown.includes(rule.container.numbering)) fail(`the numbering attribute "${rule.container.numbering}" is not an attribute of "${rule.container.block}"`);
+          if (rule.container.numbering && !containerKnown.includes(rule.container.numbering))
+            fail(`the numbering attribute "${rule.container.numbering}" is not an attribute of "${rule.container.block}"`);
           container = {
             block: rule.container.block,
             attrs: rule.container.attrs ?? {},
@@ -383,7 +400,15 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
           if (!open.head || !close.head) fail('a block template must start with literal text, opening and closing');
           return { open, close };
         });
-        return { ...base, kind: 'template', rule, block: rule.block, forms, content, separator: compileSeparator(rule.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines) };
+        return {
+          ...base,
+          kind: 'template',
+          rule,
+          block: rule.block,
+          forms,
+          content,
+          separator: compileSeparator(rule.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines),
+        };
       }
       case 'tag': {
         const content = rule.content ?? 'inline';
@@ -423,7 +448,9 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     switch (rule.kind) {
       case 'delimiter': {
         textOnly(where, 'delimiter');
-        const forms = [rule.delimiter, ...(rule.alternatives ?? [])].map(delimiter => runOf(delimiter) ?? fail(`the delimiter "${delimiter}" must be one character, repeated or not`));
+        const forms = [rule.delimiter, ...(rule.alternatives ?? [])].map(
+          delimiter => runOf(delimiter) ?? fail(`the delimiter "${delimiter}" must be one character, repeated or not`),
+        );
         if (rule.content === 'raw' && forms.some(form => form.char !== forms[0].char)) fail('the forms of a raw delimiter must use one character');
         return { ...base, kind: 'delimiter', rule, mark: rule.mark, forms, flanking: rule.flanking ?? 'markdown', raw: rule.content === 'raw' };
       }
@@ -470,7 +497,16 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     checkMapped(attrMap, known, where);
     if (rule.text && !known.includes(rule.text)) fail(`its text attribute "${rule.text}" is not an attribute of the atom`);
     if (!/^[A-Za-z][\w:.-]*$/.test(rule.tag)) fail(`"${rule.tag}" is not a tag name`);
-    return { ...base, kind: 'tag', rule, atom: rule.atom, tag: markup === 'html' ? rule.tag.toLowerCase() : rule.tag, attrMap, text: rule.text, void: !!rule.void } satisfies CompiledTagAtomRule;
+    return {
+      ...base,
+      kind: 'tag',
+      rule,
+      atom: rule.atom,
+      tag: markup === 'html' ? rule.tag.toLowerCase() : rule.tag,
+      attrMap,
+      text: rule.text,
+      void: !!rule.void,
+    } satisfies CompiledTagAtomRule;
   });
 
   const emphasis = new Map<string, EmphasisChar>();
