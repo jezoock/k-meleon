@@ -7,7 +7,7 @@ import { compileSyntax, readSyntax, writeSyntax } from './syntax/index';
 import type { SyntaxOptions } from './syntax/index';
 import type { CodecContext, TextType } from './text-type';
 
-/** A feature of a text type that this version of k-meleon does not implement yet (a syntax rule before KM-10). */
+/** A feature that this version of k-meleon does not implement yet (the source view, `toggle-source`, before KM-14). */
 export class NotSupportedError extends Error {
   constructor(message: string) {
     super(message);

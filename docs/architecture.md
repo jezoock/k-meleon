@@ -83,7 +83,7 @@ sequenceDiagram
 
 - **In**: setting `value` (or `setValue()`) parses the string with the type's codec or syntax into a `KmDocument`, which the adapter turns into the engine's state. `setDocument()` skips the parse. Text that no rule matches is never lost: it becomes text of the default block.
 - **Out**: each user change emits `kmInput`; `value`, `getValue()` and `detail.value` serialize the document when read (cached per document version), so a keystroke does not pay for serialization nobody reads. `kmChange` follows when the user commits, like a native `change`.
-- **Commands** run through the same path: `exec('bold')` runs the command's operations as one transaction (one undo step).
+- **Commands** run through the same path: `exec('bold')` runs the command's operations as one transaction (one undo step). A command as a function gets an `EditorContext` over that transaction: its `apply()` and `exec()` calls add to it, and the command is still one undo step, or nothing when it returns `false`. After the function returns, a context it kept acts on the editor itself (an edit after a dialog is an undo step of its own). `isActive` and `isEnabled` may be state queries or functions of a context; `getCommandStates()` and `canExec()` never throw (an error is `false`).
 
 ## Text types: registration and loading
 
@@ -121,7 +121,19 @@ A `SyntaxDefinition` ([ADR 0004](adr/0004-declarative-syntax.md)) lists rules fo
 
 Around them: the default block and the block separator (`\n`, a blank line, RTF's `\par`), escapes per context (prefix, replacement, Unicode code), a document wrapper (`{\rtf1 … }`), the whitespace policy, and how markup is read (`html`: through `DOMParser`, so real-world HTML is parsed as browsers do). Every rule writes the first form and reads its alternatives; templates take attributes as `{name}` placeholders. Rules marked `inputRule` also convert while typing (`## ` → heading).
 
-The KM-10 engine reads and writes any definition. When a format needs context a rule cannot express (Fountain's "an uppercase line followed by text is a character", RTF font tables), the type adds a `codec` for that direction and can still call the declarative engine for the rest (`CodecContext.syntax`).
+The engine (`src/core/syntax/`, KM-10) reads and writes any definition, without ProseMirror (it runs in Node):
+
+| File           | Does                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `compile.ts`   | Checks a definition against the schema and compiles it once per type: separators, templates, escapes, rules by first character            |
+| `blocks.ts`    | Text syntaxes: blocks line by line (prefixes, fences, containers, block templates, separators), and their writer                          |
+| `inline.ts`    | Text syntaxes: inline content in one pass over tokens (escapes, CommonMark's delimiter runs, code spans, templates), and its writer       |
+| `markup.ts`    | Markup syntaxes: HTML through `DOMParser` (browsers), else `markup-parser.ts`, a tolerant HTML/XML parser (Node, workers); and the writer |
+| `model.ts`     | What the schema allows: content expressions (`content.ts`), attributes, fitting what is read into the schema                              |
+| `templates.ts` | Templates with placeholders, escapes                                                                                                      |
+| `index.ts`     | The document wrapper, comment rules and embedded documents, line ends; `readSyntax()` and `writeSyntax()`                                 |
+
+Reading never throws and is linear in the size of the source (a 200 KB Markdown document reads and writes in well under a second): what no rule reads is text. Writing escapes only what would read as syntax, and checks it by reading back. Each rule writes its first form, so a value read and written again is canonical; `value` stays the exact string it was set to until the first edit ([ADR 0002](adr/0002-document-model-and-value.md)). A definition the engine cannot honour throws a `SyntaxDefinitionError` (type, rule, reason) when the type is first used; `<km-editor>` emits it as `kmError` (`type-load-failed`). When a format needs context a rule cannot express (Fountain's "an uppercase line followed by text is a character", RTF font tables), the type adds a `codec` for that direction and can still call the declarative engine for the rest (`CodecContext.syntax`).
 
 ## Rich view, source view, conversion
 

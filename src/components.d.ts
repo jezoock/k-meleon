@@ -20,7 +20,7 @@ export namespace Components {
      */
     interface KmEditor {
         /**
-          * Whether a command can run now.
+          * Whether a command can run now: its `isEnabled` holds and its edit applies. Never rejects (an error is `false`).
          */
         "canExec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         /**
@@ -32,11 +32,11 @@ export namespace Components {
          */
         "disabled": boolean;
         /**
-          * Runs a command: one of the core (`undo`, `redo`, `select-all`) or of the text type, as the user would (it emits `kmInput`). `false` when it cannot run now, or is unknown. Rejects for a command this version does not support yet (`toggle-source`).
+          * Runs a command: one of the core (`undo`, `redo`, `select-all`) or of the text type, as the user would (it emits `kmInput`), as one undo step. `false`, changing nothing, when it cannot run now, or is unknown. Rejects with the error of a command function, and for a command this version does not support yet (`toggle-source`).
          */
         "exec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         /**
-          * The state of several commands at the selection in one call: `{ enabled, active, toggle }` by command id (an unknown one is all `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
+          * The state of several commands at the selection in one call: `{ enabled, active, toggle }` by command id (an unknown one is all `false`, an error of a function is `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
          */
         "getCommandStates": (commands: readonly CommandId[]) => Promise<Record<CommandId, CommandState>>;
         /**
