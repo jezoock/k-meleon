@@ -512,8 +512,35 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
 
   // The tokens as drafts, with the marks of the boundaries around them.
   const drafts: Draft[] = [];
-  const stack: KmMark[] = [];
-  const marks = () => (stack.length ? stack.slice() : undefined);
+  // The marks around a token: one per type, the innermost (a mark excludes itself, so it replaces the outer one of its type; the
+  // result is the same as the whole stack's, but a thousand nested links are one mark, not a thousand copies of it).
+  const active: KmMark[] = [];
+  const nested = new Map<string, KmMark[]>();
+  const stack = {
+    begin(mark: KmMark) {
+      const list = nested.get(mark.type);
+      if (list) {
+        list.push(mark);
+        active[active.findIndex(other => other.type === mark.type)] = mark;
+      } else {
+        nested.set(mark.type, [mark]);
+        active.push(mark);
+      }
+    },
+    end(mark: KmMark) {
+      const list = nested.get(mark.type);
+      const index = list ? list.lastIndexOf(mark) : -1;
+      if (!list || index === -1) return;
+      list.splice(index, 1);
+      const at = active.findIndex(other => other.type === mark.type);
+      if (list.length) active[at] = list[list.length - 1];
+      else {
+        nested.delete(mark.type);
+        active.splice(at, 1);
+      }
+    },
+  };
+  const marks = () => (active.length ? active.slice() : undefined);
   for (let tok: AnyTok | null = head; tok; tok = tok.next as AnyTok | null) {
     switch (tok.kind) {
       case 'text':
@@ -526,19 +553,17 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         if (!tok.matched) drafts.push({ type: 'text', text: tok.source, marks: marks() });
         break;
       case 'raw':
-        drafts.push({ type: 'text', text: tok.text, marks: [...stack, tok.mark] });
+        drafts.push({ type: 'text', text: tok.text, marks: [...active, tok.mark] });
         break;
       case 'atom':
         drafts.push({ ...tok.draft, marks: marks() });
         break;
       case 'begin':
-        stack.push(tok.mark);
+        stack.begin(tok.mark);
         break;
-      case 'end': {
-        const index = stack.lastIndexOf(tok.mark);
-        if (index !== -1) stack.splice(index, 1);
+      case 'end':
+        stack.end(tok.mark);
         break;
-      }
     }
   }
   return drafts;
