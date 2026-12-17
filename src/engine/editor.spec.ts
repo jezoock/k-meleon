@@ -107,6 +107,18 @@ describe('EditorEngine (state, without a view)', () => {
       expect(engine.getValue()).toBe('b\nc');
     });
 
+    it('writes a document nested deeper than its syntax reads, after an edit, without throwing', () => {
+      let node: KmDocument['content'][number] = { type: 'paragraph', content: [{ type: 'text', text: 'x' }] };
+      for (let i = 0; i < 1500; i++) node = { type: 'blockquote', content: [node] };
+      const { engine } = create('', markdown);
+      engine.setDocument({ type: 'doc', content: [node] });
+      engine.apply([
+        { op: 'select', anchor: 1 },
+        { op: 'insertText', text: 'q' },
+      ]);
+      expect(engine.getValue()).toMatch(/^> > [^]*x$/);
+    });
+
     it('drops what the type does not allow, and reports it', () => {
       const { engine, dropped } = create();
       const losses = engine.setDocument({ type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'T', marks: [{ type: 'bold' }] }] }] });
@@ -282,13 +294,14 @@ describe('EditorEngine (state, without a view)', () => {
     });
 
     it('runs the commands of the type, whose operations are supported', () => {
-      const { engine } = create('a', richLines);
+      const { engine } = create('ab', richLines);
       // `hard-break` inserts a hardBreak atom (insertNode).
       engine.apply([{ op: 'select', anchor: 2 }]);
       expect(engine.canExec('hard-break')).toBe(true);
       expect(engine.exec('hard-break')).toBe(true);
-      expect(engine.getDocument().content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }] });
-      expect(engine.getValue()).toBe('a\n');
+      expect(engine.getDocument().content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }, { type: 'text', text: 'b' }] });
+      // A syntax without a rule for it writes the atom as its text.
+      expect(engine.getValue()).toBe('a\nb');
     });
 
     it('is false for an unknown command', () => {
@@ -297,21 +310,31 @@ describe('EditorEngine (state, without a view)', () => {
       expect(engine.canExec('bold')).toBe(false);
     });
 
-    it('refuses a type whose syntax it does not read yet', () => {
-      expect(() => create('a', markdown)).toThrow(NotSupportedError);
+    it('reads and writes the syntax of the type, the value as it was set until the first edit', () => {
+      const value = '#  Title\n\n\n__bold__';
+      const { engine } = create(value, markdown);
+      expect(engine.getDocument().content).toEqual([
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: ' Title' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'bold', marks: [{ type: 'bold' }] }] },
+      ]);
+      expect(engine.getValue()).toBe(value);
+      engine.apply([
+        { op: 'select', anchor: 3 },
+        { op: 'insertText', text: '*' },
+      ]);
+      // Written in the first form of each rule; the star reads as text, it needs no escape.
+      expect(engine.getValue()).toBe('#  T*itle\n\n**bold**');
     });
 
-    it('throws NotSupportedError for what later tasks implement', () => {
+    it('throws NotSupportedError for the source view only (KM-14): it cannot run, the commands of the type can', () => {
       const { engine } = create('a', richLines);
       expect(() => engine.exec('toggle-source')).toThrow(NotSupportedError);
-      expect(() => engine.exec('bold')).toThrow(/"toggleMark" edit operation is not supported yet/);
-      expect(() => engine.canExec('heading-1')).toThrow(NotSupportedError);
-      expect(() => engine.apply([{ op: 'select', anchor: 99 }, { op: 'lift' }])).toThrow(NotSupportedError);
+      expect(engine.canExec('toggle-source')).toBe(false);
+      expect(engine.canExec('bold')).toBe(true);
+      expect(engine.canExec('heading-1')).toBe(true);
       // A state query (`isEnabled: { within: 'listItem' }`) is read: not in a list item, the command cannot run.
       expect(engine.canExec('sink-list-item')).toBe(false);
       expect(engine.exec('sink-list-item')).toBe(false);
-      const shout = { ...plain, commands: [{ id: 'shout', run: () => true }] } satisfies TextType;
-      expect(() => create('a', shout).engine.exec('shout')).toThrow(/functions are not supported yet/);
     });
   });
 

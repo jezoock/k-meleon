@@ -5,33 +5,39 @@ import type { Attrs as PmAttrs } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import type { Attrs, CommandSpec, StateQuery } from '../core';
 
+/** What a query reads: a state, or a transaction under way (a command function's edits so far). */
+export type QueryState = Pick<EditorState, 'doc' | 'selection' | 'storedMarks'>;
+
 /** Whether the attributes of a node or mark hold the expected values (the ones the query names; the others are free). */
 const attrsMatch = (actual: PmAttrs, expected: Attrs | undefined): boolean =>
   !expected || Object.entries(expected).every(([name, value]) => JSON.stringify(actual[name] ?? null) === JSON.stringify(value ?? null));
 
 /**
  * Whether a state query holds at the selection:
- * - `mark`: a caret has it (stored marks first), a range has it on all its text;
+ * - `mark`: a caret has it (stored marks first), a range has it on all its text (as `toggleMark` sees it: text where the mark
+ *   is not allowed, and text of spaces only, do not count, unless the range holds nothing else);
  * - `block`: the textblock of the caret (`head`) is of this type;
  * - `within`: the textblock of the caret, or one of its ancestors, is of this type.
  * A name the schema does not have never holds.
  */
-export const matchesQuery = (state: EditorState, query: StateQuery): boolean => {
-  const { selection, schema } = state;
+export const matchesQuery = (state: QueryState, query: StateQuery): boolean => {
+  const { selection } = state;
   if ('mark' in query) {
-    const type = schema.marks[query.mark];
+    const type = state.doc.type.schema.marks[query.mark];
     if (!type) return false;
     const has = (marks: readonly { type: unknown; attrs: PmAttrs }[]) => marks.some(mark => mark.type === type && attrsMatch(mark.attrs, query.attrs));
     if (selection.empty) return has(state.storedMarks ?? selection.$from.marks());
-    let text = false;
-    let everywhere = true;
-    state.doc.nodesBetween(selection.from, selection.to, node => {
-      if (node.isText) {
-        text = true;
-        if (!has(node.marks)) everywhere = false;
-      }
-    });
-    return text && everywhere;
+    // The selected text: whether it has the mark, and whether it counts (the mark is allowed there, it is not only spaces).
+    const parts: { marked: boolean; counts: boolean }[] = [];
+    for (const { $from, $to } of selection.ranges) {
+      state.doc.nodesBetween($from.pos, $to.pos, (node, pos, parent) => {
+        if (!node.isInline) return;
+        const blank = node.isText && !/\S/.test(node.textBetween(Math.max(0, $from.pos - pos), Math.min(node.nodeSize, $to.pos - pos)));
+        parts.push({ marked: has(node.marks), counts: !!parent?.type.allowsMarkType(type) && !blank });
+      });
+    }
+    const counted = parts.filter(part => part.counts);
+    return parts.length > 0 && (counted.length ? counted : parts).every(part => part.marked);
   }
   const { $head } = selection;
   const name = 'block' in query ? query.block : query.within;

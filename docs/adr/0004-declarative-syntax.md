@@ -1,6 +1,6 @@
 # 0004. The declarative syntax definition
 
-- Status: Accepted (KM-10 may amend the rule shapes while it builds the engine)
+- Status: Accepted, amended by KM-10 (see [Amendments](#amendments-km-10))
 - Date: 2026-12-15
 - Task: KM-02 (requirement 6)
 
@@ -44,3 +44,15 @@ A `SyntaxDefinition` (`src/core/syntax.ts`) is data: rules per node, which one g
 Decided by the owner on 2026-12-15, as recommended.
 
 1. **What is between the comment delimiters of a block-builder document (V3).** Decision: the block's HTML, as WordPress Gutenberg does (`<!-- km:heading {"level":2} --><h2>Title</h2><!-- /km:heading -->`), so a saved document displays without k-meleon; a text block of a non-HTML type (Markdown) holds its own source, since its HTML would not read back losslessly. The alternative was to hold every block's source, simpler to read back but not displayable. KM-31 settles the details with the block model; the `comment` rule supports both (`inner`).
+
+## Amendments (KM-10)
+
+The engine (`src/core/syntax/`) made one change of shape and settled how the rules read where the record left a choice. A definition the engine cannot honour fails when the type is first used, with a `SyntaxDefinitionError` naming the type, the rule (`blocks[2] (prefix rule of "listItem")`) and the reason; `<km-editor>` reports it as `kmError` `type-load-failed` and keeps its type.
+
+1. **`separator` on `prefix` and `template` block rules** (shape): with block content, what separates the child blocks; default `blockSeparator`. Markdown list items use `'\n'`, so that a nested list follows its paragraph on the next line. It is the only change of shape.
+2. **Markup or text, not both**: a syntax with a `tag` rule is markup, read with an HTML parser (`DOMParser` where there is one, a tolerant parser of the engine elsewhere: Node, workers) or the XML one; `prefix`, `fence`, `delimiter` and `template` rules then fail the definition. `comment` rules work in both.
+3. **Delimiters are one character**, repeated or not (`**`, `_`, `~~`); the forms of a raw delimiter (`` ` ``) share one character, which cannot also be an emphasis delimiter. Emphasis follows CommonMark's delimiter run algorithm (flanking, the rule of three); a code span closes on a run of the same length.
+4. **Placeholders**: a `patterns` entry is a regular expression source, checked when the definition compiles; without one, a placeholder ends at the next literal of the template. Templates are matched within 4096 characters of their opening, so that reading stays linear.
+5. **Lines**: a block prefix may be indented by up to three spaces; an info string holding the fence character does not open a fence (CommonMark's rule); an unclosed fence runs to the end. A container (`bulletList` around `- `) groups items separated by its own separator only. A separator inside an atom whose text is a line end (`\` then a newline, a hard break) does not separate blocks. Nesting stops at 48 levels of blocks (256 elements in markup): deeper content is read as text.
+6. **Comment rules** split only the outermost blocks; `name: '*'` takes any block of the schema; the attributes in the JSON win over those read from the enclosed markup; an embedded document of another type is read with that type's syntax when the editor can resolve its name (the registry), else as plain lines; so is one nested deeper than 8 embedded documents, or of a type whose syntax the engine cannot honour.
+7. **Writing**: each node is written with the first form of its rule; text is escaped only where it would read as syntax, which the writer checks by reading back what it wrote (block starts first, then what could read as syntax, then every escapable character). A mark that cannot read back where it is (an emphasis that would not flank) is dropped from the value rather than written as text that reads differently; text a syntax cannot escape (BBCode) is written as it is. Reading never throws: what no rule reads is text of the default block. Nor does writing: blocks nested deeper than reading allows are written as the blocks they hold.

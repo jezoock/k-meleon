@@ -15,6 +15,7 @@ import type {
   TypeChangeDetail,
   ValueChangeDetail,
 } from '../../core';
+import { checkSyntax } from '../../core/format';
 import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine, buildToolbarSpec } from '../../engine';
 import type { ContentChange, ContentSnapshot } from '../../engine';
@@ -292,6 +293,8 @@ export class KmEditor {
     return new EditorEngine({
       textType,
       value,
+      resolveType: name => getDefaultRegistry().get(name),
+      host: this.hostContainer,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onContentDropped: losses =>
@@ -390,6 +393,18 @@ export class KmEditor {
   private activateType(type: TextType) {
     const previous = this.activeType;
     if (type === previous) return;
+    try {
+      checkSyntax(type);
+    } catch (error) {
+      // A syntax the engine cannot honour: the type does not load, the editor keeps the one it has.
+      this.kmError.emit({
+        code: 'type-load-failed',
+        message: `The text type "${type.name}" could not be loaded: ${(error as Error).message} The editor keeps "${previous.name}".`,
+        type: type.name,
+        cause: error,
+      });
+      return;
+    }
     const old = this.engine;
     if (!old) {
       this.activeType = type;
@@ -457,15 +472,18 @@ export class KmEditor {
 
   /**
    * Runs a command: one of the core (`undo`, `redo`, `select-all`) or of the text type, as the user would (it emits
-   * `kmInput`). `false` when it cannot run now, or is unknown. Rejects for a command this version does not support yet
-   * (`toggle-source`).
+   * `kmInput`), as one undo step. `false`, changing nothing, when it cannot run now, or is unknown. Rejects with the error
+   * of a command function, and for a command this version does not support yet (`toggle-source`).
    */
   @Method()
   async exec(command: CommandId, args?: CommandArgs): Promise<boolean> {
     return this.ensureEngine().exec(command, args);
   }
 
-  /** Whether a command can run now. */
+  /**
+   * Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this).
+   * Never rejects (an error is `false`).
+   */
   @Method()
   async canExec(command: CommandId, args?: CommandArgs): Promise<boolean> {
     return this.ensureEngine().canExec(command, args);
@@ -473,7 +491,7 @@ export class KmEditor {
 
   /**
    * The state of several commands at the selection in one call: `{ enabled, active, toggle }` by command id (an unknown one
-   * is all `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
+   * is all `false`, an error of a function is `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
    */
   @Method()
   async getCommandStates(commands: readonly CommandId[]): Promise<Record<CommandId, CommandState>> {

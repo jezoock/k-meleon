@@ -48,15 +48,15 @@ Les versions : 0.1.0 pour V1, 0.2.0 pour V2, 0.3.0 pour V3, 0.4.0 pour V4 ; 1.0.
 
 ## V1 — Markdown, HTML, RTF
 
-| ID    | Livrable                                                                                                                                      | Statut |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| KM-10 | Moteur de syntaxe déclaratif : délimiteurs, balises, préfixes de ligne, attributs, échappements, imbrication ; lecture et écriture génériques |        |
-| KM-11 | Type Markdown : sous-ensemble de CommonMark et barré ; conversion à la frappe (`## ` → titre) ; collage                                       |        |
-| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`)                                  |        |
-| KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode                                   |        |
-| KM-14 | Vue source, conversion entre types (avec avertissement de perte), presse-papiers texte, HTML et RTF                                           |        |
-| KM-15 | `defineTextType()` public : validation avec messages clairs, guide, deux exemples (BBCode `[b]…[/b]`, wiki)                                   |        |
-| KM-16 | Release V1 : workflow de release (archive attachée, comme dot-stash), changelog, version 0.1.0                                                |        |
+| ID    | Livrable                                                                                                                                                                                                                                      | Statut                                                    |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| KM-10 | Moteur de syntaxe déclaratif : délimiteurs, balises, préfixes de ligne, attributs, échappements, imbrication ; lecture et écriture génériques ; opérations d'édition (marques, blocs, listes, citations, attributs) et commandes en fonctions | fait ([#10](https://github.com/jezoock/k-meleon/pull/10)) |
+| KM-11 | Type Markdown : sous-ensemble de CommonMark et barré ; conversion à la frappe (`## ` → titre) ; collage                                                                                                                                       |                                                           |
+| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`)                                                                                                                                  |                                                           |
+| KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode                                                                                                                                   |                                                           |
+| KM-14 | Vue source, conversion entre types (avec avertissement de perte), presse-papiers texte, HTML et RTF                                                                                                                                           |                                                           |
+| KM-15 | `defineTextType()` public : validation avec messages clairs, guide, deux exemples (BBCode `[b]…[/b]`, wiki)                                                                                                                                   |                                                           |
+| KM-16 | Release V1 : workflow de release (archive attachée, comme dot-stash), changelog, version 0.1.0                                                                                                                                                |                                                           |
 
 ## V2 — Script et code
 

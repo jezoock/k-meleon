@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NotSupportedError, fillTemplate, parseSyntax, readValue, serializeSyntax, writeValue } from './format';
-import type { KmDocument, TextType } from './index';
+import { fillTemplate, parseSyntax, readValue, serializeSyntax, writeValue } from './format';
+import type { KmDocument, SyntaxDefinition, TextType } from './index';
 
 const lines = (...texts: string[]): KmDocument => ({
   type: 'doc',
@@ -9,25 +9,28 @@ const lines = (...texts: string[]): KmDocument => ({
 
 const base = { name: 'lines', label: 'Lines', schema: { blocks: { paragraph: {} } } } satisfies Omit<TextType, 'syntax'>;
 
+/** Reads with a syntax, for a type of paragraphs (and lines). */
+const read = (syntax: SyntaxDefinition, source: string) => parseSyntax({ ...base, schema: { blocks: { paragraph: {}, line: {} } }, syntax }, syntax, source);
+
 describe('the declarative syntax: default block and block separator', () => {
   it('reads one default block per item, the empty string as one empty block', () => {
-    expect(parseSyntax({}, 'a\nb')).toEqual(lines('a', 'b'));
-    expect(parseSyntax({}, '')).toEqual(lines(''));
-    expect(parseSyntax({ defaultBlock: 'line' }, 'x')).toEqual({ type: 'doc', content: [{ type: 'line', content: [{ type: 'text', text: 'x' }] }] });
+    expect(read({}, 'a\nb')).toEqual(lines('a', 'b'));
+    expect(read({}, '')).toEqual(lines(''));
+    expect(read({ defaultBlock: 'line' }, 'x')).toEqual({ type: 'doc', content: [{ type: 'line', content: [{ type: 'text', text: 'x' }] }] });
   });
 
   it('keeps empty items: a trailing separator is an empty last block', () => {
-    expect(parseSyntax({ blockSeparator: '\n' }, 'a\n')).toEqual(lines('a', ''));
-    expect(parseSyntax({ blockSeparator: '\n' }, '\n\n')).toEqual(lines('', '', ''));
+    expect(read({ blockSeparator: '\n' }, 'a\n')).toEqual(lines('a', ''));
+    expect(read({ blockSeparator: '\n' }, '\n\n')).toEqual(lines('', '', ''));
   });
 
   it('reads every line end as \\n', () => {
-    expect(parseSyntax({ blockSeparator: '\n' }, 'a\r\nb\rc')).toEqual(lines('a', 'b', 'c'));
+    expect(read({ blockSeparator: '\n' }, 'a\r\nb\rc')).toEqual(lines('a', 'b', 'c'));
   });
 
   it('reads the forms of a separator, and drops the last one of a terminating separator', () => {
-    expect(parseSyntax({ blockSeparator: { write: '\n\n', read: '\\n\\s*\\n' } }, 'a\n  \n\nb')).toEqual(lines('a', 'b'));
-    expect(parseSyntax({ blockSeparator: { write: ';', terminates: true } }, 'a;b;')).toEqual(lines('a', 'b'));
+    expect(read({ blockSeparator: { write: '\n\n', read: '\\n\\s*\\n' } }, 'a\n  \n\nb')).toEqual(lines('a', 'b'));
+    expect(read({ blockSeparator: { write: ';', terminates: true } }, 'a;b;')).toEqual(lines('a', 'b'));
   });
 
   it('writes the text of the textblocks between separators', () => {
@@ -53,9 +56,11 @@ describe('the declarative syntax: default block and block separator', () => {
     expect(serializeSyntax(type, type.syntax, document)).toBe('a\nb\nhi @Léa');
   });
 
-  it('refuses what it does not read yet, with an error that says so', () => {
-    expect(() => parseSyntax({ marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '**' }] }, 'a')).toThrow(NotSupportedError);
-    expect(() => parseSyntax({ document: { open: '{', close: '}' } }, 'a')).toThrow(/document wrapper/);
+  it('refuses a definition it cannot honour, with the type, the rule and the reason', () => {
+    expect(() => read({ marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '**' }] }, 'a')).toThrow(
+      'The syntax of the text type "lines" cannot be honoured: marks[0] (delimiter rule of "bold"): the schema has no mark "bold".',
+    );
+    expect(() => read({ blockSeparator: { write: ';', read: 'x' } }, 'a')).toThrow(/blockSeparator: its read form does not read its written form/);
   });
 });
 

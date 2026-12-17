@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandSpec, KmDocument, TextType } from '../core';
-import { NotSupportedError } from '../core/format';
 import { EditorEngine } from './editor';
 import { activeQuery } from './queries';
 
@@ -55,8 +54,8 @@ const states = (engine: EditorEngine, ...ids: string[]) => engine.commandStates(
 describe('commandStates', () => {
   it('says whether a mark is on at a caret: inside the text that has it, not at the edge of text that does not', () => {
     expect(states(create(9), 'bold', 'italic')).toEqual({
-      bold: { enabled: false, active: true, toggle: true },
-      italic: { enabled: false, active: false, toggle: true },
+      bold: { enabled: true, active: true, toggle: true },
+      italic: { enabled: true, active: false, toggle: true },
     });
     expect(states(create(3), 'bold').bold.active).toBe(false);
     expect(states(create(18), 'bold', 'italic')).toMatchObject({ bold: { active: true }, italic: { active: true } });
@@ -96,13 +95,25 @@ describe('commandStates', () => {
     expect(states(create(18), 'stars').stars.active).toBe(true);
   });
 
-  it('is disabled, not an error, for what the engine does not support yet: toggle operations, functions, the source view', () => {
+  it('runs toggle operations and functions; the source view is disabled, not an error', () => {
     const engine = create(9);
     expect(engine.commandStates(['bold', 'by-function', 'toggle-source'])).toEqual({
-      'bold': { enabled: false, active: true, toggle: true },
-      'by-function': { enabled: false, active: false, toggle: false },
+      'bold': { enabled: true, active: true, toggle: true },
+      'by-function': { enabled: true, active: true, toggle: true },
       'toggle-source': { enabled: false, active: false, toggle: false },
     });
+  });
+
+  it('counts neither spaces at the edges of a range nor text where the mark is not allowed, as toggleMark does', () => {
+    const engine = create(6, 12);
+    // " bold " (6-12): its spaces are not bold, its word is; the toggle removes the mark, so it shows as on.
+    expect(states(engine, 'bold').bold.active).toBe(true);
+    engine.exec('bold');
+    expect(states(engine, 'bold').bold.active).toBe(false);
+    engine.exec('bold');
+    expect(states(engine, 'bold').bold.active).toBe(true);
+    // A range of spaces only has the mark where all of it has it.
+    expect(states(create(11, 12), 'bold').bold.active).toBe(false);
   });
 
   it('is all false for an unknown command, and follows the history for undo and redo', () => {
@@ -156,21 +167,62 @@ describe('exec and canExec with a state query as isEnabled', () => {
     expect(engine.getValue()).toContain('Tit-le');
   });
 
-  it('ignores an isEnabled function: the operations decide, and nothing throws from commandStates', () => {
-    const engine = create(3);
-    expect(engine.canExec('enabled-function')).toBe(true);
-    expect(engine.exec('enabled-function')).toBe(true);
-    expect(engine.commandStates(['enabled-function', 'by-function'])).toMatchObject({ 'enabled-function': { enabled: true }, 'by-function': { enabled: false } });
+  it('evaluates an isEnabled function with a context, and exec does not run a command it disables', () => {
+    const inHeading: TextType = {
+      ...type,
+      name: 'in-heading',
+      commands: [{ id: 'dash', run: [{ op: 'insertText', text: '-' }], isEnabled: context => context.selection.block.type === 'heading' }],
+    };
+    const engine = new EditorEngine({ textType: inHeading });
+    engine.setDocument(doc);
+    engine.apply([{ op: 'select', anchor: 3 }]);
+    expect(engine.canExec('dash')).toBe(false);
+    expect(engine.commandStates(['dash']).dash.enabled).toBe(false);
+    expect(engine.exec('dash')).toBe(false);
+    engine.apply([{ op: 'select', anchor: 25 }]);
+    expect(engine.canExec('dash')).toBe(true);
+    expect(engine.exec('dash')).toBe(true);
+    expect(engine.getValue()).toContain('Tit-le');
   });
 
-  it('does not enable a command whose operations are not supported, even where its state query holds', () => {
-    const engine = create(3);
-    // `sink` is not supported yet; the query holds in a paragraph.
+  it('does not enable a command whose operations do not apply, even where its state query holds', () => {
     const sinking: TextType = { ...type, name: 'sinking', commands: [{ id: 'sink', run: [{ op: 'sink' }], isEnabled: { block: 'paragraph' } }] };
-    const other = new EditorEngine({ textType: sinking });
-    expect(other.commandStates(['sink']).sink.enabled).toBe(false);
-    expect(() => other.exec('sink')).toThrow(NotSupportedError);
-    // A supported command whose query holds is enabled.
-    expect(engine.commandStates(['in-heading'])['in-heading'].enabled).toBe(false);
+    const engine = new EditorEngine({ textType: sinking });
+    expect(engine.commandStates(['sink']).sink.enabled).toBe(false);
+    expect(engine.exec('sink')).toBe(false);
+  });
+
+  it('never throws from canExec and commandStates; exec throws the error of a command function', () => {
+    const broken: TextType = {
+      ...type,
+      name: 'broken',
+      commands: [
+        {
+          id: 'broken',
+          run: () => {
+            throw new Error('broken run');
+          },
+          isActive: () => {
+            throw new Error('broken isActive');
+          },
+        },
+        {
+          id: 'unsure',
+          run: () => true,
+          isEnabled: () => {
+            throw new Error('broken isEnabled');
+          },
+        },
+      ],
+    };
+    const engine = new EditorEngine({ textType: broken });
+    // A function is not run to tell whether it can run: only its isEnabled is.
+    expect(engine.canExec('broken')).toBe(true);
+    expect(engine.commandStates(['broken', 'unsure'])).toEqual({
+      broken: { enabled: true, active: false, toggle: true },
+      unsure: { enabled: false, active: false, toggle: false },
+    });
+    expect(() => engine.exec('broken')).toThrow('broken run');
+    expect(engine.exec('unsure')).toBe(false);
   });
 });

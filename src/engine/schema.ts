@@ -137,7 +137,8 @@ const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSp
 const allowedMarks = (marks: BlockSpec['marks']): string | undefined => (marks === 'none' ? '' : marks === 'all' || marks === undefined ? undefined : marks.join(' '));
 
 const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
-  const content = spec.content ?? 'inline*';
+  // A code block holds raw text: no atoms, its line ends are text (a hard break becomes one when a block becomes code).
+  const content = spec.content ?? (spec.code ? 'text*' : 'inline*');
   const leaf = content === '';
   const render = rendering('block', name, spec.render, leaf);
   const node: NodeSpec = {
@@ -190,6 +191,10 @@ export const compileSchema = (type: TextType): Schema => {
   for (const name of blockNames) nodes[name] = compileBlock(name, blocks[name]);
   nodes.text = { group: 'inline' };
   for (const [name, spec] of Object.entries(atoms)) nodes[name] = compileAtom(name, spec);
+  // The atom that is a line break (its text is a line end): a code block's line ends become it when the block changes
+  // type (`setBlock`), and back.
+  const lineBreak = Object.entries(atoms).find(([, spec]) => spec.text === '\n' && !spec.attrs)?.[0];
+  if (lineBreak) nodes[lineBreak].linebreakReplacement = true;
 
   return new Schema({ nodes, marks: Object.fromEntries(Object.entries(marks).map(([name, spec]) => [name, compileMark(name, spec)])), topNode: 'doc' });
 };

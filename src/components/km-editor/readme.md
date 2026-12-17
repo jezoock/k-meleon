@@ -17,7 +17,8 @@
 - **Events**: see [Events](#events) below: `kmInput`, `kmChange` (the focus leaves with another value, as a native `change`), `kmFocus`, `kmBlur`, `kmSelectionChange`, `kmTypeChange`, `kmError`.
 - **States**: `readonly` (select and copy, no edit), `disabled`, `required`, `placeholder`; see [Forms](#forms).
 - **Toolbar**: `toolbar` renders a [`<km-toolbar>`](../km-toolbar/readme.md) before the editable area, for the buttons of the text type; `getToolbar()` gives its items, commands, key bindings and texts as data, and `getCommandStates()` the state (`enabled`, `active`, `toggle`) of many commands at once, which is what the toolbar reads. `labels` also translates the label keys of the text types (`{"bold": "Gras"}`).
-- **Commands**: `exec()` runs a command, `canExec()` tells whether it can run: `undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts. A command of the type with a state query as `isEnabled` runs where it holds. A command of this version that is not supported yet (`toggle-source`) rejects.
+- **Commands**: `exec()` runs a command, `canExec()` tells whether it can run: the core ones (`undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts) and those of the text type. A command is one undo step, which neither the typing before nor the typing after joins: its edit operations (marks, block types, lists and blockquotes, lift and sink, attributes; a mark toggled at a caret applies to what is typed next), or its function, which edits through an `EditorContext`. It runs where its `isEnabled` (a state query, or a function) holds and its edit applies; else `exec()` resolves `false` and nothing changes. `canExec()` and `getCommandStates()` try the operations of a command on a copy, but do not run a command function (it could open a dialog): it can run unless its `isEnabled` says otherwise; the context an `isActive` or `isEnabled` function gets never edits. They never reject (an error of a function is `false`); `exec()` rejects with the error of a command function, and for the source view (`toggle-source`), which this version does not support yet. Enter in a list item starts a new item (in an empty last item, it leaves the list).
+- **Syntax**: `value` is read and written by the declarative syntax engine, for any type with a `syntax`. A syntax the engine cannot honour is reported when the type is set (`kmError` `type-load-failed`, naming the rule and the reason), and the editor keeps its type.
 - **Paste**: rich content (HTML) pastes as its text.
 - **Type**: see [Text types](#text-types) below.
 - **Moving it**: the element can be moved in the document (removed and added again): it keeps its content, selection and history.
@@ -139,7 +140,8 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 
 ### `canExec(command: CommandId, args?: CommandArgs) => Promise<boolean>`
 
-Whether a command can run now.
+Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this).
+Never rejects (an error is `false`).
 
 #### Parameters
 
@@ -167,8 +169,8 @@ Type: `Promise<boolean>`
 ### `exec(command: CommandId, args?: CommandArgs) => Promise<boolean>`
 
 Runs a command: one of the core (`undo`, `redo`, `select-all`) or of the text type, as the user would (it emits
-`kmInput`). `false` when it cannot run now, or is unknown. Rejects for a command this version does not support yet
-(`toggle-source`).
+`kmInput`), as one undo step. `false`, changing nothing, when it cannot run now, or is unknown. Rejects with the error
+of a command function, and for a command this version does not support yet (`toggle-source`).
 
 #### Parameters
 
@@ -186,7 +188,7 @@ Type: `Promise<boolean>`
 ### `getCommandStates(commands: readonly CommandId[]) => Promise<Record<CommandId, CommandState>>`
 
 The state of several commands at the selection in one call: `{ enabled, active, toggle }` by command id (an unknown one
-is all `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
+is all `false`, an error of a function is `false`). What a toolbar refreshes on each change of the selection; `readonly` and `disabled` do not count, as for `canExec()`.
 
 #### Parameters
 
