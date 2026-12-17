@@ -8,6 +8,7 @@ import type { SyntaxOptions } from './syntax/index';
 import type { CodecContext, TextType } from './text-type';
 import { SchemaDefinitionError, hasPlaceholder, isDangerousTag } from './render';
 import { sanitizeDocument } from './sanitize';
+import { checkInputRules } from './input-rules';
 
 /** A feature that this version of k-meleon does not implement yet (the source view, `toggle-source`, before KM-14). */
 export class NotSupportedError extends Error {
@@ -96,6 +97,7 @@ export const checkSchema = (type: TextType): void => {
         throw new SchemaDefinitionError(type.name, `${kind} "${name}"`, `renders as <${tag.trim()}>, an element a text type may not render (scripts, frames, forms and the like).`);
     }
   }
+  checkInputRules(type);
 };
 
 /** Writes a document as a value of a text type: its codec's `serialize`, else its syntax. */

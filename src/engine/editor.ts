@@ -25,9 +25,11 @@ import type {
   SetContentOptions,
   TextType,
 } from '../core';
+import { inputRulesOf } from '../core/input-rules';
 import { NotSupportedError, defaultBlockOf, readValue, writeValue } from '../core/format';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
+import { inputRulesPlugins } from './input-rules';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from './operations';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
@@ -259,6 +261,9 @@ export class EditorEngine {
     const type = this.textType;
     return [
       history(),
+      // Conversions while typing (and Backspace right after one undoes it): the rules of the type and of its syntax, which follow
+      // the type, as the engine is made for it. The input rules of plugins are not wired yet.
+      ...inputRulesPlugins(this.schema, inputRulesOf(type)),
       // The bindings of the type's plugins, of the type, of the core, then ProseMirror's base (Enter, Backspace…).
       ...(type.plugins ?? []).filter(plugin => plugin.keymap).map(plugin => keymap(bindings(plugin.keymap as KeyBindings))),
       keymap(bindings(type.keymap ?? {})),

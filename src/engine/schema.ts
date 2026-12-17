@@ -206,6 +206,8 @@ const compileMark = (name: string, spec: MarkSpec): PmMarkSpec => {
     // A mark excludes itself, and the marks it names.
     excludes: spec.excludes === 'all' ? '_' : [name, ...(spec.excludes ?? [])].join(' '),
     inclusive: spec.inclusive ?? true,
+    // Inline code: input rules do not fire in it.
+    ...(spec.excludes === 'all' ? { code: true } : {}),
     toDOM: (mark: Mark) => render.toDOM(mark.attrs),
     parseDOM: guardParse(render.parse, spec.attrs),
   };
