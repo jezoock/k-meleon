@@ -3,12 +3,13 @@
 // (`toggleMark`, `setBlockType`, `wrapInList`, `liftListItem`…), it runs on a state of the transaction so far, and its
 // steps are added to the transaction: the operations of a command stay one transaction, one undo step.
 
+import { Fragment, NodeRange, Slice } from 'prosemirror-model';
 import type { MarkType, Node, NodeType, ResolvedPos, Schema } from 'prosemirror-model';
 import { setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
-import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
+import { liftListItem as liftOutOfList, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { EditorState, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
-import { canSplit, liftTarget } from 'prosemirror-transform';
+import { ReplaceAroundStep, canJoin, canSplit, liftTarget } from 'prosemirror-transform';
 import type { Attrs, CommandArgs, EditOperation, KmNode, Position } from '../core';
 import { hasLineEnd, linesSlice, nodesSlice } from './lines';
 
@@ -90,8 +91,8 @@ const selectedTextblocks = (tr: Transaction): Node[] => {
   return blocks;
 };
 
-/** Whether a mark can be made with these attributes (a link needs its `href`). */
-const markCreatable = (type: MarkType, attrs: Attrs | null): boolean => {
+/** Whether a node or mark can be made with these attributes (a link needs its `href`, a heading level must be allowed). */
+const creatable = (type: MarkType | NodeType, attrs: Attrs | null): boolean => {
   try {
     type.create(attrs);
     return true;
@@ -157,9 +158,46 @@ const ancestor = ($from: ResolvedPos, $to: ResolvedPos, matches: (node: Node, de
   return undefined;
 };
 
-/** The list item around a selection: the nearest block whose parent is a list of its type. */
-const listItemAround = ($from: ResolvedPos, $to: ResolvedPos): NodeType | undefined =>
-  ancestor($from, $to, (node, depth) => itemTypeOf($from.node(depth - 1).type) === node.type)?.node.type;
+/** The item type of the nearest list around a selection (around both its ends). */
+const listItemAround = ($from: ResolvedPos, $to: ResolvedPos): NodeType | undefined => {
+  for (let depth = $from.sharedDepth($to.pos); depth >= 0; depth--) {
+    const item = itemTypeOf($from.node(depth).type);
+    if (item) return item;
+  }
+  return undefined;
+};
+
+/**
+ * Lifts the selected list items one level: out of a nested list into the list around it, else out of the list. Every block
+ * being in the group `block`, an item may hold another item: ProseMirror's `liftListItem` would leave the items of a nested
+ * list in the item around it, so the lift into the outer list is done here, as ProseMirror does it, to that list.
+ */
+const liftListItem =
+  (itemType: NodeType): Command =>
+  (state, dispatch) => {
+    const { $from, $to } = state.selection;
+    let range = $from.blockRange($to, node => node.childCount > 0 && node.firstChild?.type === itemType);
+    if (!range) return false;
+    if (range.depth < 2 || $from.node(range.depth - 1).type !== itemType) return liftOutOfList(itemType)(state, dispatch);
+    const tr = state.tr;
+    const { end } = range;
+    const endOfList = range.$to.end(range.depth);
+    if (end < endOfList) {
+      // The items after the lifted ones go into the last of them, as a list.
+      tr.step(new ReplaceAroundStep(end - 1, endOfList, end, endOfList, new Slice(Fragment.from(itemType.create(null, range.parent.copy())), 1, 0), 1, true));
+      range = new NodeRange(tr.doc.resolve(range.$from.pos), tr.doc.resolve(endOfList), range.depth);
+    }
+    try {
+      tr.lift(range, range.depth - 2);
+      tr.doc.check();
+    } catch {
+      return false;
+    }
+    const $after = tr.doc.resolve(tr.mapping.map(end, -1) - 1);
+    if (canJoin(tr.doc, $after.pos) && $after.nodeBefore?.type === $after.nodeAfter?.type) tr.join($after.pos);
+    dispatch?.(tr);
+    return true;
+  };
 
 /** Lifts the selected blocks out of a wrapper (the given one, else the one around them). */
 const liftOut = (tr: Transaction, wrapper?: Node): boolean => {
@@ -178,7 +216,7 @@ const liftOut = (tr: Transaction, wrapper?: Node): boolean => {
  */
 const toggleWrap = (tr: Transaction, name: string, attrs: Attrs | null): boolean => {
   const type = tr.doc.type.schema.nodes[name];
-  if (!type || type.isTextblock || type.isLeaf || type.isInline || type === tr.doc.type) return false;
+  if (!type || type.isTextblock || type.isLeaf || type.isInline || type === tr.doc.type || !creatable(type, attrs)) return false;
   const { $from, $to } = tr.selection;
   const item = itemTypeOf(type);
   if (!item) {
@@ -295,14 +333,14 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
       if (!type) return false;
       if (operation.op === 'removeMark') return removeMark(tr, type);
       const attrs = withArgs(operation.attrs, args);
-      if (!markCreatable(type, attrs)) return false;
+      if (!creatable(type, attrs)) return false;
       return operation.op === 'addMark' ? addMark(tr, type, attrs) : runCommand(tr, toggleMark(type, attrs, { removeWhenPresent: false }));
     }
     case 'setBlock':
     case 'toggleBlock': {
       const type = schema.nodes[operation.block];
-      if (!type?.isTextblock) return false;
       const attrs = withArgs(operation.attrs, args);
+      if (!type?.isTextblock || !creatable(type, attrs)) return false;
       // Toggled off where every selected textblock is that block already: the default block.
       const off = operation.op === 'toggleBlock' && selectedTextblocks(tr).every(node => node.type === type && attrsMatch(node, attrs));
       return runCommand(tr, off ? setBlockType(defaultBlock(schema)) : setBlockType(type, attrs));

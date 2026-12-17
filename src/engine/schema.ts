@@ -137,7 +137,8 @@ const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSp
 const allowedMarks = (marks: BlockSpec['marks']): string | undefined => (marks === 'none' ? '' : marks === 'all' || marks === undefined ? undefined : marks.join(' '));
 
 const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
-  const content = spec.content ?? 'inline*';
+  // A code block holds raw text: no atoms, its line ends are text (a hard break becomes one when a block becomes code).
+  const content = spec.content ?? (spec.code ? 'text*' : 'inline*');
   const leaf = content === '';
   const render = rendering('block', name, spec.render, leaf);
   const node: NodeSpec = {

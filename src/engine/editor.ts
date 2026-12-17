@@ -269,6 +269,17 @@ export class EditorEngine {
     if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
   };
 
+  /**
+   * Applies a command's transaction, as the user: an undo step of its own, which neither what was typed before nor what is
+   * typed after joins (the history groups the edits made in quick succession).
+   */
+  private dispatchStep(tr: Transaction) {
+    this.dispatch(closeHistory(tr.scrollIntoView()));
+    if (!tr.docChanged) return;
+    this.state = this.state.apply(closeHistory(this.state.tr));
+    this.view?.updateState(this.state);
+  }
+
   /** Whether the selection, or the marks typed text would get, are not the same in two states. */
   private selectionMoved(previous: EditorState, next: EditorState): boolean {
     return !previous.selection.eq(next.selection) || marksAt(previous).join() !== marksAt(next).join();
@@ -298,7 +309,7 @@ export class EditorEngine {
     if (command === 'toggle-source') throw new NotSupportedError(`The command "${command}" is not supported yet.`);
     const tr = this.state.tr;
     if (!this.perform(command, args, tr, 0)) return false;
-    this.dispatch(tr.scrollIntoView());
+    this.dispatchStep(tr);
     return true;
   }
 
@@ -495,7 +506,7 @@ export class EditorEngine {
   apply(operations: readonly EditOperation[], args?: CommandArgs): boolean {
     const tr = this.state.tr;
     if (!applyOperations(tr, operations, args)) return false;
-    this.dispatch(tr.scrollIntoView());
+    this.dispatchStep(tr);
     return true;
   }
 }
