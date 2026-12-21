@@ -129,6 +129,11 @@ export interface LineBlockRule extends RuleBase {
   /** The line written. */
   line: string;
   /**
+   * Other lines it may be written as, in order: where the first line of a list item would read as the block itself, not as the
+   * item that holds it (`- ---` is a thematic break, `- ***` is an item that holds one). Each must be read as the block too.
+   */
+  alternatives?: readonly string[];
+  /**
    * A regular expression source that matches every whole line read as the block (after up to three spaces of indentation),
    * the written one included. Default: the written line only.
    */

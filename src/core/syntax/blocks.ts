@@ -7,6 +7,7 @@
 // the nesting of blocks.
 
 import type { Attrs, JsonValue, KmElementNode, KmNode, KmTextNode } from '../index';
+import { listStart } from '../list-start';
 import { readInline, writeInline } from './inline';
 import { closingRun, trimEnd } from './trim';
 import type {
@@ -539,7 +540,7 @@ export class TextReader {
       if (marker && container.byForm && marker.form !== first.form) marker = null;
     }
     const attrs: Record<string, JsonValue> = { ...container.attrs };
-    if (container.numbering && first.n !== undefined) attrs[container.numbering] = first.n;
+    if (container.numbering && first.n !== undefined) attrs[container.numbering] = listStart(first.n);
     return { drafts: [{ type: container.block, attrs, content: items }], end };
   }
 
@@ -822,13 +823,13 @@ export class TextWriter {
 
   private writeContainer(rule: CompiledPrefixRule, node: KmElementNode, depth: number, previous?: Written): string {
     const container = rule.container as NonNullable<CompiledPrefixRule['container']>;
-    const start = container.numbering ? Number(node.attrs?.[container.numbering] ?? 1) : 1;
+    const start = container.numbering ? listStart(node.attrs?.[container.numbering] ?? 1) : 1;
     // A list that follows another one of the same rule is written with the next form of the marker, or they would read as one.
     const form = container.byForm && previous?.container?.rule === rule ? (previous.container.form + 1) % rule.forms.length : 0;
     const text = (node.content ?? [])
       .map((item, index) =>
         item.type === rule.block
-          ? this.writeItem(rule, item as KmElementNode, depth + 1, (Number.isFinite(start) ? start : 1) + index, form)
+          ? this.writeItem(rule, item as KmElementNode, depth + 1, start + index, form)
           : this.join(this.writeParts([item], rule.separator, depth + 1), rule.separator, false, depth + 1),
       )
       .join(container.separator.write);
@@ -861,9 +862,21 @@ export class TextWriter {
     const lines = body.split('\n');
     // Blank lines that end the block are not its own: an empty paragraph cannot end it.
     while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
+    // A line block that would read as one after the prefix (`- ---`) is another form of the line (`- ***`).
+    lines[0] = this.lineAfter(prefix, lines[0]);
     const continuation = rule.indentToContent ? ' '.repeat(prefix.length) : (rule.continuation ?? '');
     const blank = trimEnd(continuation);
     return [prefix + lines[0], ...lines.slice(1).map(line => (line ? continuation + line : blank))].join('\n');
+  }
+
+  /** A line written after a prefix: itself, or the alternative of its block that does not read as a line block with the prefix. */
+  private lineAfter(prefix: string, line: string): string {
+    const reads = (text: string) => this.syntax.blocks.some(rule => rule.kind === 'line' && ((rule.read.lastIndex = 0), rule.read.test(text)));
+    for (const rule of this.syntax.blocks) {
+      if (rule.kind !== 'line' || rule.line !== line || !reads(prefix + line)) continue;
+      return rule.alternatives.find(alternative => !reads(prefix + alternative)) ?? line;
+    }
+    return line;
   }
 
   /** A textblock written without a rule: as the default block, whose lines may start blocks. */

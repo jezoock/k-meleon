@@ -94,6 +94,8 @@ export interface CompiledLineRule extends CompiledRuleBase {
   rule: LineBlockRule;
   block: string;
   line: string;
+  /** The other lines it may be written as. */
+  alternatives: readonly string[];
   /** Matches a whole line (sticky, from after the indentation). */
   read: RegExp;
 }
@@ -470,7 +472,11 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
         }
         read.lastIndex = 0;
         if (!rule.line || !read.test(rule.line)) fail('its read form does not read its written line');
-        return { ...base, kind: 'line', rule, block: rule.block, line: rule.line, read };
+        for (const alternative of rule.alternatives ?? []) {
+          read.lastIndex = 0;
+          if (!read.test(alternative)) fail(`its read form does not read the alternative line "${alternative}"`);
+        }
+        return { ...base, kind: 'line', rule, block: rule.block, line: rule.line, alternatives: rule.alternatives ?? [], read };
       }
       case 'indent': {
         textOnly(where, 'indent');

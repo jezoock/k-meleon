@@ -80,7 +80,7 @@ const syntax = {
     // Four spaces of indentation: code (read only: a fence writes it). Before the others, so that `    - a` is code.
     { kind: 'indent', block: 'codeBlock', indent: '    ', readOnly: true, priority: 10 },
     // `---`, `***`, `___`, with spaces between: before the list items (`* * *`).
-    { kind: 'line', block: 'horizontalRule', line: '---', read: '(?:(?:\\*[ \\t]*){3,}|(?:-[ \\t]*){3,}|(?:_[ \\t]*){3,})', priority: 5 },
+    { kind: 'line', block: 'horizontalRule', line: '---', alternatives: ['***', '___'], read: '(?:(?:\\*[ \\t]*){3,}|(?:-[ \\t]*){3,}|(?:_[ \\t]*){3,})', priority: 5 },
     { kind: 'underline', block: 'heading', attr: 'level', chars: { '=': 1, '-': 2 }, readOnly: true },
     { kind: 'prefix', block: 'heading', prefix: '# ', repeat: { attr: 'level', min: 1, max: 6 }, closing: '#', inputRule: true },
     { kind: 'prefix', block: 'blockquote', prefix: '> ', alternatives: ['>'], content: 'blocks', continuation: '> ', lazy: true, inputRule: true },
@@ -121,7 +121,8 @@ const syntax = {
     { kind: 'delimiter', mark: 'italic', delimiter: '*', alternatives: ['_'], inputRule: true },
     { kind: 'delimiter', mark: 'strike', delimiter: '~~', inputRule: true },
     { kind: 'template', mark: 'link', open: linkForms[0].open, close: linkForms[0].close, patterns: linkForms[0].patterns, alternatives: linkForms.slice(1) },
-    // `<https://example.com>`: the text is the URL (read only; a link is written as `[text](url)`).
+    // `<https://example.com>`: the text is the URL (read only; a link is written as `[text](url)`). Only the schemes that are safe
+    // (`http`, `https`, `mailto`, `tel`: the core's SAFE_URL_SCHEMES) make one: `<irc://x>` and `<javascript:x>` stay text, brackets included.
     {
       kind: 'template',
       mark: 'link',
@@ -129,7 +130,7 @@ const syntax = {
       close: '>',
       content: 'raw',
       textAttr: 'href',
-      patterns: { href: '[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\\s<>]*' },
+      patterns: { href: '(?:[Hh][Tt][Tt][Pp][Ss]?|[Mm][Aa][Ii][Ll][Tt][Oo]|[Tt][Ee][Ll]):[^\\s<>]*' },
       readOnly: true,
       priority: 1,
     },

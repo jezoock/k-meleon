@@ -6,6 +6,7 @@ import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, JsonValue, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
+import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
 import { isSafeUrl } from '../core/url';
 
@@ -28,8 +29,8 @@ const blockRenderings: Record<string, DefaultRendering> = {
   blockquote: { toDOM: () => ['blockquote', 0], parse: [{ tag: 'blockquote' }] },
   bulletList: { toDOM: () => ['ul', 0], parse: [{ tag: 'ul' }] },
   orderedList: {
-    toDOM: attrs => ['ol', attrs.start === undefined || attrs.start === 1 ? {} : { start: String(attrs.start) }, 0],
-    parse: [{ tag: 'ol', getAttrs: dom => ({ start: Number((dom as HTMLElement).getAttribute('start') ?? 1) || 1 }) }],
+    toDOM: attrs => ['ol', attrs.start === undefined || listStart(attrs.start) === 1 ? {} : { start: String(listStart(attrs.start)) }, 0],
+    parse: [{ tag: 'ol', getAttrs: dom => ({ start: listStart((dom as HTMLElement).getAttribute('start') ?? 1) }) }],
   },
   listItem: { toDOM: () => ['li', 0], parse: [{ tag: 'li' }] },
   codeBlock: {
