@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import type { KmDocument, TextType } from '../../core';
 import { registerTextType } from '../../default-registry';
 import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
@@ -876,5 +876,23 @@ describe('km-toolbar in a browser', () => {
       await settle();
       expect(document.activeElement).toBe(button(toolbar, 'italic'));
     });
+  });
+});
+
+describe('km-toolbar on a narrow screen', () => {
+  it('does not widen the page: the visually hidden labels are contained by their buttons (KM-15)', async () => {
+    const { width, height } = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(375, 700);
+    try {
+      const root = await mount<HTMLDivElement>('<div><km-toolbar for="narrow"></km-toolbar><km-editor id="narrow" type="markdown" value="plain"></km-editor></div>');
+      const toolbar = root.querySelector('km-toolbar') as Toolbar;
+      await vi.waitFor(() => expect(toolbar.querySelector('[data-command="toggle-source"]')).not.toBeNull());
+      await nextFrame();
+      // The row of the toolbar is wider than the screen, and scrolls in itself.
+      expect(toolbar.scrollWidth).toBeGreaterThan(toolbar.clientWidth);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    } finally {
+      await page.viewport(width, height);
+    }
   });
 });

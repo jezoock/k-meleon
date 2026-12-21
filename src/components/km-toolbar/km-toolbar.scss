@@ -76,6 +76,8 @@ km-toolbar {
 
 .km-toolbar__button,
 .km-toolbar__menu-item {
+  // The containing block of the visually hidden label: without one, its absolute position widens the page on a narrow screen.
+  position: relative;
   display: inline-flex;
   gap: 0.375em;
   align-items: center;
