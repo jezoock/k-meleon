@@ -172,4 +172,28 @@ describe('km-toolbar dock="keyboard"', () => {
     // Nothing listens to the viewport any more.
     expect(() => visual.dispatchEvent(new Event('resize'))).not.toThrow();
   });
+
+  it('stays docked, with its spacer, when its editor renders again', async () => {
+    stubPointer(true);
+    stubVisualViewport({ width: 390, height: 420 });
+    const root = await mount<HTMLDivElement>('<div><km-editor toolbar type="markdown" value="Hello"></km-editor></div>');
+    const editor = root.querySelector('km-editor') as Editor;
+    const toolbar = root.querySelector('km-toolbar') as Toolbar;
+    await vi.waitFor(() => expect(toolbar.querySelector('.km-toolbar__button')).not.toBeNull());
+    toolbar.dock = 'keyboard';
+    await editor.setFocus();
+    await vi.waitFor(() => expect(toolbar.classList.contains('km-toolbar--docked')).toBe(true));
+    for (const change of ['placeholder', 'label', 'required'] as const) {
+      if (change === 'required') editor.required = true;
+      else editor[change] = 'changed';
+      await nextFrame();
+      await nextFrame();
+    }
+    expect(toolbar.classList.contains('km-toolbar--docked')).toBe(true);
+    expect(getComputedStyle(toolbar).position).toBe('fixed');
+    expect(spacers(root)).toHaveLength(1);
+    content(editor).blur();
+    await vi.waitFor(() => expect(toolbar.classList.contains('km-toolbar--docked')).toBe(false));
+    expect(spacers(root)).toHaveLength(0);
+  });
 });

@@ -19,7 +19,7 @@ import type {
 import { checkSchema, checkSyntax } from '../../core/format';
 import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine, buildToolbarSpec } from '../../engine';
-import type { ContentChange, ContentSnapshot, PromptRequest } from '../../engine';
+import type { ContentChange, ContentSnapshot, PromptRequest, SelectionTracker } from '../../engine';
 import { plain } from '../../types/plain';
 import { STANDARD_LABELS, resolveText } from '../km-toolbar/labels';
 import {
@@ -219,7 +219,7 @@ export class KmEditor {
   /** The prompt the built-in dialog shows, if any. */
   @State() openPrompt: OpenPrompt | undefined;
   /** The prompt, built-in or the host's, that has not been answered: what `apply()`, `remove()` and `cancel()` act on. */
-  private activePrompt: { id: number; request: PromptRequest; settled: boolean } | undefined;
+  private activePrompt: { id: number; request: PromptRequest; settled: boolean; selection: SelectionTracker } | undefined;
   private promptCount = 0;
   /** The number of the prompt that has not been placed and focused yet. */
   private promptToPlace: number | undefined;
@@ -683,7 +683,8 @@ export class KmEditor {
     this.closePrompt(false);
     const engine = this.ensureEngine();
     const id = ++this.promptCount;
-    const active = { id, request, settled: false };
+    // The selection the prompt was opened on: what it applies to, whatever the user does meanwhile.
+    const active = { id, request, settled: false, selection: engine.trackSelection() };
     this.activePrompt = active;
     const spec = buildToolbarSpec(this.activeType);
     const answered = () => !active.settled && this.activePrompt === active;
@@ -703,16 +704,13 @@ export class KmEditor {
         if (!answered()) return false;
         const { args, errors } = readPromptValues(request.fields, values);
         if (Object.keys(errors).length) return false;
-        // The focus goes back first: the command acts on the selection the editor kept, and its transaction is one undo step.
-        this.closePrompt(true);
-        return this.engine.exec(request.command, args);
+        return this.finishPrompt(active, request.command, args);
       },
       ...(request.remove
         ? {
             remove: () => {
               if (!answered()) return false;
-              this.closePrompt(true);
-              return (this.engine as EditorEngine).exec((request.remove as { command: CommandId }).command);
+              return this.finishPrompt(active, (request.remove as { command: CommandId }).command);
             },
           }
         : {}),
@@ -736,11 +734,20 @@ export class KmEditor {
     window.addEventListener('resize', this.placePrompt);
   }
 
+  /** Runs the command of a prompt on the selection it was opened on, and ends it; `false` when that text is gone or the command cannot run. */
+  private finishPrompt(active: NonNullable<KmEditor['activePrompt']>, command: CommandId, args?: CommandArgs): boolean {
+    const done = this.engine.execAt(active.selection, command, args);
+    // Applied, or nothing left to apply to: either way the prompt is over, and the focus is the editor's again.
+    this.closePrompt(true);
+    return done;
+  }
+
   /** The prompt is over (applied, cancelled, or the editor changed under it): the dialog goes, and the editor gets the focus back, with its selection. */
   private closePrompt(refocus: boolean) {
     const active = this.activePrompt;
     if (!active) return;
     active.settled = true;
+    this.engine?.releaseSelection(active.selection);
     this.activePrompt = undefined;
     this.openPrompt = undefined;
     this.promptToPlace = undefined;

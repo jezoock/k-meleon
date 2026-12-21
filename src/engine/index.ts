@@ -2,6 +2,6 @@
 // `EditorEngine`; nothing of ProseMirror goes past it.
 
 export { EditorEngine } from './editor';
-export type { ClientBox, ContentChange, ContentSnapshot, EditorEngineOptions, PromptRequest } from './editor';
+export type { ClientBox, ContentChange, ContentSnapshot, EditorEngineOptions, PromptRequest, SelectionTracker } from './editor';
 export { CORE_KEYMAP, toEngineChord } from './keymap';
 export { buildToolbarSpec } from './toolbar';

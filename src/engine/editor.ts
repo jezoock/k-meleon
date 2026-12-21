@@ -7,7 +7,7 @@ import { baseKeymap, chainCommands } from 'prosemirror-commands';
 import { splitListItem } from 'prosemirror-schema-list';
 import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { AllSelection, EditorState, Selection } from 'prosemirror-state';
+import { AllSelection, EditorState, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Plugin, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import type {
@@ -65,6 +65,17 @@ export interface ClientBox {
   top: number;
   right: number;
   bottom: number;
+}
+
+/** A range of the document that follows the edits made after it was taken (`EditorEngine.trackSelection()`). Opaque. */
+export interface SelectionTracker {
+  readonly __tracker: never;
+}
+
+interface TrackedRange {
+  from: number;
+  to: number;
+  valid: boolean;
 }
 
 export interface EditorEngineOptions {
@@ -184,6 +195,8 @@ export class EditorEngine {
   private attributes: Readonly<Record<string, string>> = {};
   /** The text shown while the document is empty. */
   private placeholder: string | undefined;
+  /** The selections taken for prompts the host answers later: mapped through each edit. */
+  private readonly trackers = new Set<TrackedRange>();
 
   constructor(options: EditorEngineOptions) {
     this.textType = options.textType;
@@ -274,7 +287,21 @@ export class EditorEngine {
 
   // State and transactions
 
+  /** Carries the tracked ranges through an edit; one whose text was deleted is no longer there. */
+  private mapTrackers(tr: Transaction) {
+    for (const range of this.trackers) {
+      const from = tr.mapping.mapResult(range.from, 1);
+      const to = tr.mapping.mapResult(range.to, -1);
+      const wasRange = range.from < range.to;
+      range.from = from.pos;
+      range.to = Math.max(from.pos, to.pos);
+      if (wasRange && (range.from >= range.to || (from.deleted && to.deleted))) range.valid = false;
+    }
+  }
+
   private createState(doc: Node): EditorState {
+    // A new state (a value, a type): the positions the trackers hold mean nothing in it.
+    this.trackers.forEach(range => (range.valid = false));
     this.plugins ??= this.createPlugins();
     return EditorState.create({ doc, selection: Selection.atStart(doc), plugins: this.plugins });
   }
@@ -328,6 +355,7 @@ export class EditorEngine {
     const previous = this.state;
     this.state = previous.apply(tr);
     this.view?.updateState(this.state);
+    if (tr.docChanged) this.mapTrackers(tr);
     if (tr.docChanged) this.notify(this.state.doc, 'user', true);
     if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
   };
@@ -427,6 +455,34 @@ export class EditorEngine {
       return { ...field, value: stored === undefined || stored === null ? '' : String(stored) };
     });
     return { command, fields, editing, ...(editing && prompt.remove ? { remove: prompt.remove } : {}) };
+  }
+
+  /** Takes the selection as it is now, to run a command on it later (a prompt the host answers), after other edits and moves of the caret. */
+  trackSelection(): SelectionTracker {
+    const { from, to } = this.state.selection;
+    const range: TrackedRange = { from, to, valid: true };
+    this.trackers.add(range);
+    return range as unknown as SelectionTracker;
+  }
+
+  /** Lets go of a tracked selection. */
+  releaseSelection(tracker: SelectionTracker): void {
+    this.trackers.delete(tracker as unknown as TrackedRange);
+  }
+
+  /**
+   * Runs a command on a tracked selection, mapped through the edits since: as one undo step, with the selection of the editor set
+   * to it. `false`, changing nothing, when the text it covered is gone, or the command cannot run.
+   */
+  execAt(tracker: SelectionTracker, command: CommandId, args?: CommandArgs): boolean {
+    const range = tracker as unknown as TrackedRange;
+    if (!range.valid) return false;
+    const doc = this.state.doc;
+    if (range.to > doc.content.size) return false;
+    const tr = this.state.tr.setSelection(TextSelection.between(doc.resolve(range.from), doc.resolve(range.to)));
+    if (!this.perform(command, args, tr, 0, false)) return false;
+    this.dispatchStep(tr);
+    return true;
   }
 
   undo(): boolean {

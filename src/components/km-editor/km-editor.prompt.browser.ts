@@ -347,4 +347,111 @@ describe('the link prompt', () => {
       await vi.waitFor(() => expect(inside()).toBe(true));
     });
   });
+
+  describe('a prompt the host answers later', () => {
+    const open = async () => {
+      const editor = await markdownEditor('abc def ghi');
+      let detail: PromptDetail | undefined;
+      editor.addEventListener('kmPrompt', event => {
+        event.preventDefault();
+        detail = (event as CustomEvent<PromptDetail>).detail;
+      });
+      await editor.setFocus({ at: 'start' });
+      await userEvent.keyboard('{ArrowRight>4/}{Shift>}{ArrowRight>3/}{/Shift}');
+      await editor.runCommand('link');
+      return { editor, detail: () => detail as PromptDetail };
+    };
+
+    it('applies to the selection it was opened on, mapped through the edits and moves of the caret since', async () => {
+      const { editor, detail } = await open();
+      // The user goes on: the caret moves, text is typed before and after the range.
+      await editor.setFocus({ at: 'end' });
+      await userEvent.keyboard('XYZ');
+      await editor.setFocus({ at: 'start' });
+      await userEvent.keyboard('ZZ');
+      expect(editor.value).toBe('ZZabc def ghiXYZ');
+      expect(detail().apply({ href: 'https://late.example' })).toBe(true);
+      expect(editor.value).toBe('ZZabc [def](https://late.example) ghiXYZ');
+    });
+
+    it('applies the removal to that selection too', async () => {
+      const editor = await markdownEditor('abc [def](/x) ghi');
+      let detail: PromptDetail | undefined;
+      editor.addEventListener('kmPrompt', event => {
+        event.preventDefault();
+        detail = (event as CustomEvent<PromptDetail>).detail;
+      });
+      await editor.setFocus({ at: 'start' });
+      await userEvent.keyboard('{ArrowRight>5/}');
+      await editor.runCommand('link');
+      await userEvent.keyboard('{End}!');
+      expect((detail as PromptDetail).remove?.()).toBe(true);
+      expect(editor.value).toBe('abc def ghi!');
+    });
+
+    it('returns false and ends the prompt when the text it was opened on is gone', async () => {
+      const { editor, detail } = await open();
+      await userEvent.keyboard('{Backspace}');
+      expect(editor.value).toBe('abc  ghi');
+      expect(detail().apply({ href: 'https://late.example' })).toBe(false);
+      expect(editor.value).toBe('abc  ghi');
+      // Over: nothing more to answer.
+      expect(detail().apply({ href: 'https://again.example' })).toBe(false);
+    });
+  });
+
+  describe('the dialog and what happens around it', () => {
+    const openOn = async (editor: Editor) => {
+      await editor.exec('select-all');
+      await editor.runCommand('link');
+      return openDialog(editor);
+    };
+
+    it('belongs to its editor: opening one in a second editor closes the first (its focus left), and each editor draws only its own', async () => {
+      const root = await mount<HTMLDivElement>('<div><km-editor id="a" type="markdown" value="one"></km-editor><km-editor id="b" type="markdown" value="two"></km-editor></div>');
+      const [a, b] = Array.from(root.querySelectorAll<Editor>('km-editor'));
+      await vi.waitFor(() => expect(b.classList.contains('km-editor--markdown')).toBe(true));
+      await vi.waitFor(() => expect(a.classList.contains('km-editor--markdown')).toBe(true));
+      await openOn(a);
+      expect(a.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+      await openOn(b);
+      // The focus went to the dialog of B: the session of A is over, and its dialog with it.
+      await vi.waitFor(() => expect(dialog(a)).toBeNull());
+      expect(b.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+      expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+      await userEvent.keyboard('/b{Enter}');
+      await vi.waitFor(() => expect(b.value).toBe('[two](/b)'));
+      expect(a.value).toBe('one');
+    });
+
+    it('goes with the editor when it leaves the document: no dialog left, no error', async () => {
+      const editor = await markdownEditor('gone');
+      await openOn(editor);
+      const errors = vi.fn();
+      window.addEventListener('error', errors);
+      editor.remove();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      window.dispatchEvent(new Event('resize'));
+      await nextFrame();
+      window.removeEventListener('error', errors);
+      expect(errors).not.toHaveBeenCalled();
+    });
+
+    it('closes when the text type changes', async () => {
+      const editor = await markdownEditor('typed');
+      await openOn(editor);
+      editor.type = 'plain';
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
+      expect(editor.value).toBe('typed');
+    });
+
+    it.each(['disabled', 'readonly'] as const)('closes when the editor becomes %s', async state => {
+      const editor = await markdownEditor('locked');
+      await openOn(editor);
+      editor[state] = true;
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
+      expect(editor.value).toBe('locked');
+    });
+  });
 });
