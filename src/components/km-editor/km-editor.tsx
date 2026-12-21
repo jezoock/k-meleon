@@ -155,7 +155,7 @@ export class KmEditor {
    * applies it as one undo step of the rich history, with the caret kept where it can be (the text before it is looked for in the
    * source; at the start when it is not found). `value` stays the typed source until the next edit in the rich view. The same as
    * the `toggle-source` command (`exec('toggle-source')`, the toolbar button). A type without a source view (`plain`: its rich
-   * view is its source) keeps `rich`: the property goes back to it, as for an unknown value. An editor whose type is still loading
+   * view is its source) keeps `rich`: the property goes back to it, as for an unknown value, and `kmModeChange` says so. An editor whose type is still loading
    * waits for it. Setting `type` while in the source view keeps it (the text is read in the new syntax, the history starts again),
    * unless the new type has no source view. `readonly`, `disabled` and `setValue()` apply to the source text as to the rich one.
    */
@@ -299,6 +299,10 @@ export class KmEditor {
    * The editor switched between its rich view and its source view (`mode`, the `toggle-source` command): `detail.mode` is the new
    * one, `detail.previousMode` the one before. Also when a type that was loading makes the `mode` asked for possible, and when
    * a change of `type` to a type without a source view takes the editor back to `rich`. Not for the view the editor starts with.
+   *
+   * A source view that is refused emits it too, so that a host that mirrors `mode` stays in sync: `mode="source"` was asked for
+   * (also at the start) and the type has none, so `mode` is back to `rich`. The view did not change: `detail.mode` and
+   * `detail.previousMode` are both `rich`, which tells a refusal apart. A type that is still loading is waited for first.
    */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmModeChange: EventEmitter<ModeChangeDetail>;
 
@@ -599,18 +603,25 @@ export class KmEditor {
   }
 
   /**
-   * Makes the view the one `mode` asks for. A source view the type cannot have is not entered: `mode` goes back to `rich`, unless the
-   * type is still loading (the one that arrives may have one). `initial` for the view the editor starts with: no `kmModeChange`.
+   * Makes the view the one `mode` asks for. A source view the type cannot have is not entered: `mode` goes back to `rich` and
+   * `kmModeChange` says so, unless the type is still loading (the one that arrives may have one). `initial` for the view the
+   * editor starts with: entering it emits no `kmModeChange`.
    */
   private syncMode(initial = false) {
     if (!this.richEngine) return;
     if (this.mode !== 'source' && this.mode !== 'rich') this.mode = 'rich';
     if (this.mode === 'source' && !this.sourceEngine) {
       if (hasSourceView(this.activeType)) this.enterSource(initial);
-      else if (!this.isLoadingType) this.mode = 'rich';
+      else if (!this.isLoadingType) this.refuseSource();
     } else if (this.mode === 'rich' && this.sourceEngine) {
       this.leaveSource();
     }
+  }
+
+  /** The source view asked for is not there: `mode` goes back to `rich`, and the host, which may mirror it, is told. */
+  private refuseSource() {
+    this.mode = 'rich';
+    this.kmModeChange.emit({ mode: 'rich', previousMode: 'rich' });
   }
 
   /** Shows the source of the value as typed text, the caret where the same text is. */

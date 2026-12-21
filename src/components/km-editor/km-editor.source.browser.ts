@@ -134,6 +134,42 @@ describe('the source view', () => {
       expect(states['toggle-source']).toEqual({ enabled: false, active: false, toggle: true });
     });
 
+    it('tells a host that mirrors mode that the source view is refused, at the start and later', async () => {
+      const events = record(['kmModeChange']);
+      registered.push(events.stop);
+      // What a two-way binding does: it follows the event.
+      let mirrored = 'source';
+      const follow = (event: Event) => (mirrored = (event as CustomEvent<ModeChangeDetail>).detail.mode);
+      document.addEventListener('kmModeChange', follow);
+      registered.push(() => document.removeEventListener('kmModeChange', follow));
+
+      const editor = await mount<Editor>('<km-editor mode="source" value="a"></km-editor>');
+      expect(editor.mode).toBe('rich');
+      expect(mirrored).toBe('rich');
+      expect(events.events).toEqual(['kmModeChange:rich>rich']);
+
+      mirrored = 'source';
+      editor.mode = 'source';
+      await vi.waitFor(() => expect(mirrored).toBe('rich'));
+      expect(editor.mode).toBe('rich');
+      expect(events.events).toEqual(['kmModeChange:rich>rich', 'kmModeChange:rich>rich']);
+    });
+
+    it('tells of a refusal once a type that was loading has no source view', async () => {
+      let resolve: (type: typeof markdownType) => void = () => undefined;
+      const name = 'km-source-test-no-view';
+      registerTextType(name, () => new Promise(done => (resolve = done)));
+      const events = record(['kmModeChange']);
+      registered.push(events.stop);
+      const editor = await mount<Editor>(`<km-editor type="${name}" mode="source"></km-editor>`);
+      // Still loading: the type that arrives may have a source view.
+      expect(editor.mode).toBe('source');
+      expect(events.events).toEqual([]);
+      resolve({ ...markdownType, name, sourceView: false });
+      await vi.waitFor(() => expect(events.events).toEqual(['kmModeChange:rich>rich']));
+      expect(editor.mode).toBe('rich');
+    });
+
     it('gives the typed source back as the value, and emits kmModeChange', async () => {
       const editor = await markdownEditor('a');
       const events = record(['kmModeChange', 'kmInput']);
