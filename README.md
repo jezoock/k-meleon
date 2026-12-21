@@ -3,12 +3,12 @@
 An advanced text editor, built as web components with [Stencil](https://stenciljs.com) and the [dot-stash](https://github.com/jezoock/dot-stash) UI library, to embed in any web application, mobile or desktop.
 
 - **Plain text first**: the editor handles plain text; every other kind of text is a plugin, a _text type_.
-- **Text types**: Markdown, basic HTML and RTF (V1), screenplay and basic code (V2), a block builder (V3), autocompletion from linked data (V4).
+- **Text types**: plain text and Markdown (V1), the screenplay (V2), a block builder (V3), autocompletion from linked data (V4). Basic HTML, RTF and code are on hold, and come later.
 - **Your own text types**: a text type describes its syntax with rules (delimiters such as `**bold**`, opening and closing tags such as `<b>bold</b>`, line prefixes such as `# `), which the editor reads and writes.
 
 ## Status
 
-Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); the text types other than `plain`, and the toolbar, come next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), and, with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard. The screenplay comes next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 ## Integration
 
@@ -71,10 +71,22 @@ editor.addEventListener('kmChange', event => save(event.detail.value)); // the f
 editor.addEventListener('kmFocus', () => {});
 editor.addEventListener('kmBlur', () => {});
 editor.addEventListener('kmSelectionChange', event => console.log(event.detail.selection));
+editor.addEventListener('kmPrompt', event => event.preventDefault()); // a command asks for arguments (the link): answer it yourself, through event.detail
 await editor.reportValidity(); // as a native control, but asynchronous
 ```
 
 The classes `--disabled`, `--readonly`, `--invalid` and `--empty`, and `:state(user-invalid)`, are the hooks of the theme. Details, and the accessibility of the editor (role `textbox`, `aria-multiline`, its name), are in [the readme of km-editor](src/components/km-editor/readme.md#forms).
+
+### Events and their types
+
+`<km-editor>` emits `kmInput`, `kmChange`, `kmSelectionChange`, `kmFocus`, `kmBlur`, `kmTypeChange`, `kmError` and, when a command asks the user for arguments, the cancelable `kmPrompt`. They are `CustomEvent`s that bubble and cross shadow roots. In TypeScript, `KmEditorCustomEvent<Detail>` (exported by `k-meleon`, as the other types of the contracts: `ValueChangeDetail`, `SelectionChangeDetail`, `PromptDetail`…) types a handler written outside the JSX of a framework, with the detail and the editor as `target`; `<km-toolbar>` emits no event of its own, so there is no `KmToolbarCustomEvent`.
+
+```ts
+import type { KmEditorCustomEvent, ValueChangeDetail } from 'k-meleon';
+
+const onInput = (event: KmEditorCustomEvent<ValueChangeDetail>) => save(event.target.name, event.detail.value);
+editor.addEventListener('kmInput', onInput as EventListener);
+```
 
 ### Toolbar
 
@@ -87,7 +99,7 @@ The classes `--disabled`, `--readonly`, `--invalid` and `--empty`, and `:state(u
 <km-editor id="body" type="markdown" labels='{"bold": "Gras", "toolbar": "Mise en forme"}'></km-editor>
 ```
 
-It follows the text type, the selection, `readonly` and `disabled`; a click runs the command and leaves the focus in the editor. Icons are those of dot-stash (the stylesheet of the page needs no change: the toolbar writes the icons it uses). `layout="auto"` (default) becomes a one-row, 44 px touch toolbar on a touch screen or when it is narrow; `layout="mobile"` and `layout="desktop"` force one. See [the readme of km-toolbar](src/components/km-toolbar/readme.md).
+It follows the text type, the selection, `readonly` and `disabled`; a click runs the command and leaves the focus in the editor. Icons are those of dot-stash (the stylesheet of the page needs no change: the toolbar writes the icons it uses). `layout="auto"` (default) becomes a one-row, 44 px touch toolbar on a touch screen or when it is narrow; `layout="mobile"` and `layout="desktop"` force one. `dock="keyboard"` fixes it above the on-screen keyboard while the editor has the focus on a touch screen. The toolbar of `plain` has undo and redo; Markdown's has the link, which opens a dialog (`Mod-k` too, with or without a toolbar). See [the readme of km-toolbar](src/components/km-toolbar/readme.md) and [Prompts](src/components/km-editor/readme.md#prompts).
 
 ### Text types
 
@@ -115,7 +127,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 
 **One entry point per text type**: `k-meleon/types/<name>` (`k-meleon/types/plain`) gives the type as its default export and as a named export (`plain`), and imports only the core. Importing it registers nothing: the application calls `registerTextType()`, so a bundler includes only the types it registers. They are built by `npm run build` into `dist/text-types/`.
 
-**What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. The built-in types are `plain` and `markdown` ([docs/types/markdown.md](docs/types/markdown.md)); the others (HTML, RTF, screenplay, code) arrive with their tasks, one line each in `src/built-in-types.ts`.
+**What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. The built-in types are `plain` and `markdown` ([docs/types/markdown.md](docs/types/markdown.md)); the screenplay arrives with its task, and HTML, RTF and code (on hold) with theirs, one line each in `src/built-in-types.ts`.
 
 ### With a script tag
 

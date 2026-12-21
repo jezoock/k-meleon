@@ -89,7 +89,7 @@ A `*` typed inside a `**` that is still being typed does not close an emphasis. 
 
 ## Links and the link button
 
-The toolbar has a link button, bound to the `link` command. There is no link dialog yet (a separate task): the command toggles the `link` mark and needs its `href`, so a click without one does nothing and the button is disabled. To make a link, paste a URL over selected text, type `[text](url)`, or call `exec('link', { href: 'https://example.com' })`.
+The toolbar has a link button (`link`) and a button that removes a link (`unlink`), and `Mod-k` runs `link`. The `link` command **sets** the `link` mark with the arguments it is given (`href`, `title`), replacing the link that is there, and from a caret inside a link it acts on the whole link; `unlink` removes it. A caret outside a link, with nothing selected, has no text to make a link of: the command is unavailable. From the interface, without arguments, the command asks for them in a dialog (the `prompt` of the command, see [the readme of km-editor](../../src/components/km-editor/readme.md#prompts)), which shows the `href` and `title` of the link under the selection, checks the URL (`isSafeUrl()`), offers **Remove link**, and can be replaced by the host (`kmPrompt`). From code, `exec('link', { href: 'https://example.com', title: 'Example' })` runs it directly, and without `href` returns `false`. Pasting a URL over selected text, or typing `[text](url)`, make a link too.
 
 ## URLs
 

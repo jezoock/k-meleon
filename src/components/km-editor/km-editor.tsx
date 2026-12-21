@@ -530,6 +530,8 @@ export class KmEditor {
     const engine = this.ensureEngine();
     const request = engine.promptRequest(command, args);
     if (request) {
+      // The user cannot edit: there is nobody to ask.
+      if (this.isDisabled || this.readonly) return false;
       this.showPrompt(request);
       return true;
     }
@@ -767,7 +769,10 @@ export class KmEditor {
     const dialog = this.promptDialog;
     if (!dialog || !this.openPrompt) return;
     const box: Box | undefined = this.engine?.selectionBox() ?? this.fallbackBox();
-    const { left, top, width } = placePrompt(box, this.viewport(), { height: dialog.offsetHeight });
+    const viewport = this.viewport();
+    // Never taller than the viewport (the keyboard takes most of a phone): what does not fit scrolls.
+    dialog.style.maxHeight = `${Math.max(0, Math.floor(viewport.height - 16))}px`;
+    const { left, top, width } = placePrompt(box, viewport, { height: dialog.offsetHeight });
     dialog.style.left = `${Math.round(left)}px`;
     dialog.style.top = `${Math.round(top)}px`;
     dialog.style.width = `${Math.round(width)}px`;

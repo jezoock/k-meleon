@@ -15,6 +15,13 @@ describe('the plain text type', () => {
     expect(JSON.parse(JSON.stringify(plain))).toEqual(plain);
   });
 
+  it('has a toolbar of undo and redo, with the labels and key bindings every editor has', () => {
+    expect(plain.toolbar).toEqual([
+      { command: 'undo', icon: 'undo' },
+      { command: 'redo', icon: 'redo' },
+    ]);
+  });
+
   it.each([
     ['the empty string', ''],
     ['one line', 'Hello'],

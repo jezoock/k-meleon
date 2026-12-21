@@ -40,7 +40,9 @@ $dark: (
   pressed-border: ds-color(primary, light),
   accent: ds-color(primary, light),
   caret: ds-color(primary, light),
-  link: ds-color(primary, light),
+  // The lightest primary tint is the color of the text, nearly: a mix with the base keeps the hue (a link is not the text) and at
+  // least 5:1 on the darkest surface and on code.
+  link: color-mix(in srgb, #{ds-color(primary, light)} 40%, #{ds-color(primary, base)}),
   code-background: ds-color(secondary, dark),
   selection-background: ds-color(primary, dark),
   selection-text: ds-color(gray, white),
