@@ -22,8 +22,8 @@ describe('the French label table', () => {
     await vi.waitFor(() => expect(editor.querySelector('[role="dialog"]')).not.toBeNull());
     const dialog = editor.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog.getAttribute('aria-label')).toBe('Lien');
-    expect([...dialog.querySelectorAll('label')].map(label => label.textContent)).toEqual(['URL', 'Titre']);
-    expect([...dialog.querySelectorAll('button')].map(element => element.textContent)).toEqual(['Annuler', 'Appliquer']);
+    expect(Array.from(dialog.querySelectorAll('label')).map(label => label.textContent)).toEqual(['URL', 'Titre']);
+    expect(Array.from(dialog.querySelectorAll('button')).map(element => element.textContent)).toEqual(['Annuler', 'Appliquer']);
   });
 
   it('can be given as the JSON attribute', async () => {
