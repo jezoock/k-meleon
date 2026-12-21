@@ -5,6 +5,7 @@
 import type { CommandId, CommandSpec, InputRule, KeyBindings } from './commands';
 import type { Attrs, KmDocument } from './document';
 import type { EditorPlugin } from './plugin';
+import type { Printer } from './print';
 import type { LabelKey, TextTypeSchema } from './schema';
 import type { SyntaxDefinition } from './syntax';
 
@@ -142,6 +143,11 @@ export interface TextTypeBase {
   /** The default texts of its label keys, in English; the host application can translate them. */
   labels?: Readonly<Record<LabelKey, string>>;
   plugins?: readonly EditorPlugin[];
+  /**
+   * How a document of the type is printed: pages of lines, and their stylesheet (`print()` and `printLayout()` of
+   * `<km-editor>`). Without it, the type cannot be printed.
+   */
+  print?: Printer;
 }
 
 /**

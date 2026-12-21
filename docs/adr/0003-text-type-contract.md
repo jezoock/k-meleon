@@ -95,3 +95,15 @@ The `screenplay` type is the first to use `behaviors.blockFlow` and `behaviors.u
 ## Amendments (KM-24)
 
 1. **A link without a selection.** `addMark` takes `insert?: { text, fallback }`: with `extend`, at a caret outside the mark, it inserts a text that has the mark (the argument `text`, else the argument `fallback`), where it did nothing before. A `PromptField` takes `atCaretOutside?: string` (a mark): the field is asked only there.
+
+## Amendments (KM-21)
+
+Printing is a capability of a text type, not something `<km-editor>` knows about screenplays.
+
+1. **`TextType.print?(document, options, context)`** returns a `PrintLayout` (`src/core/print.ts`): the paper, a class for the container, the stylesheet of the pages (with its `@page` rule) and the pages as data (lines of runs of text with classes, two margin texts per line, a running head). It is a pure function of the document: no DOM, so that it runs in tests and on a server. `options` are `PrintOptions` (`paper`, plus what the type defines); `context.label(key)` gives the labels of the application, for text the type prints.
+2. **`<km-editor>`** makes the elements from the layout (`textContent` and classes only, no HTML from the value) and exposes `print(options)` (`false` for a type without a printer) and `printLayout(options)` (`null`). `print()` adds the pages to the body and the stylesheet to `document.adoptedStyleSheets`, both of which a Content Security Policy without `'unsafe-inline'` allows, calls `window.print()`, and removes them on `afterprint` (else when the print media goes, or at the next press or key once `window.print()` has returned), at the next job of any editor of the document, or when the editor leaves the document.
+3. **Commands.** A type that prints offers commands that call `print()` on `context.host`; the toolbar needs nothing new.
+4. **`PromptField.from`** may name a block (`{ block, attr }`) as well as a mark, so that a prompt can show the attribute of the current block (the scene number).
+5. **`behaviors.blockFlow`** and Enter: with a text selection, the selection is deleted and the flow applies at the caret; at the start of a block with text, an empty block of the same type goes before it. (Before, both split the block, which could put action between a character and its dialogue.)
+6. **`CommandSpec.keepsContent`** (`true`): the command changes nothing in the content (print). `<km-toolbar>` keeps its button available in a read-only editor and in the source view, and disables it only in a disabled editor (`ToolbarSpec.commands` carries the flag). In the source view `<km-editor>` runs it on the rich view, which holds the commands of the type. The engine refuses one that changes the document. Validation rejects a value that is not a boolean.
+7. **Input rules**: a `setBlock` rule may make a leaf block (a page break), when the match is all there is in its block; an empty default block follows it, with the caret.

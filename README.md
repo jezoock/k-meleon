@@ -10,7 +10,7 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 ## Status
 
-Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, and the screenplay type (KM-20). The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, and the screenplay type (KM-20), with full Fountain and printing (KM-21). The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 ## Website
 
@@ -56,7 +56,7 @@ npm run build
 
 ## Usage
 
-`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; the package ships `plain` (the default: the text, one paragraph per line), `markdown` ([CommonMark and strikethrough](docs/types/markdown.md), with input rules while typing and a paste that reads Google Docs and Word) and `screenplay` ([a screenplay whose value is Fountain](docs/types/screenplay.md), with the Enter and Tab flow of screenwriting software). [Text types](#text-types) says how to add others.
+`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; the package ships `plain` (the default: the text, one paragraph per line), `markdown` ([CommonMark and strikethrough](docs/types/markdown.md), with input rules while typing and a paste that reads Google Docs and Word) and `screenplay` ([a screenplay whose value is Fountain](docs/types/screenplay.md), with the Enter and Tab flow of screenwriting software, and print on A4 or US Letter with `print()`). [Text types](#text-types) says how to add others.
 
 ```html
 <km-editor value="Hello"></km-editor>
@@ -266,7 +266,7 @@ src/
   engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it
   types/plain/            the plain text type
   types/markdown/         the Markdown text type (data)
-  types/screenplay/       the screenplay text type, and its Fountain codec
+  types/screenplay/       the screenplay text type, its Fountain codec and its paginator
   index.ts                the package entry point
   default-registry.ts     the registry of the page and registerTextType()
   built-in-types.ts       the built-in types of the lazy build, as lazy loaders

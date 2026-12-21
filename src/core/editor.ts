@@ -4,6 +4,7 @@
 import type { CommandArgs, CommandId, KeyChord, PromptFieldKind } from './commands';
 import type { SelectionInfo } from './context';
 import type { KmDocument } from './document';
+import type { PrintLayout, PrintOptions } from './print';
 import type { LabelKey } from './schema';
 import type { TextTypeName, ToolbarItem } from './text-type';
 
@@ -136,7 +137,7 @@ export interface ToolbarSpec {
   /** The `toolbar` of the type (empty without one). */
   items: readonly ToolbarItem[];
   /** The commands the editor knows (the core ones, the type's and its plugins'), with the label key of each, if it has one. */
-  commands: Readonly<Record<CommandId, { label?: LabelKey }>>;
+  commands: Readonly<Record<CommandId, { label?: LabelKey; keepsContent?: boolean }>>;
   /** The key bindings of the commands, in the notation of the type (`Mod-b`), the first one being the one to show. */
   shortcuts: Readonly<Record<CommandId, readonly KeyChord[]>>;
   /** The texts of the label keys the type defines, in English. */
@@ -185,6 +186,22 @@ export interface EditorMethods {
    * `ConversionError` when the type is not registered or fails to load: nothing changes.
    */
   convertTo(type: TextTypeName, options?: ConvertOptions): Promise<ConversionReport>;
+  /**
+   * Prints the content as its type lays it out (`TextType.print`), with the browser's print dialog. `false`, printing nothing,
+   * when the active type cannot be printed.
+   */
+  print(options?: PrintOptions): Promise<boolean>;
+  /** The pages `print()` would print, for a host that shows its own preview or prints its own way; `null` without printing. */
+  printLayout(options?: PrintOptions): Promise<PrintPreview | null>;
+}
+
+/** What `printLayout()` gives: the pages as data, and as elements. */
+export interface PrintPreview extends PrintLayout {
+  /**
+   * The pages as elements: one `div.km-print` with a `section.km-print__page` per page, text nodes and classes only (no
+   * inline style, no event handler). `css` lays them out.
+   */
+  fragment: DocumentFragment;
 }
 
 /** The whole API of `<km-editor>`. */

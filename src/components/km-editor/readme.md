@@ -108,6 +108,24 @@ for (const type of ['plain', 'markdown']) {
 
 - **Labels**: `convertTo` (`Convert to {type}`), `convertLoss`, `convert`, the labels of the blocks, marks and atoms (`heading`, `bold`, `image`…), and `text`, `level`, `language`, `start`, `alt`, `href`, `src`: `labels` of the editor, then of the text type, then the English texts.
 
+## Printing
+
+A text type with a printer (`screenplay`) is printed with `print()`, which opens the print dialog of the browser with the pages of the type, and nothing else of the page. It resolves `false` for a type that cannot be printed (`plain`, `markdown`).
+
+```js
+await editor.print({ paper: 'a4' });
+// The same pages, for a preview or your own way to print: data, stylesheet (`css`) and elements (`fragment`).
+const preview = await editor.printLayout({ paper: 'letter' });
+if (preview) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(preview.css);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  container.replaceChildren(preview.fragment);
+}
+```
+
+The content, the value and the history do not change, and there is no inline style attribute or event handler in the pages. The options and the page rules of the screenplay: [docs/types/screenplay.md](../../../docs/types/screenplay.md#printing).
+
 ## Clipboard
 
 - **Copy and cut** write the formats the text type says (`clipboard.write`): `text/plain` as its source (the Markdown source for a selection of Markdown; the text for `plain`) and, for a type that writes it (Markdown does, `plain` does not), `text/html` from the rich view. The HTML is the rendering of the schema through an allow-list: only safe elements and attributes (no script, frame, form or style; `on*` handlers and unsafe URLs are dropped; no class, `style`, `contenteditable` nor other attribute of the editor). What stays is what another application, or a paste into another k-meleon editor, reads back: `title`, `lang` and `dir` on any element; `href` of `a` and `src` of `img` when the URL is safe; `alt`, `width` and `height` of `img`; `start` and `reversed` of `ol`; `value` of `li`; `colspan`, `rowspan` and `scope` of table cells; the `language-*` class of `code`; `data-km-entity` and `data-id` of an entity's `span` (any text, written as an escaped attribute value, never as markup); and `data-pm-slice` on the first element (the open ends of the slice). An empty selection writes nothing (the browser does its own); cut deletes the selection as one undo step, and does nothing in a `readonly` editor (copy works).
@@ -350,6 +368,43 @@ The value, in the syntax of the text type (as `value`).
 #### Returns
 
 Type: `Promise<string>`
+
+
+
+### `print(options?: PrintOptions) => Promise<boolean>`
+
+Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print
+dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the
+content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed, or when the
+editor left the document or another `print()` replaced this one before the dialog opened.
+
+#### Parameters
+
+| Name      | Type           | Description |
+| --------- | -------------- | ----------- |
+| `options` | `PrintOptions` |             |
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
+### `printLayout(options?: PrintOptions) => Promise<PrintPreview | null>`
+
+The pages `print()` would print, for a host with its own preview or its own way to print: the layout as data, its
+stylesheet (`css`, with its `@page` rule) and its elements (`fragment`: classes and text only). `null` for a type that
+cannot be printed.
+
+#### Parameters
+
+| Name      | Type           | Description |
+| --------- | -------------- | ----------- |
+| `options` | `PrintOptions` |             |
+
+#### Returns
+
+Type: `Promise<PrintPreview>`
 
 
 

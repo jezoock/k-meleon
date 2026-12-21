@@ -337,6 +337,11 @@ pre:focus-visible {
   align-items: center;
   min-block-size: 2.75rem;
 }
+#print-controls:not([hidden]) {
+  display: inline-flex;
+  gap: 1.25rem;
+  align-items: center;
+}
 .controls input[type='checkbox'] {
   inline-size: 1.25rem;
   block-size: 1.25rem;

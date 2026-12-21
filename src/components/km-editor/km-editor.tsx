@@ -11,6 +11,8 @@ import type {
   EditorMode,
   KmDocument,
   ModeChangeDetail,
+  PrintOptions,
+  PrintPreview,
   PromptDetail,
   SelectionChangeDetail,
   SelectionInfo,
@@ -44,6 +46,7 @@ import {
   setFormValue,
   setValueMissing,
 } from './form';
+import { PrintJob, renderPrint } from './print';
 import { placePrompt, readPromptValues } from './prompt';
 import type { Box, Viewport } from './prompt';
 
@@ -117,6 +120,8 @@ export class KmEditor {
   private richEngine: EditorEngine | undefined;
   /** The engine of the source view (the internal text type of one raw block), while it is open. */
   private sourceEngine: EditorEngine | undefined;
+  /** The pages being printed, if any. */
+  private readonly printJob = new PrintJob();
   /** The element the engine's editable element is mounted in (`.km-editor__surface`). */
   private surface: HTMLElement | undefined;
 
@@ -348,6 +353,7 @@ export class KmEditor {
     }
     this.focusSession = undefined;
     this.closePrompt(false);
+    this.printJob.end();
     this.engine?.unmount();
   }
 
@@ -735,7 +741,7 @@ export class KmEditor {
    */
   @Method()
   async exec(command: CommandId, args?: CommandArgs): Promise<boolean> {
-    return this.ensureEngine().exec(command, args);
+    return this.engineFor(command).exec(command, args);
   }
 
   /**
@@ -746,7 +752,7 @@ export class KmEditor {
    */
   @Method()
   async runCommand(command: CommandId, args?: CommandArgs): Promise<boolean> {
-    const engine = this.ensureEngine();
+    const engine = this.engineFor(command);
     const request = engine.promptRequest(command, args);
     if (request) {
       // The user cannot edit: there is nobody to ask.
@@ -763,7 +769,7 @@ export class KmEditor {
    */
   @Method()
   async canExec(command: CommandId, args?: CommandArgs): Promise<boolean> {
-    return this.ensureEngine().canExec(command, args);
+    return this.engineFor(command).canExec(command, args);
   }
 
   /**
@@ -773,9 +779,22 @@ export class KmEditor {
   @Method()
   async getCommandStates(commands: readonly CommandId[]): Promise<Record<CommandId, CommandState>> {
     const states = this.ensureEngine().commandStates(commands);
+    if (this.sourceEngine) {
+      // What keeps the content runs from the source view too: its state is that of the rich view.
+      for (const command of commands) if (this.engineFor(command) === this.richEngine) Object.assign(states, (this.richEngine as EditorEngine).commandStates([command]));
+    }
     // The source view is the editor's: it can be left, and it is on while the source is shown (a pressed toolbar button).
     if (commands.includes('toggle-source')) states['toggle-source'] = { enabled: this.canToggleSource(), active: !!this.sourceEngine, toggle: true };
     return states;
+  }
+
+  /**
+   * The engine a command runs on: the shown one; in the source view, a command of the type that keeps the content (print) is the
+   * rich one's, which knows it.
+   */
+  private engineFor(command: CommandId): EditorEngine {
+    const engine = this.ensureEngine();
+    return this.sourceEngine && buildToolbarSpec(this.activeType).commands[command]?.keepsContent ? (this.richEngine as EditorEngine) : engine;
   }
 
   /** The toolbar of the active text type, as data: its items, commands, labels and key bindings (what `<km-toolbar>` draws). */
@@ -894,6 +913,38 @@ export class KmEditor {
     const same = target === source;
     const { document: converted, losses } = same ? { document, losses: [] as ContentLoss[] } : convertDocument(source, target, document);
     return { document: converted, report: { from: source.name, to: target.name, lossless: losses.length === 0, losses, applied: false } };
+  }
+
+  /**
+   * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print
+   * dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the
+   * content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed, or when the
+   * editor left the document or another `print()` replaced this one before the dialog opened.
+   */
+  @Method()
+  async print(options: PrintOptions = {}): Promise<boolean> {
+    const preview = await this.printLayout(options);
+    // Removed while the pages were made: no job for an editor that is gone.
+    if (!preview || !this.hostContainer.isConnected) return false;
+    const document = this.hostContainer.ownerDocument;
+    const font = document.defaultView?.getComputedStyle(this.hostContainer).getPropertyValue('--km-screenplay-font') ?? '';
+    return this.printJob.print(document, preview.fragment, preview.css, { '--km-screenplay-font': font.trim() });
+  }
+
+  /**
+   * The pages `print()` would print, for a host with its own preview or its own way to print: the layout as data, its
+   * stylesheet (`css`, with its `@page` rule) and its elements (`fragment`: classes and text only). `null` for a type that
+   * cannot be printed.
+   */
+  @Method()
+  async printLayout(options: PrintOptions = {}): Promise<PrintPreview | null> {
+    const engine = this.ensureEngine();
+    const printer = this.activeType.print;
+    if (!printer) return null;
+    // In the source view, what is printed is the typed text, read in the syntax of the type.
+    const content = this.sourceEngine ? (this.richEngine as EditorEngine).parseValue(engine.getValue()) : engine.getDocument();
+    const layout = printer(content, options ?? {}, { label: key => this.labelText(key, humanize(key)) });
+    return { ...layout, fragment: renderPrint(this.hostContainer.ownerDocument, layout) };
   }
 
   //#endregion

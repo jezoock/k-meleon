@@ -135,7 +135,7 @@ A codec is code: keep it total (any string must give a document) and linear (it 
 
 ## Commands, toolbar and keys
 
-A command is a list of operations (`toggleMark`, `toggleBlock`, `toggleWrap`, `setBlock`, `insertNode`, `addMark`, `removeMark`, `sink`, `lift`…), applied as one undo step, or a function on the `EditorContext`. Its button is pressed and enabled according to the operations; `isActive` and `isEnabled` override that. `undo`, `redo`, `select-all` and `toggle-source` exist in every type.
+A command is a list of operations (`toggleMark`, `toggleBlock`, `toggleWrap`, `setBlock`, `insertNode`, `addMark`, `removeMark`, `sink`, `lift`…), applied as one undo step, or a function on the `EditorContext`. Its button is pressed and enabled according to the operations; `isActive` and `isEnabled` override that. A command that changes nothing (print, export) says `keepsContent: true`: its button stays available in a read-only editor and in the source view. `undo`, `redo`, `select-all` and `toggle-source` exist in every type.
 
 ```ts
 commands: [

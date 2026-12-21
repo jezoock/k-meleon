@@ -74,8 +74,11 @@ export interface PromptField {
   required?: boolean;
   /** Asked only where the command inserts text: at a caret, with nothing selected, outside this mark (the text of a new link). */
   atCaretOutside?: string;
-  /** Where the current value comes from when the selection is in the mark: the attribute `attr` (default `name`) of the mark. */
-  from?: { mark: string; attr?: string };
+  /**
+   * Where the current value comes from: the attribute `attr` (default `name`) of the mark, when the selection is in it, or
+   * of the selected textblock, when it is of this block type.
+   */
+  from?: { mark: string; attr?: string } | { block: string; attr?: string };
 }
 
 /**
@@ -113,6 +116,11 @@ export interface CommandSpec {
    * a value for each (a dry run with sample values), and running it from the interface opens a prompt.
    */
   prompt?: CommandPrompt;
+  /**
+   * `true`: the command changes nothing in the content (it prints, or exports it). Its button stays available in a read-only
+   * editor and in the source view; a disabled editor disables it. A command that says so and edits the document does not run.
+   */
+  keepsContent?: boolean;
 }
 
 /**

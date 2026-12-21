@@ -49,4 +49,126 @@
   strong {
     font-weight: 700;
   }
+
+  // Lyrics and dialogue are one speech.
+  > .km-screenplay__lyrics {
+    margin-inline: calc(100% * 10 / 60) calc(100% * 15 / 60);
+    font-style: italic;
+  }
+
+  > :is(.km-screenplay__character, .km-screenplay__parenthetical, .km-screenplay__dialogue) + .km-screenplay__lyrics,
+  > .km-screenplay__lyrics + :is(.km-screenplay__parenthetical, .km-screenplay__dialogue) {
+    margin-block-start: 0;
+  }
+
+  > .km-screenplay__centered {
+    text-align: center;
+  }
+
+  // Scene numbers: after the heading, as in the value.
+  > .km-screenplay__scene-heading[data-number]:not([data-number=''])::after {
+    content: ' #' attr(data-number) '#';
+    color: var(--km-color-text-muted);
+  }
+
+  // Dual dialogue: side by side in print; here, a mark at the end of the second cue.
+  > .km-screenplay__character[data-dual='true']::after {
+    content: ' ^';
+    color: var(--km-color-accent);
+  }
+
+  // The outline and the notes: shown, never printed.
+  > .km-screenplay__section,
+  > .km-screenplay__synopsis,
+  > .km-screenplay__boneyard {
+    color: var(--km-color-text-muted);
+  }
+
+  > .km-screenplay__section {
+    font-weight: 700;
+
+    &::before {
+      content: '# ';
+    }
+
+    &[data-level='2']::before {
+      content: '## ';
+    }
+
+    &[data-level='3']::before {
+      content: '### ';
+    }
+  }
+
+  > .km-screenplay__synopsis {
+    font-style: italic;
+
+    &::before {
+      content: '= ';
+    }
+  }
+
+  > .km-screenplay__note,
+  .km-screenplay__inline-note {
+    background: var(--km-color-code-background);
+    color: var(--km-color-text-muted);
+  }
+
+  > .km-screenplay__note {
+    white-space: pre-wrap;
+
+    &::before {
+      content: '[[';
+    }
+
+    &::after {
+      content: ']]';
+    }
+  }
+
+  .km-screenplay__inline-note::before {
+    content: '[[';
+  }
+
+  .km-screenplay__inline-note::after {
+    content: ']]';
+  }
+
+  > .km-screenplay__boneyard {
+    white-space: pre-wrap;
+    border-inline-start: 2px solid var(--km-color-border);
+    padding-inline-start: 1ch;
+  }
+
+  .km-screenplay__inline-boneyard {
+    color: var(--km-color-text-muted);
+    text-decoration: line-through;
+  }
+
+  > .km-screenplay__page-break {
+    margin-block: 1lh 0;
+    border-block-start: 2px dashed var(--km-color-border);
+    block-size: 0;
+  }
+
+  // The title page: each field with its key.
+  > .km-screenplay__title-field {
+    margin-block-start: 0;
+    text-align: center;
+
+    &::before {
+      content: attr(data-key) ': ';
+      color: var(--km-color-text-muted);
+    }
+  }
+
+  > .km-screenplay__title-field + :not(.km-screenplay__title-field) {
+    margin-block-start: 2lh;
+  }
+}
+
+@media (forced-colors: active) {
+  .km-editor--screenplay .km-screenplay__page-break {
+    border-block-start-color: CanvasText;
+  }
 }

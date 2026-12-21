@@ -133,8 +133,24 @@ describe('the screenplay type in a browser', () => {
     const picker = await vi.waitFor(() => page.getByRole('button', { name: /Action/ }).element() as HTMLElement);
     await userEvent.click(picker);
     const items = Array.from(toolbar.querySelectorAll('[role="menuitemradio"]'));
-    expect(items.map(item => item.textContent?.replace(/Ctrl\+\d/, '').trim())).toEqual(['Scene heading', 'Action', 'Character', 'Parenthetical', 'Dialogue', 'Transition']);
-    expect(items.map(item => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false', 'false', 'false']);
+    const names = items.map(item => item.textContent?.replace(/Ctrl\+\d/, '').trim());
+    expect(names.slice(0, 14)).toEqual([
+      'Scene heading',
+      'Action',
+      'Character',
+      'Parenthetical',
+      'Dialogue',
+      'Transition',
+      'Lyrics',
+      'Centered',
+      'Section',
+      'Subsection',
+      'Sub-subsection',
+      'Synopsis',
+      'Note',
+      'Omitted',
+    ]);
+    expect(items.map(item => item.getAttribute('aria-checked')).slice(0, 3)).toEqual(['false', 'true', 'false']);
     await userEvent.click(items[4] as HTMLElement);
     await vi.waitFor(() => expect(blocks(editor)).toEqual(['dialogue: words']));
     await editor.setFocus({ at: 'end' });
@@ -154,6 +170,56 @@ describe('the screenplay type in a browser', () => {
     expect(content(editor).querySelector('strong')).not.toBeNull();
     expect(content(editor).querySelector('em')).not.toBeNull();
     expect(content(editor).querySelector('u')).not.toBeNull();
+  });
+
+  it('keeps a speech under its character on Enter with a selection (KM-20 review)', async () => {
+    const editor = await screenplayEditor('JUNE\nHi.');
+    // The last two letters of the cue, selected.
+    await editor.setFocus({ at: 'start' });
+    await type('{ArrowRight>2/}{Shift>}{ArrowRight>2/}{/Shift}');
+    await nextFrame();
+    await type('{Enter}');
+    expect(blocks(editor)).toEqual(['character: JU', 'dialogue: ', 'dialogue: Hi.']);
+    await type('Yes.');
+    expect(editor.value).toBe('JU\nYes.\nHi.');
+  });
+
+  it('inserts a block of the same kind on Enter at the start of one (KM-20 review)', async () => {
+    const editor = await screenplayEditor('JUNE\nHi.');
+    await editor.setFocus({ at: 'start' });
+    await type('{ArrowDown}{Home}');
+    await nextFrame();
+    await type('{Enter}');
+    expect(blocks(editor)).toEqual(['character: JUNE', 'dialogue: ', 'dialogue: Hi.']);
+    // The caret stays at the start of the text it was in; what is typed above stays dialogue.
+    await type('{ArrowUp}Oh.');
+    expect(editor.value).toBe('JUNE\nOh.\nHi.');
+  });
+
+  it('makes the elements of the outline, lyrics, page breaks and scene numbers as they are typed', async () => {
+    const editor = await screenplayEditor();
+    await type('## act one{Enter}= he leaves{Enter}===');
+    await type('int. a #4a#{Enter}~la la{Enter}{Enter}done [[[[check]] /*cut*/');
+    expect(editor.value).toBe('## act one\n\n= he leaves\n\n===\n\nINT. A #4A#\n\n~la la\n\ndone [[check]] /*cut*/');
+    expect(content(editor).querySelector('.km-screenplay__inline-note')?.textContent).toBe('check');
+    expect(content(editor).querySelector('.km-screenplay__inline-boneyard')?.textContent).toBe('cut');
+  });
+
+  it('adds a page break, a dual dialogue mark and a scene number from their commands', async () => {
+    const editor = await screenplayEditor('BOB\nHi.');
+    expect(await editor.exec('page-break')).toBe(true);
+    await type('after');
+    expect(editor.value).toBe('BOB\nHi.\n\n===\n\nafter');
+    editor.value = 'ALICE\nHi.';
+    await nextFrame();
+    await editor.setFocus({ at: 'start' });
+    expect(await editor.exec('dual-dialogue')).toBe(true);
+    expect(editor.value).toBe('ALICE ^\nHi.');
+    editor.value = 'INT. A';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    expect(await editor.exec('scene-number', { number: '12 b' })).toBe(true);
+    expect(editor.value).toBe('INT. A #12B#');
   });
 
   it('round trips through the source view', async () => {

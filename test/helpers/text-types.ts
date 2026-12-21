@@ -138,7 +138,12 @@ export const checkTextType = (type: TextType): string[] => {
     label(spec.label, where);
     if (Array.isArray(spec.run)) (spec.run as readonly EditOperation[]).forEach(op => operation(op, where));
     // What the command asks the user for: the marks it reads the values from, and the command that undoes it.
-    spec.prompt?.fields.forEach(field => field.from && expect(field.from.mark in marks, `${where} prompt field ${field.name}: unknown mark "${field.from.mark}"`));
+    spec.prompt?.fields.forEach(field => {
+      const { from } = field;
+      if (!from) return;
+      if ('mark' in from) expect(from.mark in marks, `${where} prompt field ${field.name}: unknown mark "${from.mark}"`);
+      else expect(isBlock(from.block), `${where} prompt field ${field.name}: unknown block "${from.block}"`);
+    });
     if (spec.prompt?.remove) {
       command(spec.prompt.remove.command, `${where} prompt remove`);
       label(spec.prompt.remove.label, `${where} prompt remove`);

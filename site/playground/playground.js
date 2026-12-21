@@ -18,10 +18,20 @@ const editor = document.querySelector('km-editor');
 // The samples of the types of examples/text-types/.
 const SAMPLES = {
   markdown: SAMPLE,
-  // Every element of a screenplay, as Fountain.
-  screenplay: `INT. COFFEE SHOP - DAY
+  // A screenplay in Fountain: its elements, the title page, and what is shown but not printed (sections, synopses, notes,
+  // omitted text).
+  screenplay: `Title: The Last Espresso
+Credit: written by
+Author: A. Writer
+Draft date: 1/1/2026
 
-The espresso machine **hisses**. JUNE, 30s, checks her _watch_.
+# Act one
+
+= June has waited long enough.
+
+INT. COFFEE SHOP - DAY #1#
+
+The espresso machine **hisses**. JUNE, 30s, checks her _watch_. [[Or her phone?]]
 
 JUNE
 (to herself)
@@ -30,7 +40,21 @@ Five more minutes.
 MARCUS (O.S.)
 You said that *an hour* ago.
 
+JUNE
+You're late.
+
+MARCUS ^
+You're early.
+
+> THE WAITING <
+
+~One more cup, one more song
+
+/* She orders a tea instead. */
+
 CUT TO:
+
+===
 
 EXT. STREET - NIGHT`,
   bbcode: `[b]k-meleon[/b] reads [i]BBCode[/i] too, with [url=https://github.com/jezoock/k-meleon]links[/url].
@@ -89,6 +113,14 @@ const bind = (id, apply) => {
   control.addEventListener('change', () => apply(control));
   return control;
 };
+
+// Printing: offered for a type that lays out pages.
+const printControls = document.getElementById('print-controls');
+const offerPrint = async () => {
+  printControls.hidden = !(await editor.printLayout());
+};
+document.getElementById('print').addEventListener('click', () => editor.print({ paper: document.getElementById('paper').value }));
+editor.addEventListener('kmTypeChange', offerPrint);
 
 bind('type', select => {
   // Whether the text is still a sample, as it was set.

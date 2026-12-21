@@ -10,18 +10,22 @@ const type: TextType = screenplay;
 const read = (source: string): KmDocument => readValue(type, source);
 const write = (document: KmDocument): string => writeValue(type, document);
 
-/** `element: text`, a line break as `⏎`, marks around their text as `[bi:text]`. */
+/** `element: text` (`element(attr=value)` with attributes that are set), a line break as `⏎`, marks around their text as `[bi:text]`. */
 const show = (document: KmDocument): string[] =>
   (document.content as KmElementNode[]).map(node => {
     const content = ((node.content ?? []) as KmNode[])
       .map(child => {
         if (child.type === 'hardBreak') return '⏎';
         const { text, marks } = child as KmTextNode;
-        return marks?.length ? `[${marks.map(mark => mark.type[0]).join('')}:${text}]` : text;
+        const line = text.replace(/\n/g, '⏎');
+        return marks?.length ? `[${marks.map(mark => SHORT[mark.type]).join('')}:${line}]` : line;
       })
       .join('');
-    return `${node.type}: ${content}`;
+    const attrs = Object.entries(node.attrs ?? {}).filter(([, value]) => value !== '' && value !== false);
+    return `${node.type}${attrs.length ? `(${attrs.map(([name, value]) => `${name}=${value}`).join(',')})` : ''}: ${content}`;
   });
+
+const SHORT: Record<string, string> = { bold: 'b', italic: 'i', underline: 'u', inlineNote: 'note', inlineBoneyard: 'omit' };
 
 /** A document from `[element, text]`; `\n` in the text is a line break. */
 const doc = (...blocks: [ScreenplayElement, string | KmNode[]][]): KmDocument => ({
@@ -145,35 +149,155 @@ describe('emphasis', () => {
   });
 });
 
-describe('what is out of scope is kept as it is (KM-21)', () => {
-  it.each([
-    'Title: *My* Film\nCredit: written by\nAuthor: Me\nDraft date: 1/1/2026',
-    '[[a note]]',
-    'He leaves. [[check *this*]]',
-    '/* A CUT SCENE\n\nINT. NOWHERE\n\nBOB\nHi.\n*/',
-    '# Act one',
-    '## Sequence',
-    '= He meets her.',
-    '===',
-    '~Lyrics of a song',
-    '> THE END <',
-    'BOB\nHello.\n\nALICE ^\nHello.',
-    'INT. HOUSE #1A#',
-  ])('%j', source => {
-    expect(write(read(source))).toBe(source);
-    expect(read(write(read(source)))).toEqual(read(source));
+/** A source that is in canonical form: it reads as `elements`, and is written back as it was. */
+const canonical = (source: string, elements: string[]) => {
+  expect(show(read(source))).toEqual(elements);
+  expect(write(read(source))).toBe(source);
+  expect(read(write(read(source)))).toEqual(read(source));
+};
+
+describe('title page', () => {
+  it('reads the fields at the start, known keys and others, and values of several lines', () => {
+    canonical('Title:\n    **_BRICK & STEEL_**\n    FULL RETIRED\nCredit: Written by\nAuthor: Stu Maschwitz\nFormat: feature\nDraft date: 1/1/2026\n\nINT. HOUSE', [
+      'titleField(key=Title): [bu:BRICK & STEEL]⏎FULL RETIRED',
+      'titleField(key=Credit): Written by',
+      'titleField(key=Author): Stu Maschwitz',
+      'titleField(key=Format): feature',
+      'titleField(key=Draft date): 1/1/2026',
+      'sceneHeading: INT. HOUSE',
+    ]);
   });
 
-  it('reads a boneyard as one action block, its text untouched, blank lines and all', () => {
-    expect(show(read('/* *a*\n\nBOB\nHi.\n*/\nNext.'))).toEqual(['action: /* *a*⏎⏎BOB⏎Hi.⏎*/', 'action: Next.']);
-    const source = '/*\n\nINT. CUT\n\n!kept \\* _as is_\n*/';
-    expect(write(read(source))).toBe(source);
+  it('writes an empty value, and normalizes the indentation', () => {
+    canonical('Title: X\nContact:', ['titleField(key=Title): X', 'titleField(key=Contact): ']);
+    expect(write(read('Title:\n\tOne line'))).toBe('Title: One line');
+    expect(write(read('Contact: a\n   b'))).toBe('Contact:\n    a\n    b');
+  });
+
+  it('needs a known key, and the start of the value', () => {
+    expect(show(read('Format: feature'))).toEqual(['action: Format: feature']);
+    expect(show(read('INT. A\n\nTitle: X'))).toEqual(['sceneHeading: INT. A', 'action: Title: X']);
+  });
+
+  it('keeps what would read as a title page at the start as what it is', () => {
+    for (const document of [doc(['action', 'Title: not one']), doc(['character', 'TITLE: X'], ['dialogue', 'Hi.'])]) {
+      expect(read(write(document))).toEqual(document);
+    }
+  });
+
+  it('writes a field away from the start as action (documented loss)', () => {
+    const document: KmDocument = {
+      type: 'doc',
+      content: [
+        { type: 'action', content: [{ type: 'text', text: 'x' }] },
+        { type: 'titleField', attrs: { key: 'Credit' }, content: [{ type: 'text', text: 'me' }] },
+      ],
+    };
+    expect(show(read(write(document)))).toEqual(['action: x', 'action: Credit: me']);
+  });
+});
+
+describe('notes and omitted text', () => {
+  it('reads notes within lines and on their own lines', () => {
+    canonical('He leaves. [[check *this*]]\n\n[[a note\n  \nof three lines]]\n\nBOB\nHi. [[softly]]\n[[aside]]\nBye.', [
+      'action: He leaves. [note:check *this*]',
+      'note: a note⏎⏎of three lines',
+      'character: BOB',
+      'dialogue: Hi. [note:softly]⏎[note:aside]⏎Bye.',
+    ]);
+  });
+
+  it('reads a boneyard, its text untouched, blank lines and all, and within a line', () => {
+    canonical('/* *a*\n\nBOB\nHi.\n*/\n\nNext /* not *this* */ one.', ['boneyard:  *a*⏎⏎BOB⏎Hi.⏎', 'action: Next [omit: not *this* ] one.']);
+    canonical('/*\n\nINT. CUT\n\n!kept \\* _as is_\n*/', ['boneyard: ⏎⏎INT. CUT⏎⏎!kept \\* _as is_⏎']);
+  });
+
+  it('drops a note or a boneyard with nothing in it, and keeps a boneyard of blank lines', () => {
+    for (const source of ['[[]]', '/**/', '[[ ]]', '[[\n  \n]]']) {
+      expect(show(read(source)), source).toEqual(['action: ']);
+      expect(write(read(source))).toBe('');
+    }
+    canonical('One.\n\nTwo.', ['action: One.', 'action: Two.']);
+    expect(write(read('One.\n\n[[]]\n\n/**/\n\nTwo.'))).toBe('One.\n\nTwo.');
+    expect(write(read('[[]]\nBOB\nHi.'))).toBe('BOB\nHi.');
+    canonical('/*\n\n*/', ['boneyard: ⏎⏎']);
+    expect(show(read('INT. A #1#[[]]'))).toEqual(['sceneHeading(number=1): INT. A']);
+    for (const document of [doc(['note', '']), doc(['boneyard', '']), doc(['note', '   '])]) expect(write(document)).toBe('');
+  });
+
+  it('keeps brackets and closings that are part of the text', () => {
+    for (const document of [doc(['note', 'see [[1]] and ]']), doc(['boneyard', 'a */ b']), doc(['action', '[[literal]] and /*literal*/'])]) {
+      expect(read(write(document))).toEqual(document);
+    }
+    expect(write(doc(['action', '[[literal]] and /*literal*/']))).toBe('\\[[literal]] and /\\*literal\\*/');
   });
 
   it('does not let an opening that is text reach a closing further on', () => {
     const document = doc(['action', '/* open'], ['action', 'the end */']);
     expect(write(document)).toBe('!/* open\n\nthe end */');
     expect(read(write(document))).toEqual(document);
+  });
+
+  it('writes action that is all a note as the note it reads as', () => {
+    const document = doc(['action', [{ type: 'text', text: 'x', marks: [{ type: 'inlineNote' }] }]]);
+    expect(write(document)).toBe('[[x]]');
+    expect(show(read(write(document)))).toEqual(['note: x']);
+  });
+});
+
+describe('the other elements', () => {
+  it('reads sections of each level and synopses', () => {
+    canonical('# Act one\n\n## Sequence\n\n### Scene\n\n= He meets *her*.', [
+      'section(level=1): Act one',
+      'section(level=2): Sequence',
+      'section(level=3): Scene',
+      'synopsis: He meets [i:her].',
+    ]);
+    expect(show(read('#\n\n='))).toEqual(['action: #', 'action: =']);
+  });
+
+  it('reads page breaks', () => {
+    canonical('One.\n\n===\n\nTwo.', ['action: One.', 'pageBreak: ', 'action: Two.']);
+    expect(write(read('======'))).toBe('===');
+    expect(show(read('=='))).toEqual(['synopsis: =']);
+  });
+
+  it('reads lyrics, alone and in a speech', () => {
+    canonical('~Happy birthday\n~to *you*', ['lyrics: Happy birthday⏎to [i:you]']);
+    canonical('BOB\n~La la\nHe stops.\n~La', ['character: BOB', 'lyrics: La la', 'dialogue: He stops.', 'lyrics: La']);
+    const tilde = doc(['character', 'BOB'], ['dialogue', '~not lyrics']);
+    expect(write(tilde)).toBe('BOB\n\\~not lyrics');
+    expect(read(write(tilde))).toEqual(tilde);
+  });
+
+  it('reads centered text', () => {
+    canonical('> THE END <\n> or *not* <', ['centered: THE END⏎or [i:not]']);
+    expect(write(read('>  THE END  <'))).toBe('> THE END <');
+  });
+
+  it('reads dual dialogue', () => {
+    canonical('BRICK\nScrew retirement.\n\nSTEEL ^\nScrew retirement.', [
+      'character: BRICK',
+      'dialogue: Screw retirement.',
+      'character(dual=true): STEEL',
+      'dialogue: Screw retirement.',
+    ]);
+    canonical('@McCLANE ^\nHi.', ['character(dual=true): McCLANE', 'dialogue: Hi.']);
+    const caret = doc(['character', 'BOB ^'], ['dialogue', 'x']);
+    expect(write(caret)).toBe('BOB \\^\nx');
+    expect(read(write(caret))).toEqual(caret);
+  });
+
+  it('reads scene numbers', () => {
+    canonical('INT. HOUSE - DAY #1A#\n\n.FLASHBACK #I-2.#', ['sceneHeading(number=1A): INT. HOUSE - DAY', 'sceneHeading(number=I-2.): FLASHBACK']);
+    expect(show(read('INT. APARTMENT #3\n\nINT. A # 2 #'))).toEqual(['sceneHeading: INT. APARTMENT #3', 'sceneHeading: INT. A # 2 #']);
+  });
+
+  it('does not leave a lone backslash when a cue ends in escaped spaces (KM-20 review)', () => {
+    const document = doc(['character', '\\ ']);
+    const once = write(document);
+    expect(write(read(once))).toBe(once);
+    expect(write(read(write(read('@\\ '))))).toBe(write(read('@\\ ')));
   });
 });
 
@@ -258,8 +382,10 @@ const PIECES = [
   '===',
   '[[',
   ']]',
+  '[[]]',
   '/*',
   '*/',
+  '/**/',
   '*',
   '**',
   '***',
@@ -270,6 +396,10 @@ const PIECES = [
   '(V.O.)',
   ':',
   'Title:',
+  'Credit: ',
+  'Format:',
+  '    ',
+  '#1#',
   '-',
   '1',
   '&',
@@ -283,23 +413,38 @@ const randomLine = (next: () => number): string => Array.from({ length: Math.flo
 const randomSource = (next: () => number): string =>
   Array.from({ length: Math.floor(next() * 9) }, () => (next() < 0.25 ? pick(next, ['', '  ', ' ']) : randomLine(next))).join('\n');
 
-const ELEMENTS: ScreenplayElement[] = ['action', 'sceneHeading', 'character', 'parenthetical', 'dialogue', 'transition'];
-const MARKS = ['bold', 'italic', 'underline'];
+const ELEMENTS = Object.keys(screenplay.schema.blocks) as ScreenplayElement[];
+const MARKS = Object.keys(screenplay.schema.marks);
+/** Notes and omitted text: verbatim between their brackets, never both on one run (the schema excludes it). */
+const DELIMITED = ['inlineNote', 'inlineBoneyard'];
+
+const randomAttrs = (next: () => number, element: ScreenplayElement) => {
+  if (element === 'sceneHeading') return { number: next() < 0.3 ? '1A' : '' };
+  if (element === 'character') return { dual: next() < 0.3 };
+  if (element === 'section') return { level: 1 + Math.floor(next() * 3) };
+  if (element === 'titleField') return { key: pick(next, ['Title', 'Credit', 'Format', 'Draft date']) };
+  return undefined;
+};
 
 const randomDocument = (next: () => number): KmDocument => ({
   type: 'doc',
   content: Array.from({ length: 1 + Math.floor(next() * 6) }, () => {
-    const content: KmNode[] = [];
-    const runs = Math.floor(next() * 4);
-    for (let i = 0; i < runs; i++) {
-      if (next() < 0.2) content.push({ type: 'hardBreak' });
-      const text = randomLine(next);
-      if (!text) continue;
-      const marks = MARKS.filter(() => next() < 0.15).map(mark => ({ type: mark }));
-      content.push(marks.length ? { type: 'text', text, marks } : { type: 'text', text });
-    }
     const element = pick(next, ELEMENTS);
-    return content.length ? { type: element, content } : { type: element };
+    const verbatim = element === 'note' || element === 'boneyard';
+    const content: KmNode[] = [];
+    const runs = element === 'pageBreak' ? 0 : Math.floor(next() * 4);
+    for (let i = 0; i < runs; i++) {
+      if (next() < 0.2) content.push(element === 'boneyard' ? { type: 'text', text: '\n' } : { type: 'hardBreak' });
+      let text = randomLine(next);
+      const marks = verbatim ? [] : MARKS.filter(() => next() < 0.12);
+      if (marks.includes('inlineNote')) marks.splice(0, marks.length, ...marks.filter(mark => mark !== 'inlineBoneyard'));
+      // A space at an end of a note or of omitted text that has emphasis around it may move out of the emphasis.
+      if (marks.some(mark => DELIMITED.includes(mark))) text = text.trim();
+      if (!text) continue;
+      content.push(marks.length ? { type: 'text', text, marks: marks.map(type => ({ type })) } : { type: 'text', text });
+    }
+    const attrs = randomAttrs(next, element);
+    return { type: element, ...(attrs ? { attrs } : {}), ...(content.length ? { content } : {}) };
   }),
 });
 
@@ -359,6 +504,26 @@ describe('growth', () => {
     ['dialogue of parentheticals', (size: number) => `BOB\n${'(a)\n'.repeat(size)}`],
     ['exclamations', lines('!!')],
     ['spaces then a letter', (size: number) => `${' '.repeat(size * 4)}a`],
+    ['note openings', lines('[[')],
+    ['note openings on one line', characters('[[')],
+    ['note pairs', characters('[[a]]')],
+    ['closing brackets', characters(']')],
+    ['a note of closing brackets', (size: number) => `[[${']'.repeat(size * 4)}]]`],
+    ['boneyards', chunks('/*\na\n*/')],
+    ['boneyards of blank lines', (size: number) => `/*${'\n\n*a'.repeat(size)}*/`],
+    ['an unclosed boneyard of chunks', (size: number) => `/*\n${'a\n\n'.repeat(size)}`],
+    ['boneyard closings', lines('a*/')],
+    ['boneyard openings in chunks', chunks('/*')],
+    ['title fields', (size: number) => 'Title: x\n'.repeat(size)],
+    ['lines of a title value', (size: number) => `Title:\n${'    x\n'.repeat(size)}`],
+    ['sections', lines('# a')],
+    ['number signs', characters('#')],
+    ['a heading of number signs', (size: number) => `INT. ${'#a'.repeat(size * 2)}#`],
+    ['page breaks', lines('===')],
+    ['lyrics', lines('~a')],
+    ['centered lines', lines('>a<')],
+    ['dual cues', chunks('BOB ^\nhi')],
+    ['carets', characters('^')],
   ])(
     'reading and writing %s is linear',
     (label, input) => {

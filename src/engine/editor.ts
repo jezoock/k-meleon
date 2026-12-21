@@ -540,9 +540,11 @@ export class EditorEngine {
     if (!this.canExec(command, args)) return undefined;
     let editing = false;
     const fields = asked.map(field => {
-      const mark = field.from ? markAtSelection(this.state, field.from.mark) : undefined;
-      const stored = mark?.attrs[field.from?.attr ?? field.name];
-      if (mark) editing = true;
+      const { from } = field;
+      const block = this.state.selection.$head.parent;
+      const found = !from ? undefined : 'mark' in from ? markAtSelection(this.state, from.mark) : block.type.name === from.block ? block : undefined;
+      const stored = found?.attrs[from?.attr ?? field.name];
+      if (found && from && 'mark' in from) editing = true;
       return { ...field, value: stored === undefined || stored === null ? '' : String(stored) };
     });
     return { command, fields, editing, ...(editing && prompt.remove ? { remove: prompt.remove } : {}) };
@@ -615,6 +617,8 @@ export class EditorEngine {
     } else if (!applyOperations(own, run, args)) {
       return false;
     }
+    // A command that says that it keeps the content runs in a read-only editor: it must.
+    if (spec.keepsContent && own.docChanged) return false;
     appendTransaction(tr, own);
     return true;
   }
