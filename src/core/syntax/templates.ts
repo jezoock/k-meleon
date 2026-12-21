@@ -111,6 +111,8 @@ export class Escapes {
       const encoded = this.encoded(char);
       if (encoded !== undefined) out += encoded;
       else if (this.prefix && this.chars.has(char) && (this.always || !needs || needs(index))) out += this.prefix + char;
+      // A character reference that is written as text (`&amp;` in a URL) is escaped, or it would be read as the character.
+      else if (char === '&' && this.prefix && this.readChars.has(char) && this.startsEntity(text, index)) out += this.prefix + char;
       else out += char;
       index += char.length;
     }

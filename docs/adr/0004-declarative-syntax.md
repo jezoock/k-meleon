@@ -64,7 +64,7 @@ The Markdown type needed more of CommonMark than the first rule kinds said. Ever
 1. **`readOnly` on any rule**: it is read, never used to write (setext headings, autolinks, indented code). Writing takes the first rule that is not read only.
 2. **New block rule kinds**:
    - `underline`: a line of underline characters after the lines of a paragraph, each character giving a value to an attribute (`=` is level 1, `-` level 2);
-   - `line`: a leaf block written as one line, with a `read` pattern for the other spellings (`***`, `_ _ _`);
+   - `line`: a leaf block written as one line, with a `read` pattern for the other spellings (`***`, `_ _ _`), and `alternatives` to write after a list marker (`- ***`, as `- ---` is a thematic break);
    - `indent`: raw lines that are indented, with blank lines between them; it cannot interrupt a paragraph.
 3. **`prefix` block rules**:
    - `indentToContent`: the continuation lines are indented as far as the content of the first line (a list item: two spaces after `- `, three after `1. `);

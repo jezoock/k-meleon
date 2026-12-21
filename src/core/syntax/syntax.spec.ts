@@ -305,7 +305,7 @@ describe('definitions the engine cannot honour', () => {
   const base = {
     name: 'bad',
     label: 'Bad',
-    schema: { blocks: { paragraph: {}, heading: { attrs: { level: { type: 'number', default: 1 } } } }, marks: { bold: {} } },
+    schema: { blocks: { paragraph: {}, horizontalRule: { content: '' }, heading: { attrs: { level: { type: 'number', default: 1 } } } }, marks: { bold: {} } },
   } satisfies Omit<TextType, 'syntax'>;
   const fails = (syntax: SyntaxDefinition, message: RegExp) => {
     const type = { ...base, syntax } as TextType;
@@ -321,6 +321,7 @@ describe('definitions the engine cannot honour', () => {
 
   it('fails with the type, the rule and the reason', () => {
     fails({ defaultBlock: 'nope' }, /"bad".*defaultBlock: the schema has no block "nope"/);
+    fails({ blocks: [{ kind: 'line', block: 'horizontalRule', line: '---', alternatives: ['***'] }] }, /does not read the alternative line "\*\*\*"/);
     fails({ marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '*_' }] }, /marks\[0\] \(delimiter rule of "bold"\): the delimiter "\*_" must be one character/);
     fails({ blocks: [{ kind: 'prefix', block: 'heading', prefix: '{nope} ' }] }, /blocks\[0\].*placeholder \{nope\}/);
     fails(

@@ -733,13 +733,20 @@ const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[],
   const { syntax, block } = writer;
   let output = '';
   let actual: SignatureEntry[] = [];
+  // What the least escaped level that keeps the text writes (where no level keeps the marks too).
+  let kept: { text: string; actual: SignatureEntry[] } | undefined;
   for (const level of [0, 1, 2] as const) {
     output = render(writer, pieces, level);
     actual = signature(syntax, block, readInline(syntax, block, output));
     if (sameSignature(expected, actual)) return { text: output, ok: true };
-    if (sameText(expected, actual)) break;
+    // The text reads back and the marks do not: more escapes may still make them read (`[\[x\]](u)`, a link whose text starts with a bracket).
+    if (sameText(expected, actual)) kept ??= { text: output, actual };
     // Nothing to escape: another level writes the same.
     if (!syntax.escapes.text.prefix) break;
+  }
+  if (kept) {
+    output = kept.text;
+    actual = kept.actual;
   }
   const retry = (fewer: Piece[]) => writeTiers(writer, expel(fewer, writer.syntaxOf), signature(syntax, block, piecesAsDrafts(fewer, writer.atomText)), retries + 1);
   if (!sameText(expected, actual)) {

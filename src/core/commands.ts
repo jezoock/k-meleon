@@ -114,6 +114,15 @@ export type InputRule = {
 } & (
   | { /** The textblock becomes this block (`# ` → heading). */ setBlock: string }
   | { /** The textblock is wrapped in this block (`- ` → bullet list). */ wrap: string }
-  | { /** The text of `group` (default 1) is kept, with this mark (`**bold**`). */ mark: string; group?: number }
+  | {
+      /** The text of `group` (default 1) is kept, with this mark (`**bold**`). */
+      mark: string;
+      group?: number;
+      /**
+       * A regular expression source for the character that, right after the caret, stops the rule: the closing `_` of `_a_b` is
+       * inside a word, so it closes nothing (`_` does not make emphasis inside words, as in the reading of Markdown).
+       */
+      notFollowedBy?: string;
+    }
   | { /** The match is replaced by this text (`--` → `—`). */ text: string }
 );

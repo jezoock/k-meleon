@@ -6,6 +6,7 @@ import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, JsonValue, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
+import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
 import { isSafeUrl } from '../core/url';
 
@@ -18,7 +19,7 @@ interface DefaultRendering {
 }
 
 /** The blocks of the standard vocabulary that keep their type when they are pasted into another block (ProseMirror's `defining`). */
-const DEFINING_BLOCKS: ReadonlySet<string> = new Set(['heading', 'blockquote', 'listItem']);
+const DEFINING_BLOCKS: ReadonlySet<string> = new Set(['heading', 'blockquote', 'bulletList', 'orderedList', 'listItem']);
 
 const headingTags = [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}`, attrs: { level } }));
 
@@ -28,8 +29,8 @@ const blockRenderings: Record<string, DefaultRendering> = {
   blockquote: { toDOM: () => ['blockquote', 0], parse: [{ tag: 'blockquote' }] },
   bulletList: { toDOM: () => ['ul', 0], parse: [{ tag: 'ul' }] },
   orderedList: {
-    toDOM: attrs => ['ol', attrs.start === undefined || attrs.start === 1 ? {} : { start: String(attrs.start) }, 0],
-    parse: [{ tag: 'ol', getAttrs: dom => ({ start: Number((dom as HTMLElement).getAttribute('start') ?? 1) || 1 }) }],
+    toDOM: attrs => ['ol', attrs.start === undefined || listStart(attrs.start) === 1 ? {} : { start: String(listStart(attrs.start)) }, 0],
+    parse: [{ tag: 'ol', getAttrs: dom => ({ start: listStart((dom as HTMLElement).getAttribute('start') ?? 1) }) }],
   },
   listItem: { toDOM: () => ['li', 0], parse: [{ tag: 'li' }] },
   codeBlock: {
@@ -234,7 +235,7 @@ const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
   const marks = spec.code ? '' : allowedMarks(spec.marks);
   if (marks !== undefined) node.marks = marks;
   if (spec.code) Object.assign(node, { code: true, defining: true });
-  // A heading, a quote or a list item pasted at the start of a paragraph stays one (it does not merge into the paragraph).
+  // A heading, a quote, a list or a list item pasted at the start of a paragraph stays one (it does not merge into the paragraph).
   else if (DEFINING_BLOCKS.has(name)) node.defining = true;
   return node;
 };

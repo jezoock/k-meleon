@@ -95,20 +95,20 @@ export const differences: Record<string, { reason: string; expected: Block[] }> 
     expected: [{ block: 'paragraph', runs: [{ text: 'alt', marks: [] }] }] as Block[],
   },
   'Autolinks / another scheme': {
-    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text.',
-    expected: [{ block: 'paragraph', runs: [{ text: 'irc://foo.bar:2233/baz', marks: [] }] }] as Block[],
+    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text, brackets included.',
+    expected: [{ block: 'paragraph', runs: [{ text: '<irc://foo.bar:2233/baz>', marks: [] }] }] as Block[],
   },
   'Autolinks / a short scheme': {
-    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text.',
-    expected: [{ block: 'paragraph', runs: [{ text: 'a+b+c:d', marks: [] }] }] as Block[],
+    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text, brackets included.',
+    expected: [{ block: 'paragraph', runs: [{ text: '<a+b+c:d>', marks: [] }] }] as Block[],
   },
   'Autolinks / a relative URI is not an autolink': {
-    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text.',
-    expected: [{ block: 'paragraph', runs: [{ text: 'made-up-scheme://foo,bar', marks: [] }] }] as Block[],
+    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text, brackets included.',
+    expected: [{ block: 'paragraph', runs: [{ text: '<made-up-scheme://foo,bar>', marks: [] }] }] as Block[],
   },
   'Autolinks / a local path': {
-    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text.',
-    expected: [{ block: 'paragraph', runs: [{ text: 'localhost:5001/foo', marks: [] }] }] as Block[],
+    reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text, brackets included.',
+    expected: [{ block: 'paragraph', runs: [{ text: '<localhost:5001/foo>', marks: [] }] }] as Block[],
   },
   'Autolinks / an email address': {
     reason: 'Email autolinks (<name@host>) are not supported; they stay text.',
