@@ -23,7 +23,7 @@ import type {
 } from '../../core';
 import { ConversionError } from '../../core/conversion';
 import { checkSchema, checkSyntax } from '../../core/format';
-import { SOURCE_TYPE, hasSourceView, offsetAfterText } from '../../core/source-view';
+import { SOURCE_TYPE, hasSourceView } from '../../core/source-view';
 import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine, buildToolbarSpec, convertDocument } from '../../engine';
 import type { ContentChange, ContentSnapshot, PromptRequest, SelectionTracker } from '../../engine';
@@ -152,8 +152,7 @@ export class KmEditor {
    * The view: `rich` (default) shows the rendered text, `source` shows the value of the text type as plain text, in monospace
    * (`km-editor--source`), which the user edits as it is typed: `value` is that text, with no normalisation, and `kmInput` fires
    * on each edit. The source view has its own undo history; going back to `rich` reads the source (reading never fails) and
-   * applies it as one undo step of the rich history, with the caret kept where it can be (the text before it is looked for in the
-   * source; at the start when it is not found). `value` stays the typed source until the next edit in the rich view. The same as
+   * applies it as one undo step of the rich history, with the caret kept at the same place of the text. `value` stays the typed source until the next edit in the rich view. The same as
    * the `toggle-source` command (`exec('toggle-source')`, the toolbar button). A type without a source view (`plain`: its rich
    * view is its source) keeps `rich`: the property goes back to it, as for an unknown value, and `kmModeChange` says so. An editor whose type is still loading
    * waits for it. Setting `type` while in the source view keeps it (the text is read in the new syntax, the history starts again),
@@ -629,9 +628,9 @@ export class KmEditor {
     const rich = this.richEngine as EditorEngine;
     this.closePrompt(false);
     const text = rich.getValue();
-    const before = rich.textBeforeSelection();
+    const offsets = rich.sourceOffsetsOfSelection(text);
     const source = this.createSourceEngine(text);
-    source.selectSourceOffsets({ anchor: offsetAfterText(text, before.anchor), head: offsetAfterText(text, before.head) });
+    source.selectSourceOffsets(offsets);
     this.sourceEngine = source;
     this.showEngine(source);
     this.modeChanged('rich', initial);

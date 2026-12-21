@@ -93,7 +93,7 @@ Copy and cut write `text/plain`, the Markdown source of the selection, and `text
 
 ## Source view
 
-`mode="source"` (or the `toggle-source` button of the toolbar) shows the Markdown source as plain text, in monospace, to edit it as typed: no input rule converts there, and `value` is the text as typed, not the canonical form (`__a__` stays `__a__`). Going back to the rich view reads it with the rules above (a source that is not valid Markdown is text, never an error), as one undo step, and the caret stays after the same words (the `**` of a bold run is skipped, not counted). `value` stays the text as typed until the next edit in the rich view, which writes the canonical form. See [the readme of km-editor](../../src/components/km-editor/readme.md#source-view).
+`mode="source"` (or the `toggle-source` button of the toolbar) shows the Markdown source as plain text, in monospace, to edit it as typed: no input rule converts there, and `value` is the text as typed, not the canonical form (`__a__` stays `__a__`). Going back to the rich view reads it with the rules above (a source that is not valid Markdown is text, never an error), as one undo step, and the caret stays at the same place of the text (in bold or linked text, after an escape, a prefix or a repeated word). `value` stays the text as typed until the next edit in the rich view, which writes the canonical form. See [the readme of km-editor](../../src/components/km-editor/readme.md#source-view).
 
 ## Links and the link button
 

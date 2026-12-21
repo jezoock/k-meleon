@@ -29,7 +29,8 @@ import type {
 } from '../core';
 import { inputRulesOf } from '../core/input-rules';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
-import { matchedBefore } from '../core/source-view';
+import { positionsAt, sourceOffsetsAt } from './caret';
+import type { SourceAccess } from './caret';
 import { FROM_CODE, blockFlowPlugin, capitalsPlugin, usesTab } from './behaviors';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
@@ -766,19 +767,31 @@ export class EditorEngine {
   }
 
   /**
+   * Where the selection is in `source`, the value this document was read from or is written as (the source view): the offsets of the
+   * anchor and of the head (src/engine/caret.ts). Never throws.
+   */
+  sourceOffsetsOfSelection(source: string): { anchor: number; head: number } {
+    return sourceOffsetsAt(this.state.doc, this.state.selection, source, this.sourceAccess());
+  }
+
+  /** How the type reads and writes, for the caret: what a reading drops is not reported, as nothing changes. */
+  private sourceAccess(): SourceAccess {
+    return {
+      read: source => toEngineDocument(this.schema, readValue(this.textType, source, { resolveType: this.resolveType })).node,
+      write: doc => writeValue(this.textType, fromEngineDocument(doc), { resolveType: this.resolveType }),
+    };
+  }
+
+  /**
    * Puts the selection where the source offsets (`anchor`, `head`, in the string `source` this document was read from) are in the
-   * text: the characters of the text found before an offset are those of the document before the caret. A change of the
-   * selection only: no event, no history.
+   * text (src/engine/caret.ts). A change of the selection only: no event, no history.
    */
   selectBySource(source: string, offsets: { anchor: number; head: number }): void {
     const { doc } = this.state;
     const { text, positions } = textIndex(doc);
     const start = Selection.atStart(doc).from;
-    const at = (offset: number) => {
-      const found = matchedBefore(source, offset, text);
-      return found === 0 ? start : positions[found - 1];
-    };
-    this.setSelectionQuietly(TextSelection.between(doc.resolve(at(offsets.anchor)), doc.resolve(at(offsets.head))));
+    const { anchor, head } = positionsAt(doc, offsets, source, this.sourceAccess(), { text, positions, start });
+    this.setSelectionQuietly(TextSelection.between(doc.resolve(anchor), doc.resolve(head)));
   }
 
   /** The selection as offsets in the text of a source view (one raw block): the anchor and the head. */
