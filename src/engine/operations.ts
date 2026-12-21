@@ -407,7 +407,9 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
       if (!creatable(type, attrs)) return false;
       if (operation.op !== 'addMark') return runCommand(tr, toggleMark(type, attrs, { removeWhenPresent: false }));
       const { insert } = operation;
-      return addMark(tr, type, attrs, operation.extend, insert && (args?.[insert.text] || args?.[insert.fallback]));
+      // The text given, unless blank, else the fallback (the URL).
+      const text = insert && [args?.[insert.text], args?.[insert.fallback]].find(value => typeof value === 'string' && value.trim() !== '');
+      return addMark(tr, type, attrs, operation.extend, text);
     }
     case 'setBlock':
     case 'toggleBlock': {

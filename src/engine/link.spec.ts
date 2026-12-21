@@ -25,6 +25,18 @@ describe('a link at a caret', () => {
     expect(engine.getValue()).toBe('see [two lines](/a "T") now');
   });
 
+  it('falls back to the URL when the text is blank', () => {
+    const engine = at('ab', 'a');
+    expect(engine.exec('link', { href: '/n', text: '   ' })).toBe(true);
+    expect(engine.getValue()).toBe('a[/n](/n)b');
+  });
+
+  it('edits the link when the caret is at its end', () => {
+    const engine = at('[a](/a) b', '[a](/a)');
+    expect(engine.exec('link', { href: '/b' })).toBe(true);
+    expect(engine.getValue()).toBe('[a](/b) b');
+  });
+
   it('leaves the caret after the link, outside it, and keeps the marks around', () => {
     const engine = at('**bold** end', '**bo');
     expect(engine.exec('link', { href: '/a', text: 'x' })).toBe(true);

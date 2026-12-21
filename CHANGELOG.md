@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - `defineTextType()` also copies and freezes the arrays and plain objects of `codec`, `plugins` and `highlight`, so that nothing that was checked can change; state that changes belongs in a closure or an instance of a class (KM-24).
+- `exec('link', { href })` with a caret outside a link inserts the URL as a linked text, where it returned `false` (KM-24).
 - A `mode="source"` refused by a type without a source view emits `kmModeChange`, with `mode` and `previousMode` both `rich`, so that a host that mirrors `mode` stays in sync (KM-24).
 
 ### Fixed
