@@ -1,0 +1,103 @@
+name: Release
+
+# A tag v<version> (pushed, or created with a GitHub release) builds and tests the package, checks its archive installed by
+# its address, and attaches the archive of npm pack, k-meleon-<version>.tgz, to the GitHub release of the tag: the release is
+# created, with the section of the version in CHANGELOG.md as its notes, or completed when it exists (its notes are kept).
+# A project then installs the package by the address of the archive (README, Install; docs/integration.md). Nothing is
+# published to a registry.
+
+on:
+  push:
+    tags: ['v*']
+  release:
+    types: [published]
+
+# A release created on GitHub with a new tag may start two runs (the tag, the release): one after the other, the second
+# one replaces the archive with the same one.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and attach the archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The tag must be v<version of package.json>, and the changelog must have the section of that version.
+      - name: Check the tag and write the release notes
+        run: node scripts/release-notes.mjs --tag "$TAG" > "$RUNNER_TEMP/release-notes.md"
+
+      # The package and what it ships: the components, the text types, the theme (dist/, loader/, dist/css/).
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Pack
+        run: |
+          archive="$(npm pack --json --pack-destination "$RUNNER_TEMP" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8"))[0].filename)')"
+          echo "ARCHIVE=$RUNNER_TEMP/$archive" >> "$GITHUB_ENV"
+
+      # The check opens a Vite build that uses the custom elements of the archive in Chromium (the one of the Playwright
+      # version of package-lock.json, with the system libraries it needs).
+      - name: Get the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # The browsers of Playwright, kept between runs: a new version of Playwright (package-lock.json) downloads them again.
+      - name: Cache Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # As in ci.yml: the whole installation is tried again, with a pause, and still fails the job on the last try.
+      - name: Install Chromium
+        run: |
+          attempts=4
+          for attempt in $(seq 1 "$attempts"); do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            if [ "$attempt" -lt "$attempts" ]; then
+              echo "::warning::Installing Chromium failed (attempt $attempt of $attempts), trying again in $((attempt * 20)) seconds"
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "::error::Chromium and its system dependencies could not be installed after $attempts attempts"
+          exit 1
+
+      - name: Check the archive installed by its address
+        run: node scripts/check-package.mjs "$ARCHIVE"
+
+      - name: Attach the archive to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$ARCHIVE" --clobber
+          else
+            prerelease=()
+            # A version with a pre-release part (0.2.0-beta.1) makes a pre-release.
+            if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
+            gh release create "$TAG" "$ARCHIVE" --verify-tag --title "k-meleon ${TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md" "${prerelease[@]}"
+          fi

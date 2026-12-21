@@ -1,6 +1,6 @@
 {
   "name": "k-meleon",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "An advanced text editor shipped as web components (Stencil), built on dot-stash: plain text first, other kinds of text as plugins.",
   "keywords": [
     "web-components",
@@ -79,7 +79,9 @@
     "test:site": "node scripts/test-site.mjs",
     "examples": "node scripts/examples.mjs",
     "test:examples": "node scripts/test-examples-mobile.mjs",
+    "release:notes": "node scripts/release-notes.mjs",
     "check:build": "node --preserve-symlinks --no-experimental-detect-module scripts/check-text-types.mjs",
+    "check:package": "node scripts/check-package.mjs",
     "prestart": "node scripts/build-css.mjs --cache",
     "start": "stencil build --dev --watch --serve",
     "clean": "node -e \"for (const dir of ['dist', 'www', '.stencil', 'loader']) require('fs').rmSync(dir, { recursive: true, force: true })\"",
