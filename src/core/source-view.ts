@@ -16,9 +16,7 @@ export const SOURCE_BLOCK = 'sourceText';
 export const hasSourceView = (type: TextType): boolean => type.sourceView !== false;
 
 const textOfDocument = (document: KmDocument): string =>
-  document.content
-    .map(block => ((block as { content?: { text?: string }[] }).content ?? []).map(node => node.text ?? '').join(''))
-    .join('\n');
+  document.content.map(block => ((block as { content?: { text?: string }[] }).content ?? []).map(node => node.text ?? '').join('')).join('\n');
 
 /**
  * The text type of the source view: one raw block that holds the value as it is (whitespace and line ends kept, no marks, no

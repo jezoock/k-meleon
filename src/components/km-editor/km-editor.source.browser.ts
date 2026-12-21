@@ -15,7 +15,8 @@ const content = (editor: Element) => editor.querySelector<HTMLElement>('.km-edit
 const button = (toolbar: Element, command: string) => toolbar.querySelector<HTMLButtonElement>(`[data-command="${command}"]`) as HTMLButtonElement;
 
 /** The HTML that the editor shows, without the attributes the engine adds. */
-const html = (editor: Element) => content(editor).innerHTML.replace(/ (class|data-[\w-]+|contenteditable|spellcheck|translate|role|aria-[\w-]+|autocapitalize|autocorrect|tabindex|id)="[^"]*"/g, '');
+const html = (editor: Element) =>
+  content(editor).innerHTML.replace(/ (class|data-[\w-]+|contenteditable|spellcheck|translate|role|aria-[\w-]+|autocapitalize|autocorrect|tabindex|id)="[^"]*"/g, '');
 
 /** The source text as shown: the text of the editable element. */
 const shown = (editor: Element) => content(editor).textContent;
@@ -515,6 +516,31 @@ describe('the source view', () => {
         { mode: 'source', previousMode: 'rich' },
         { mode: 'rich', previousMode: 'source' },
       ]);
+    });
+
+    it('emits no kmChange for a toggle alone, and one for a rich edit and a toggle, when the focus leaves', async () => {
+      document.body.innerHTML = '<km-editor type="markdown" value="a"></km-editor><button id="other">other</button>';
+      const editor = document.querySelector('km-editor') as Editor;
+      await editor.componentOnReady();
+      await vi.waitFor(() => expect(editor.classList.contains('km-editor--markdown')).toBe(true));
+      const events = record(['kmChange']);
+      registered.push(events.stop);
+
+      // Only the toggles: the value is the one the focus session began with.
+      await editor.setFocus({ at: 'end' });
+      await editor.exec('toggle-source');
+      await editor.exec('toggle-source');
+      await userEvent.click(document.getElementById('other') as HTMLElement);
+      await nextFrame();
+      expect(events.events).toEqual([]);
+
+      // An edit in the rich view, then a pass through the source view.
+      await editor.setFocus({ at: 'end' });
+      await userEvent.keyboard('b');
+      await editor.exec('toggle-source');
+      await editor.exec('toggle-source');
+      await userEvent.click(document.getElementById('other') as HTMLElement);
+      await vi.waitFor(() => expect(events.events).toEqual(['kmChange:ab']));
     });
 
     it('is left from the keyboard with the key a type binds to toggle-source', async () => {

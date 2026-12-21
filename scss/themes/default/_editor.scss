@@ -24,7 +24,7 @@
   --km-editor-disabled-background: var(--km-color-surface-alt);
   --km-editor-selected-node-outline: 2px solid var(--km-color-accent);
   --km-editor-min-height: 4lh;
-  --km-editor-source-background: var(--km-color-code-background);
+  --km-editor-source-background: var(--km-color-surface-alt);
   --km-editor-source-font-family: #{ds-font-family(text, code)};
   --km-prompt-background: var(--km-color-menu-background);
   --km-prompt-color: var(--km-color-text);
@@ -66,7 +66,8 @@ km-editor {
 }
 
 // The source view: the surface is the one of code (light and dark follow the role), the text keeps the color of the editor.
-km-editor.km-editor--source .km-editor__surface {
+// A read-only or disabled editor keeps its own background.
+km-editor.km-editor--source:not(.--readonly, .--disabled) .km-editor__surface {
   background: var(--km-editor-source-background);
 }
 

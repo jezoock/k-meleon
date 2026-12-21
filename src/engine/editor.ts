@@ -391,25 +391,21 @@ export class EditorEngine {
         Object.entries(map).map(([chord, binding]) => {
           const { command, args } = typeof binding === 'string' ? { command: binding, args: undefined } : binding;
           const run: Command = (_state, dispatch) => {
-            try {
-              // The source view: the views are swapped once the key is handled (the view this key went through goes away).
-              if (command === 'toggle-source') {
-                if (!this.canToggleSource?.()) return false;
-                if (dispatch) queueMicrotask(() => this.exec(command));
+            // The source view: the views are swapped once the key is handled (the view this key went through goes away).
+            if (command === 'toggle-source') {
+              if (!this.canToggleSource?.()) return false;
+              if (dispatch) queueMicrotask(() => this.exec(command));
+              return true;
+            }
+            if (dispatch && this.onPrompt) {
+              // A command that asks for arguments: the prompt of the host, which runs it with the values.
+              const request = this.promptRequest(command, args);
+              if (request) {
+                this.onPrompt(request);
                 return true;
               }
-              if (dispatch && this.onPrompt) {
-                // A command that asks for arguments: the prompt of the host, which runs it with the values.
-                const request = this.promptRequest(command, args);
-                if (request) {
-                  this.onPrompt(request);
-                  return true;
-                }
-              }
-              return dispatch ? this.exec(command, args) : this.canExec(command, args);
-            } catch (error) {
-              throw error;
             }
+            return dispatch ? this.exec(command, args) : this.canExec(command, args);
           };
           return [toEngineChord(chord), run];
         }),

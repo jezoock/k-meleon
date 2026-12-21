@@ -211,21 +211,25 @@ describe('km-toolbar in a browser', () => {
 
     it('moves with the arrow keys, Home and End, skipping the buttons that cannot be used, which stay focusable', async () => {
       const { toolbar } = await create();
-      // `strip`, `undo`, `redo` and `toggle-source` cannot run now.
-      expect(['strip', 'undo', 'redo', 'toggle-source'].map(command => disabled(toolbar, command))).toEqual([true, true, true, true]);
+      // `strip`, `undo` and `redo` cannot run now; the source view can.
+      expect(['strip', 'undo', 'redo', 'toggle-source'].map(command => disabled(toolbar, command))).toEqual([true, true, true, false]);
       button(toolbar, 'bold').focus();
       await userEvent.keyboard('{ArrowRight}');
       expect(document.activeElement).toBe(button(toolbar, 'italic'));
       await userEvent.keyboard('{ArrowRight}');
       expect(document.activeElement).toBe(menuButton(toolbar));
-      // The next ones are unavailable: back to the first one.
+      // The next ones are unavailable, but the source view: then back to the first one.
+      await userEvent.keyboard('{ArrowRight}');
+      expect(document.activeElement).toBe(button(toolbar, 'toggle-source'));
       await userEvent.keyboard('{ArrowRight}');
       expect(document.activeElement).toBe(button(toolbar, 'bold'));
       await userEvent.keyboard('{ArrowLeft}');
-      expect(document.activeElement).toBe(menuButton(toolbar));
+      expect(document.activeElement).toBe(button(toolbar, 'toggle-source'));
       await userEvent.keyboard('{Home}');
       expect(document.activeElement).toBe(button(toolbar, 'bold'));
       await userEvent.keyboard('{End}');
+      expect(document.activeElement).toBe(button(toolbar, 'toggle-source'));
+      await userEvent.keyboard('{ArrowLeft}');
       expect(document.activeElement).toBe(menuButton(toolbar));
 
       // The tab stop follows the focus, and there is still one.
@@ -419,8 +423,9 @@ describe('km-toolbar in a browser', () => {
       await userEvent.click(button(toolbar, 'undo'));
       await vi.waitFor(() => expect(disabled(toolbar, 'redo')).toBe(false));
       expect(disabled(toolbar, 'strip')).toBe(true);
-      // The source view is not there yet: its button cannot be used.
-      expect(disabled(toolbar, 'toggle-source')).toBe(true);
+      // The source view of the type is there: its button can be used, and is not pressed.
+      expect(disabled(toolbar, 'toggle-source')).toBe(false);
+      expect(pressed(toolbar, 'toggle-source')).toBe('false');
     });
 
     it('cannot be used while the editor is readonly or disabled, and can again after', async () => {

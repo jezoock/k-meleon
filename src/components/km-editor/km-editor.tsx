@@ -561,6 +561,8 @@ export class KmEditor {
           return after.getValue();
         },
       });
+      // What the focus session sees of the conversion is a change by the user: it counts when the focus leaves.
+      if (changed && conversion.emit && this.focusSession) this.focusSession.carried = true;
     }
     this.syncMode();
   }
@@ -863,7 +865,12 @@ export class KmEditor {
       checkSchema(type);
       checkSyntax(type);
     } catch (error) {
-      throw new ConversionError('type-load-failed', `The text type "${target}" could not be loaded: ${(error as Error).message} The content stays "${this.activeType.name}".`, target, error);
+      throw new ConversionError(
+        'type-load-failed',
+        `The text type "${target}" could not be loaded: ${(error as Error).message} The content stays "${this.activeType.name}".`,
+        target,
+        error,
+      );
     }
     return type;
   }
@@ -1341,7 +1348,7 @@ export class KmEditor {
     this.focusSession = undefined;
     // The focus left the editor, its toolbars and its prompt: a prompt of the built-in dialog goes with it.
     if (this.openPrompt) this.closePrompt(false);
-    if (session?.changed && this.engine.differsFrom(session.snapshot)) this.kmChange.emit({ value: this.engine.getValue() });
+    if (session?.changed && (session.carried || this.engine.differsFrom(session.snapshot))) this.kmChange.emit({ value: this.engine.getValue() });
     this.kmBlur.emit();
   }
 

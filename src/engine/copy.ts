@@ -62,6 +62,8 @@ export const cleanClipboardTree = (root: ParentNode): void => {
     for (const attribute of Array.from(element.attributes)) {
       if (!keeps(tag, attribute.name.toLowerCase(), attribute.value)) element.removeAttribute(attribute.name);
     }
+    // Never a style, whatever the list of attributes a DOM implementation gives.
+    element.removeAttribute('style');
   }
 };
 
