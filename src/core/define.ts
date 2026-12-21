@@ -55,7 +55,7 @@ export type CheckedReferences<T extends TextType> = {
   commands?: CheckedCommands<T['commands'], Names<T['schema']['blocks']>, Names<T['schema']['marks']>>;
 };
 
-/** A copy of the data of a definition, frozen all the way down; functions and instances of classes are kept as they are. */
+/** A copy of the arrays and plain objects of a definition, frozen all the way down; functions and instances of classes are kept as they are. */
 const freeze = <V>(value: V, copies: Map<unknown, unknown>): V => {
   if (typeof value !== 'object' || value === null) return value;
   const prototype = Object.getPrototypeOf(value) as unknown;
@@ -70,18 +70,14 @@ const freeze = <V>(value: V, copies: Map<unknown, unknown>): V => {
 
 /**
  * Defines a text type: checks the whole definition (name, schema, syntax, commands, toolbar, key bindings, prompts, input
- * rules, `sourceView`) and returns a frozen copy of it, which `registerTextType()` takes. Its code (`codec`, `plugins`,
- * `highlight`) is kept as it is, not copied nor frozen. Throws one `TextTypeDefinitionError` listing every problem.
+ * rules, `sourceView`) and returns a frozen copy of it, which `registerTextType()` takes. Every array and plain object is copied
+ * and frozen, those of `codec`, `plugins` and `highlight` included, so that what was checked cannot change; functions and
+ * instances of classes are kept as they are (state that changes belongs there, or in a closure). Throws one
+ * `TextTypeDefinitionError` listing every problem.
  */
 export const defineTextType = <const T extends TextType>(definition: T & CheckedReferences<T>): T => {
   assertTextType(definition);
-  const { codec, plugins, highlight, ...data } = definition as TextType;
-  const copy = Object.freeze({
-    ...freeze(data, new Map()),
-    ...(codec ? { codec } : {}),
-    ...(plugins ? { plugins } : {}),
-    ...(highlight ? { highlight } : {}),
-  }) as unknown as T;
+  const copy = freeze(definition as TextType, new Map()) as unknown as T;
   defined.add(copy);
   return copy;
 };

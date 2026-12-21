@@ -146,13 +146,33 @@ describe('defineTextType', () => {
     expect(isDefinedTextType(type)).toBe(true);
   });
 
-  it('keeps code as it is', () => {
+  it('copies and freezes the objects of codec, plugins and highlight, and keeps their functions and instances', () => {
     const codec = { parse: () => ({ type: 'doc' as const, content: [] }), serialize: () => '' };
-    const plugin = { name: 'p', state: 0 };
+    const cache = new Map<string, number>();
+    const setup = () => undefined;
+    const plugin = { name: 'p', keymap: { 'Mod-p': 'bold' }, commands: [{ id: 'p-run', run: [] }], setup, cache };
     const type = defineTextType({ ...base, codec, plugins: [plugin] });
-    expect(type.codec).toBe(codec);
-    expect(type.plugins?.[0]).toBe(plugin);
+    expect(type.codec).toEqual(codec);
+    expect(type.codec?.parse).toBe(codec.parse);
+    expect(Object.isFrozen(type.codec)).toBe(true);
+    expect(type.plugins?.[0].setup).toBe(setup);
+    expect((type.plugins?.[0] as typeof plugin).cache).toBe(cache);
+    expect(Object.isFrozen(cache)).toBe(false);
     expect(Object.isFrozen(plugin)).toBe(false);
+    expect(Object.isFrozen(plugin.keymap)).toBe(false);
+  });
+
+  it('refuses a change to what was checked, nested arrays and objects included', () => {
+    const type = defineTextType({ ...base, plugins: [{ name: 'p', keymap: { 'Mod-p': 'bold' }, commands: [{ id: 'p-run', run: [] }] }] });
+    const plugin = type.plugins?.[0] as unknown as { keymap: Record<string, string>; commands: unknown[]; name: string };
+    expect(() => (plugin.keymap['Nope-x'] = 'gone')).toThrow(TypeError);
+    expect(() => plugin.commands.push({ id: 'x' })).toThrow(TypeError);
+    expect(() => (plugin.name = 'q')).toThrow(TypeError);
+    expect(() => (type.plugins as unknown as unknown[]).push(plugin)).toThrow(TypeError);
+    expect(() => (type.commands as unknown as unknown[]).pop()).toThrow(TypeError);
+    expect(() => ((type.keymap as Record<string, string>)['Mod-x'] = 'gone')).toThrow(TypeError);
+    const changed = (value: unknown): boolean => typeof value !== 'object' || value === null || (Object.isFrozen(value) && Object.values(value).every(changed));
+    expect(changed(type)).toBe(true);
   });
 
   it('accepts what the built-in types are, unchanged', () => {

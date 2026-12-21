@@ -8,7 +8,7 @@
 //
 // The script serves the archive over HTTP on 127.0.0.1, installs it by its address in a new, empty project
 // (`npm install http://127.0.0.1:<port>/k-meleon-<version>.tgz`), then checks in that project what the README and
-// docs/integration.md promise: the entry points `k-meleon`, `k-meleon/loader` and `k-meleon/types/<name>` as ES modules
+// docs/integration.md promise: the entry points `k-meleon`, `k-meleon/loader`, `k-meleon/labels/fr` and `k-meleon/types/<name>` as ES modules
 // and CommonJS, the standalone custom elements (`k-meleon/components/<tag>.js`) and their declarations, the stylesheet of
 // the default theme and the theme's SCSS (compiled by the Sass of the repository, with the Node package importer and the
 // dot-stash engine of the installed package), and the types, compiled by the TypeScript of the repository with the module
@@ -67,7 +67,7 @@ const serve = file =>
   });
 
 /** The entry points the package exports (package.json "exports", without the types and the stylesheets). */
-const ENTRY_POINTS = ['k-meleon', 'k-meleon/loader', 'k-meleon/types/markdown', 'k-meleon/types/plain', 'k-meleon/types/screenplay'];
+const ENTRY_POINTS = ['k-meleon', 'k-meleon/labels/fr', 'k-meleon/loader', 'k-meleon/types/markdown', 'k-meleon/types/plain', 'k-meleon/types/screenplay'];
 
 /** The checks of the installed package, run by Node in the project: the entry points, the components, the stylesheet. */
 const ENTRY_POINTS_CHECK = `
@@ -83,6 +83,8 @@ const core = await import('k-meleon');
 check(typeof core.VERSION === 'string' && core.VERSION.length > 0, 'import of k-meleon: no VERSION');
 check(typeof core.registerTextType === 'function' && typeof core.defineTextType === 'function', 'import of k-meleon: no registerTextType, defineTextType');
 check(typeof require('k-meleon').registerTextType === 'function', 'require of k-meleon: no registerTextType');
+const fr = await import('k-meleon/labels/fr');
+check(fr.default?.bold === 'Gras' && fr.fr === fr.default, 'import of k-meleon/labels/fr: no French table');
 const loader = await import('k-meleon/loader');
 check(typeof loader.defineCustomElements === 'function', 'import of k-meleon/loader: no defineCustomElements');
 check(typeof require('k-meleon/loader').defineCustomElements === 'function', 'require of k-meleon/loader: no defineCustomElements');
@@ -130,11 +132,13 @@ import { defineCustomElements } from 'k-meleon/loader';
 import { defineCustomElement as defineEditor } from 'k-meleon/components/km-editor.js';
 import { defineCustomElement as defineToolbar } from 'k-meleon/components/km-toolbar.js';
 import type { ValueChangeDetail } from 'k-meleon';
+import fr from 'k-meleon/labels/fr';
 
 defineCustomElements();
 defineEditor();
 defineToolbar();
 const editor: HTMLKmEditorElement | null = document.querySelector('km-editor');
+if (editor) editor.labels = fr;
 const version: string = VERSION;
 const onInput = (event: KmEditorCustomEvent<ValueChangeDetail>): void => void event.detail;
 registerTextType('markdown', () => import('k-meleon/types/markdown'));

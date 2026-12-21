@@ -116,12 +116,42 @@ describe('the link prompt', () => {
       expect(document.activeElement).toBe(content(editor));
     });
 
-    it('does nothing without a selection or a link under the caret', async () => {
-      const editor = await markdownEditor('bare');
+    it('asks for the text too without a selection, and inserts a linked text at the caret', async () => {
+      const editor = await markdownEditor('see ');
+      await editor.setValue('see&#32;');
+      await editor.setFocus({ at: 'end' });
+      expect(await editor.canExec('link')).toBe(true);
       await userEvent.keyboard('{Control>}k{/Control}');
-      await nextFrame();
-      expect(dialog(editor)).toBeNull();
-      expect(await editor.canExec('link')).toBe(false);
+      await openDialog(editor);
+      await userEvent.keyboard('/docs');
+      await userEvent.click(field(editor, 'text'));
+      await userEvent.keyboard('the docs{Enter}');
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
+      expect(editor.value).toContain('[the docs](/docs)');
+      expect(document.activeElement).toBe(content(editor));
+      await userEvent.keyboard('!');
+      expect(editor.value).toContain('[the docs](/docs)!');
+    });
+
+    it('uses the URL as the text when none is typed', async () => {
+      const editor = await markdownEditor('', 'toolbar');
+      const toolbar = editor.querySelector('km-toolbar') as Toolbar;
+      await vi.waitFor(() => expect(linkButton(toolbar).getAttribute('aria-disabled')).not.toBe('true'));
+      await userEvent.click(linkButton(toolbar));
+      await openDialog(editor);
+      expect(field(editor, 'text').labels?.[0].textContent).toBe('Text');
+      await userEvent.keyboard('https://example.com{Enter}');
+      await vi.waitFor(() => expect(editor.value).toBe('[https://example.com](https://example.com)'));
+    });
+
+    it('removes a link with Alt-Shift-k, which the tooltip of the button shows', async () => {
+      const editor = await markdownEditor('[x](/a)', 'toolbar');
+      const unlink = () => editor.querySelector<HTMLButtonElement>('[data-command="unlink"]') as HTMLButtonElement;
+      await vi.waitFor(() => expect(unlink().title).toMatch(/\((Alt\+Shift\+K|⌥⇧K)\)/));
+      await editor.setFocus({ at: 'start' });
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.keyboard('{Alt>}{Shift>}K{/Shift}{/Alt}');
+      await vi.waitFor(() => expect(editor.value).toBe('x'));
     });
 
     it('opens nothing in a read-only editor', async () => {

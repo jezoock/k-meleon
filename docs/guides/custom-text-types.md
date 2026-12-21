@@ -35,7 +35,7 @@ registerTextType(notes);
 <km-editor type="notes" value="Plain text with **bold**." toolbar></km-editor>
 ```
 
-`defineTextType()` checks the whole definition and returns a frozen copy of it (the functions of `codec`, `plugins` and `highlight` are kept as they are). A definition with problems throws one [`TextTypeDefinitionError`](#validation-errors) that lists all of them. `registerTextType()` applies the same rules to an object that was not made by `defineTextType()`, so a type cannot skip them; in TypeScript, `defineTextType()` also makes a misspelled command, mark or block name a compile error.
+`defineTextType()` checks the whole definition and returns a frozen copy of it, so that what was checked cannot change: every array and plain object is copied and frozen, those of `codec`, `plugins` and `highlight` included (a `push()` into the list of commands or a new chord in the keymap of a plugin throws a `TypeError`). Functions and instances of classes (a `Map`, an object of your own class) are kept as they are: state that changes belongs there, or in a closure, not in a property of a plain object. A definition with problems throws one [`TextTypeDefinitionError`](#validation-errors) that lists all of them. `registerTextType()` applies the same rules to an object that was not made by `defineTextType()`, so a type cannot skip them; in TypeScript, `defineTextType()` also makes a misspelled command, mark or block name a compile error.
 
 This type has no toolbar buttons yet, so `<km-toolbar>` stays hidden.
 
@@ -190,10 +190,14 @@ A command that needs a value declares a `prompt`. Run from the toolbar, a key or
 {
   id: 'link',
   label: 'link',
-  run: [{ op: 'addMark', mark: 'link', extend: true }], // `extend`: at a caret in a link, edit all of it
+  // `extend`: at a caret in a link, edit all of it. `insert`: at a caret outside one, insert `text` (else the URL) as a link.
+  run: [{ op: 'addMark', mark: 'link', extend: true, insert: { text: 'text', fallback: 'href' } }],
   isActive: { mark: 'link' },
   prompt: {
-    fields: [{ name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } }],
+    fields: [
+      { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+      { name: 'text', label: 'text', kind: 'text', atCaretOutside: 'link' }, // asked only where text is inserted
+    ],
     remove: { command: 'unlink', label: 'removeLink' },
   },
 },
@@ -262,9 +266,9 @@ The definition of the text type "My Markup" has 9 problems:
 - Tags are read in any case and written in lowercase, block tags on their own lines.
 - `[url]https://…[/url]` is read, and written as `[url=https://…]https://…[/url]`.
 - A link with an unsafe URL keeps its text and loses the link.
-- BBCode has no escape: text that looks like a known tag is read as one.
+- A backslash escapes: `\[b]` is the text `[b]`, and `\\[b]` a backslash before a bold tag. `escapes.text` of the syntax reads it, and writes a `\` or `[` as such where it must; the small `codec.serialize` escapes all the text that looks like a known tag, as the rules alone do not know that the codec reads tags in any case and block tags in the middle of a line. In `[code]` nothing is escaped, so code cannot hold the text `[/code]`.
 
-Keys: `Mod-b`, `Mod-i`, `Mod-u`, `Mod-Shift-x` (strike), `Mod-k` (link), `Mod-Shift-b` (quote), `Mod-Alt-c` (code), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).
+Keys: `Mod-b`, `Mod-i`, `Mod-u`, `Mod-Shift-x` (strike), `Mod-k` (link), `Alt-Shift-k` (remove link), `Mod-Shift-b` (quote), `Mod-Alt-c` (code), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).
 
 ## Example: a wiki syntax
 
@@ -281,4 +285,4 @@ registerTextType(createWiki({ linkBase: 'https://wiki.example.com/' }));
 
 Text that would read as markup is written with character references (`&#91;`), as wiki text does. The lines of a paragraph are joined by a space. Templates, tables, images and the other features of MediaWiki are not supported: they stay text.
 
-Keys: `Mod-b`, `Mod-i`, `Mod-k` (link), `Mod-Alt-0` (paragraph), `Mod-Alt-2` and `Mod-Alt-3` (headings), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).
+Keys: `Mod-b`, `Mod-i`, `Mod-k` (link), `Alt-Shift-k` (remove link), `Mod-Alt-0` (paragraph), `Mod-Alt-2` and `Mod-Alt-3` (headings), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).

@@ -85,6 +85,19 @@ expect(
 const defined = hasContent(componentTypes) ? [...readFileSync(componentTypes, 'utf8').matchAll(/export interface (Km\w+CustomEvent)</g)].map(match => match[1]) : [];
 for (const name of defined) expect(hasContent(rootTypes) && new RegExp(`\\b${name}\\b`).test(readFileSync(rootTypes, 'utf8')), `dist/types/index.d.ts does not export ${name}`);
 
+// The label tables (`k-meleon/labels/<lang>`): a module and declarations each, the module importing nothing.
+expect(pack.exports?.['./labels/*']?.import === './dist/labels/*.js', 'package.json "exports": "./labels/*" does not map to ./dist/labels/*.js');
+for (const file of readdirSync(join(root, 'src/labels')).filter(file => file.endsWith('.ts') && !file.endsWith('.spec.ts'))) {
+  const name = file.slice(0, -3);
+  const module = join(root, 'dist/labels', `${name}.js`);
+  expect(hasContent(module), `dist/labels/${name}.js is missing or empty`);
+  expect(hasContent(join(root, 'dist/labels', `${name}.d.ts`)), `dist/labels/${name}.d.ts is missing or empty`);
+  if (!hasContent(module)) continue;
+  expect(specifiers(readFileSync(module, 'utf8')).length === 0, `dist/labels/${name}.js imports a module: a label table is data only`);
+  const table = (await import(pathToFileURL(module).href)).default;
+  expect(typeof table?.bold === 'string', `dist/labels/${name}.js: the default export is not a label table`);
+}
+
 // Importing a type module registers nothing: the page's registry is not even created.
 expect(globalThis[Symbol.for('k-meleon.text-type-registry.v1')] === undefined, 'importing a text type module created or changed the registry');
 

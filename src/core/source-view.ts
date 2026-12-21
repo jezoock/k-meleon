@@ -77,3 +77,42 @@ export const matchedBefore = (source: string, offset: number, text: string): num
   }
   return found;
 };
+
+/**
+ * `offsetAfterText()` from the other end: where the source is when `text` follows the caret. The characters of `text` are
+ * looked for from the end of the source, and the caret is right before the first of them.
+ */
+export const offsetBeforeText = (source: string, text: string): number => {
+  let left = text.length;
+  let start = source.length;
+  for (let index = source.length - 1; index >= 0 && left > 0; index--) {
+    if (sameCharacter(source[index], text[left - 1])) {
+      left--;
+      start = index;
+    }
+  }
+  return start;
+};
+
+/** The characters on each side of the caret that `offsetByContext()` looks for, the longest first. */
+const CONTEXTS = [24, 8, 3];
+
+/**
+ * Where the caret is in a source that is not written as `written`, where it is at `offset`: the place of the source with the same
+ * characters around it, the nearest to the same proportion of the length; `undefined` when there is none.
+ */
+export const offsetByContext = (source: string, written: string, offset: number): number | undefined => {
+  // `written` has one more character at `offset` (the sentinel): the context is what is around it.
+  const text = written.slice(0, offset) + written.slice(offset + 1);
+  const expected = text.length ? Math.round((offset * source.length) / text.length) : 0;
+  for (const size of CONTEXTS) {
+    const from = Math.max(0, offset - size);
+    const context = text.slice(from, offset + size);
+    if (!context) return undefined;
+    const lead = offset - from;
+    const around = expected - lead;
+    const places = [source.lastIndexOf(context, Math.max(0, around)), source.indexOf(context, Math.max(0, around))].filter(index => index >= 0);
+    if (places.length) return places.reduce((best, index) => (Math.abs(index - around) < Math.abs(best - around) ? index : best)) + lead;
+  }
+  return undefined;
+};

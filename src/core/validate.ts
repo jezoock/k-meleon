@@ -337,6 +337,7 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
       names.add(field.name as string);
       if (typeof field.label !== 'string' || !field.label) report(`${at}.label`, 'is missing. Give a label key (url, title).');
       if (field.kind !== 'url' && field.kind !== 'text') report(`${at}.kind`, `"${String(field.kind)}" is not a kind of field. Use 'url' or 'text'.`);
+      if (field.atCaretOutside !== undefined) node(`${at}.atCaretOutside`, 'mark', field.atCaretOutside);
       const from = field.from as Data | undefined;
       if (from && node(`${at}.from.mark`, 'mark', from.mark)) {
         const attr = (from.attr ?? field.name) as string;
