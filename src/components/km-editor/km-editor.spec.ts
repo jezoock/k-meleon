@@ -27,7 +27,7 @@ describe('km-editor, not in a document', () => {
 
   it('gives its toolbar as data and the state of commands', async () => {
     const editor = create();
-    expect(await editor.getToolbar()).toMatchObject({ type: 'plain', items: [], shortcuts: { undo: ['Mod-z'] } });
+    expect(await editor.getToolbar()).toMatchObject({ type: 'plain', items: [{ command: 'undo' }, { command: 'redo' }], shortcuts: { undo: ['Mod-z'] } });
     await editor.setValue('a');
     await editor.setValue('a\nb', { addToHistory: true });
     expect(await editor.getCommandStates(['undo', 'redo', 'bold'])).toEqual({

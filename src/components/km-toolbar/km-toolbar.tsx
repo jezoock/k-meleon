@@ -7,8 +7,11 @@ import type { ToolbarButtonModel, ToolbarItemModel, ToolbarMenuModel } from './m
 import { placeMenu } from './placement';
 import { isApplePlatform } from './shortcuts';
 
-/** The events of the editor that change what the buttons show: a new text type rebuilds them, the others refresh them. */
-const REFRESH_EVENTS = ['kmSelectionChange', 'kmInput', 'kmFocus', 'kmBlur', 'kmModeChange'] as const;
+/**
+ * The events of the editor that change what the buttons show: a new text type rebuilds them, the others refresh them.
+ * `kmToolbarRefresh` is an internal signal (not part of the API): the content changed, also from code that emits nothing.
+ */
+const REFRESH_EVENTS = ['kmSelectionChange', 'kmInput', 'kmFocus', 'kmBlur', 'kmModeChange', 'kmToolbarRefresh'] as const;
 
 /** The attributes of the editor whose changes show in the buttons: `readonly`, `disabled` (by its form too: its class), `mode`. */
 const EDITOR_ATTRIBUTES = ['class', 'readonly', 'disabled', 'mode'];
@@ -50,6 +53,15 @@ export class KmToolbar {
 
   /** The width in CSS pixels under which an `auto` toolbar is a mobile one. Default 480. */
   @Prop() mobileWidth: number = DEFAULT_MOBILE_WIDTH;
+
+  /**
+   * Where the toolbar sits while the user types. `none` (default): in the flow of the page. `keyboard`: on a touch screen
+   * (`(pointer: coarse)`), while the editor, its toolbar or its prompt has the focus, the toolbar is fixed to the bottom of the
+   * visual viewport, just above the on-screen keyboard (it follows `window.visualViewport`), and the space it left in the page is
+   * kept, so that nothing moves; when the focus leaves, it goes back to its place. Without `window.visualViewport` it is fixed to
+   * the bottom of the window.
+   */
+  @Prop({ reflect: true }) dock: 'none' | 'keyboard' = 'none';
 
   /** The accessible name of the toolbar. Default: the text `toolbar` of `labels` ("Text formatting"). */
   @Prop() label: string;
@@ -113,6 +125,7 @@ export class KmToolbar {
     this.rootObserver = undefined;
     document.removeEventListener('pointerdown', this.outsidePointerDown, true);
     this.attach(undefined);
+    this.setDocked(false);
   }
 
   @Watch('mobileWidth')
@@ -152,6 +165,9 @@ export class KmToolbar {
     if (previous) {
       previous.removeEventListener('kmTypeChange', this.typeChanged);
       previous.removeEventListener('keydown', this.editorKeyDown);
+      previous.removeEventListener('kmFocus', this.focusChanged);
+      previous.removeEventListener('kmBlur', this.focusChanged);
+      this.focused = false;
       REFRESH_EVENTS.forEach(name => previous.removeEventListener(name, this.refreshSoon));
       this.editorObserver?.disconnect();
       this.editorObserver = undefined;
@@ -162,15 +178,21 @@ export class KmToolbar {
     this.openMenu = undefined;
     this.spec = undefined;
     this.states = {};
-    if (!editor) return;
+    if (!editor) {
+      this.syncDock();
+      return;
+    }
     editor.addEventListener('kmTypeChange', this.typeChanged);
     editor.addEventListener('keydown', this.editorKeyDown);
+    editor.addEventListener('kmFocus', this.focusChanged);
+    editor.addEventListener('kmBlur', this.focusChanged);
     REFRESH_EVENTS.forEach(name => editor.addEventListener(name, this.refreshSoon));
     if (typeof MutationObserver !== 'undefined') {
       this.editorObserver = new MutationObserver(this.refreshSoon);
       this.editorObserver.observe(editor, { attributes: true, attributeFilter: EDITOR_ATTRIBUTES });
     }
     this.readFlags();
+    this.focused = !!editor.ownerDocument.activeElement && editor.contains(editor.ownerDocument.activeElement);
     void this.loadSpec(editor);
   }
 
@@ -261,7 +283,98 @@ export class KmToolbar {
     const coarse = !!this.pointerQuery?.matches;
     // A toolbar that is not shown has no width: it keeps what it was.
     this.autoMobile = coarse || (width > 0 ? width < (this.mobileWidth || DEFAULT_MOBILE_WIDTH) : this.autoMobile);
+    this.syncDock();
+    // A docked toolbar is not as wide as the flow it left: its height may change, and the space it keeps with it.
+    if (this.docked) this.scheduleDock();
   };
+
+  //#endregion
+
+  //#region DOCK
+
+  /** Whether the editor, its toolbar or its prompt has the focus (the focus session of the editor). */
+  private focused = false;
+  /** Whether the toolbar is fixed above the keyboard now. */
+  private docked = false;
+  /** Keeps the place of a docked toolbar in the flow. */
+  private spacer: HTMLElement | undefined;
+  private dockFrame = 0;
+
+  @Watch('dock')
+  dockWatcher() {
+    this.syncDock();
+  }
+
+  /** The editor got or lost the focus (its session counts the toolbar and the prompt). */
+  private focusChanged = (event: Event) => {
+    if (event.target !== this.current) return;
+    this.focused = event.type === 'kmFocus';
+    this.syncDock();
+  };
+
+  /** Docks the toolbar when it should be, and puts it back when it should not. */
+  private syncDock() {
+    const wanted = this.dock === 'keyboard' && this.focused && !!this.pointerQuery?.matches && !!this.current && this.hostContainer.isConnected && !this.hostContainer.hidden;
+    this.setDocked(wanted);
+  }
+
+  /** Fixes the toolbar to the bottom of the visual viewport, or puts it back in the flow without moving anything around it. */
+  private setDocked(docked: boolean) {
+    if (docked === this.docked) return;
+    this.docked = docked;
+    const host = this.hostContainer;
+    const visual = window.visualViewport;
+    if (docked) {
+      // The space it takes in the flow stays, as a box of its own, while it is fixed.
+      const spacer = document.createElement('div');
+      spacer.className = 'km-toolbar__spacer';
+      spacer.setAttribute('aria-hidden', 'true');
+      spacer.style.blockSize = `${host.getBoundingClientRect().height}px`;
+      host.parentNode?.insertBefore(spacer, host);
+      this.spacer = spacer;
+      host.classList.add('km-toolbar--docked');
+      this.positionDock();
+      visual?.addEventListener('resize', this.scheduleDock);
+      visual?.addEventListener('scroll', this.scheduleDock);
+      window.addEventListener('resize', this.scheduleDock);
+    } else {
+      visual?.removeEventListener('resize', this.scheduleDock);
+      visual?.removeEventListener('scroll', this.scheduleDock);
+      window.removeEventListener('resize', this.scheduleDock);
+      cancelAnimationFrame(this.dockFrame);
+      host.classList.remove('km-toolbar--docked');
+      host.style.removeProperty('left');
+      host.style.removeProperty('top');
+      host.style.removeProperty('width');
+      host.style.removeProperty('transform');
+      this.spacer?.remove();
+      this.spacer = undefined;
+    }
+  }
+
+  private scheduleDock = () => {
+    cancelAnimationFrame(this.dockFrame);
+    this.dockFrame = requestAnimationFrame(() => this.positionDock());
+  };
+
+  /** The bottom of the visual viewport, in the coordinates of the window: what the keyboard leaves visible. */
+  private positionDock() {
+    if (!this.docked) return;
+    const host = this.hostContainer;
+    const visual = window.visualViewport;
+    const bottom = visual ? visual.offsetTop + visual.height : window.innerHeight;
+    host.style.left = `${visual ? visual.offsetLeft : 0}px`;
+    host.style.top = '0px';
+    host.style.width = `${visual ? visual.width : document.documentElement.clientWidth || window.innerWidth}px`;
+    host.style.transform = `translateY(${bottom - host.offsetHeight}px)`;
+    if (this.spacer) this.spacer.style.blockSize = `${host.offsetHeight}px`;
+  }
+
+  /** The bottom of what the user sees: the visual viewport, or the window. */
+  private visibleBottom(): number {
+    const visual = window.visualViewport;
+    return visual ? visual.offsetTop + visual.height : window.innerHeight;
+  }
 
   //#endregion
 
@@ -308,7 +421,8 @@ export class KmToolbar {
     const editor = this.current;
     if (!editor) return;
     try {
-      await editor.exec(command);
+      // As the user: a command that asks for arguments (a link) opens its prompt.
+      await (typeof editor.runCommand === 'function' ? editor.runCommand(command) : editor.exec(command));
     } catch (error) {
       console.warn(`[km-toolbar] The command "${command}" could not run.`, error);
     }
@@ -492,6 +606,8 @@ export class KmToolbar {
 
   /** Once a menu is drawn: where it opens, and the focus in it. */
   componentDidRender() {
+    // The items may have come, or gone: a toolbar without buttons is not docked.
+    this.syncDock();
     // The button that had the focus is gone (a change of text type): the focus goes to the tab stop, not to the body.
     const active = this.activeElement();
     if (this.hadFocus && (!active || active === document.body)) {
@@ -507,7 +623,7 @@ export class KmToolbar {
     if (!pending) return;
     this.pendingMenuFocus = undefined;
     const anchor = (menu.parentElement as HTMLElement).getBoundingClientRect();
-    const placement = placeMenu(anchor, window.innerHeight, menu.scrollHeight);
+    const placement = placeMenu(anchor, this.visibleBottom(), menu.scrollHeight);
     menu.style.maxHeight = `${placement.maxHeight}px`;
     if (this.isMobile) {
       // A fixed menu is not cut by the row that scrolls: it sits against the button, as wide as the viewport.

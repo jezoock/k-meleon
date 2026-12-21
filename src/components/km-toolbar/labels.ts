@@ -40,6 +40,14 @@ export const STANDARD_LABELS: LabelTable = {
   hardBreak: 'Line break',
   image: 'Image',
   entity: 'Mention',
+  // The prompt of a command (the link dialog), and its messages.
+  url: 'URL',
+  title: 'Title',
+  apply: 'Apply',
+  cancel: 'Cancel',
+  removeLink: 'Remove link',
+  required: 'This field is required.',
+  urlInvalid: 'This URL is not allowed: use http, https, mailto, tel, or a relative address.',
 };
 
 /** `heading-1` → `heading1`, `toggle-source` → `toggleSource`: the label key a command id suggests. */

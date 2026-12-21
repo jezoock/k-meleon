@@ -30,8 +30,14 @@ export type EditOperation =
   | { op: 'replace'; from?: Position; to?: Position; content: string | readonly KmNode[] }
   /** Adds the mark to the selection, or removes it where the whole selection has it. */
   | { op: 'toggleMark'; mark: string; attrs?: Attrs }
-  | { op: 'addMark'; mark: string; attrs?: Attrs }
-  | { op: 'removeMark'; mark: string }
+  /**
+   * Adds the mark to the selection (replacing the mark of this type that is there, so that a link can be edited), or to what is
+   * typed next at a caret. With `extend`, a caret inside a run of text that has the mark acts on the whole run (the link under the
+   * caret), and a caret anywhere else does nothing (`false`).
+   */
+  | { op: 'addMark'; mark: string; attrs?: Attrs; extend?: boolean }
+  /** Removes the mark from the selection, or from what is typed next at a caret; `extend` as for `addMark`. */
+  | { op: 'removeMark'; mark: string; extend?: boolean }
   /** Makes the selected textblocks of this type (a heading). */
   | { op: 'setBlock'; block: string; attrs?: Attrs }
   /** `setBlock`, or back to the default block where they already are of this type and attributes. */
@@ -52,6 +58,36 @@ export type EditOperation =
 /** A test of the editor state, as data: a mark at the selection, the selected textblock's type, an ancestor block. */
 export type StateQuery = { mark: string; attrs?: Attrs } | { block: string; attrs?: Attrs } | { within: string; attrs?: Attrs };
 
+/** The kinds of field a command can ask the user for: a URL (checked with `isSafeUrl()`), or a text. */
+export type PromptFieldKind = 'url' | 'text';
+
+/** An argument a command asks the user for (`href` of `link`). */
+export interface PromptField {
+  /** The name of the argument: the key of `CommandArgs` the value is given under. */
+  name: string;
+  /** The label key of the field (`url`, `title`), resolved as the other labels. */
+  label: LabelKey;
+  kind: PromptFieldKind;
+  /** The command cannot run without a value. Default `false`: an empty value leaves the argument out. */
+  required?: boolean;
+  /** Where the current value comes from when the selection is in the mark: the attribute `attr` (default `name`) of the mark. */
+  from?: { mark: string; attr?: string };
+}
+
+/**
+ * What a command asks the user for, when the editor runs it from its interface (a button, a key binding, `runCommand()`)
+ * without the arguments: a prompt, which the host can answer instead (`kmPrompt`). `exec()` never prompts: without the
+ * required arguments it returns `false`, as before.
+ */
+export interface CommandPrompt {
+  fields: readonly PromptField[];
+  /**
+   * A command that undoes what the prompt edits, offered as a button of the prompt where a field was read from the document
+   * (the selection is in the mark): `{ command: 'unlink', label: 'removeLink' }`.
+   */
+  remove?: { command: CommandId; label: LabelKey };
+}
+
 /** A command as a function: it applies its edit (through the context) and says whether it could. */
 export type CommandFn = (context: EditorContext, args?: CommandArgs) => boolean;
 
@@ -68,6 +104,11 @@ export interface CommandSpec {
   isActive?: StateQuery | ((context: EditorContext) => boolean);
   /** Whether it can run. Default: whether its operations apply to the current state (a dry run). */
   isEnabled?: StateQuery | ((context: EditorContext) => boolean);
+  /**
+   * The arguments the user is asked for. Without them, `canExec()` and the toolbar tell whether the command could run with
+   * a value for each (a dry run with sample values), and running it from the interface opens a prompt.
+   */
+  prompt?: CommandPrompt;
 }
 
 /**

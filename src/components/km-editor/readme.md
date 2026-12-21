@@ -125,15 +125,16 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 
 ## Events
 
-| Event               | Description                                                                                                                                                                                                                                                                                                                                                      | Type                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `kmBlur`            | The editable element lost the focus.                                                                                                                                                                                                                                                                                                                             | `CustomEvent<void>`                  |
-| `kmChange`          | The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value.                                                                                                                                                                                                              | `CustomEvent<ValueChangeDetail>`     |
-| `kmError`           | Something failed without an exception to catch: an unknown text type, a type that did not load, content the type does not allow.                                                                                                                                                                                                                                 | `CustomEvent<EditorErrorDetail>`     |
-| `kmFocus`           | The editable element got the focus.                                                                                                                                                                                                                                                                                                                              | `CustomEvent<void>`                  |
-| `kmInput`           | After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.                                                                                                                                                                                                                                                | `CustomEvent<ValueChangeDetail>`     |
-| `kmSelectionChange` | The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.                                                                                                                                                                                                                                              | `CustomEvent<SelectionChangeDetail>` |
-| `kmTypeChange`      | The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once. | `CustomEvent<TypeChangeDetail>`      |
+| Event               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Type                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `kmBlur`            | The editable element lost the focus.                                                                                                                                                                                                                                                                                                                                                                                                                                            | `CustomEvent<void>`                  |
+| `kmChange`          | The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value.                                                                                                                                                                                                                                                                                                                             | `CustomEvent<ValueChangeDetail>`     |
+| `kmError`           | Something failed without an exception to catch: an unknown text type, a type that did not load, content the type does not allow.                                                                                                                                                                                                                                                                                                                                                | `CustomEvent<EditorErrorDetail>`     |
+| `kmFocus`           | The editable element got the focus.                                                                                                                                                                                                                                                                                                                                                                                                                                             | `CustomEvent<void>`                  |
+| `kmInput`           | After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.                                                                                                                                                                                                                                                                                                                                                               | `CustomEvent<ValueChangeDetail>`     |
+| `kmPrompt`          | A command asks the user for arguments (the `link` of Markdown asks for the URL), from a button of the toolbar, a key binding (`Mod-k`) or `runCommand()`. `detail` (`PromptDetail`) has the command, its fields with their current values, and `apply()`, `remove()` and `cancel()`. Cancelable: without `preventDefault()` the editor shows its own dialog; with it, the host application shows its own (a native sheet of a mobile shell) and answers through `detail`, once. | `CustomEvent<PromptDetail>`          |
+| `kmSelectionChange` | The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.                                                                                                                                                                                                                                                                                                                                                             | `CustomEvent<SelectionChangeDetail>` |
+| `kmTypeChange`      | The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once.                                                                                                                | `CustomEvent<TypeChangeDetail>`      |
 
 
 ## Methods
@@ -141,7 +142,7 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 ### `canExec(command: CommandId, args?: CommandArgs) => Promise<boolean>`
 
 Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this).
-Never rejects (an error is `false`).
+A command that asks for arguments (`prompt`) is tried with a sample value for each it was not given. Never rejects (an error is `false`).
 
 #### Parameters
 
@@ -245,6 +246,26 @@ Type: `Promise<boolean>`
 ### `reportValidity() => Promise<boolean>`
 
 As `checkValidity()`, and the browser shows the message of an invalid editor, at its editable element, which takes the focus.
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
+### `runCommand(command: CommandId, args?: CommandArgs) => Promise<boolean>`
+
+Runs a command as the user would from the interface (the toolbar, a key binding): as `exec()`, except that a command that asks
+for arguments it is not given (`link` without `href`) opens a prompt: `kmPrompt`, else the built-in dialog, whose Apply runs
+the command with the values, as one undo step. Resolves with `true` once the command ran or the prompt is open, `false` when it
+cannot run (or the user cannot edit and it needs a prompt).
+
+#### Parameters
+
+| Name      | Type                                   | Description |
+| --------- | -------------------------------------- | ----------- |
+| `command` | `string`                               |             |
+| `args`    | `{ readonly [x: string]: JsonValue; }` |             |
 
 #### Returns
 

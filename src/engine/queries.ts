@@ -1,7 +1,7 @@
 // State queries (`StateQuery`): tests of the editor state as data, for `isActive` and `isEnabled`. They read the ProseMirror
 // state, so they belong to the engine; a command or a toolbar only ever sees their result.
 
-import type { Attrs as PmAttrs } from 'prosemirror-model';
+import type { Attrs as PmAttrs, Mark } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import type { Attrs, CommandSpec, StateQuery } from '../core';
 
@@ -68,4 +68,27 @@ export const activeQuery = (spec: CommandSpec): StateQuery | undefined => {
     default:
       return undefined;
   }
+};
+
+/**
+ * The first mark of this name at the selection, with its attributes: at a caret, the one of the text around it (a caret at the edge of
+ * a link is in it, as the run `extend` acts on); on a range, the one of the first text that has it. `undefined` when there is none.
+ */
+export const markAtSelection = (state: QueryState, name: string): Mark | undefined => {
+  const type = state.doc.type.schema.marks[name];
+  if (!type) return undefined;
+  const { selection } = state;
+  if (!selection.empty) {
+    let found: Mark | undefined;
+    for (const { $from, $to } of selection.ranges) {
+      state.doc.nodesBetween($from.pos, $to.pos, node => {
+        if (!found && node.isInline) found = type.isInSet(node.marks) ?? undefined;
+        return !found;
+      });
+    }
+    return found;
+  }
+  const { $from } = selection;
+  const around = [$from.nodeAfter, $from.textOffset === 0 ? $from.nodeBefore : null];
+  return around.map(node => (node ? type.isInSet(node.marks) : undefined)).find(mark => !!mark) ?? undefined;
 };

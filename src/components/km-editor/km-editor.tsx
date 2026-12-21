@@ -6,6 +6,7 @@ import type {
   EditorErrorDetail,
   EditorLabels,
   KmDocument,
+  PromptDetail,
   SelectionChangeDetail,
   SelectionInfo,
   SetContentOptions,
@@ -18,8 +19,9 @@ import type {
 import { checkSchema, checkSyntax } from '../../core/format';
 import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine, buildToolbarSpec } from '../../engine';
-import type { ContentChange, ContentSnapshot } from '../../engine';
+import type { ContentChange, ContentSnapshot, PromptRequest } from '../../engine';
 import { plain } from '../../types/plain';
+import { STANDARD_LABELS, resolveText } from '../km-toolbar/labels';
 import {
   checkValidity,
   getLabelIds,
@@ -35,12 +37,26 @@ import {
   setFormValue,
   setValueMissing,
 } from './form';
+import { placePrompt, readPromptValues } from './prompt';
+import type { Box, Viewport } from './prompt';
 
 /** The custom state of an editor whose invalid state the user should see (`:state(user-invalid)`). */
 const USER_INVALID_STATE = 'user-invalid';
 
 /** The class of the editable element, created by the engine. */
 const CONTENT_SELECTOR = '.km-editor__content';
+
+/** The internal signal the connected toolbars listen to: the content changed, whoever changed it (not part of the API). */
+const REFRESH_SIGNAL = 'kmToolbarRefresh';
+
+/** A prompt the built-in dialog shows: what the command asks, what the user typed, and what is wrong with it. */
+interface OpenPrompt {
+  detail: PromptDetail;
+  values: Record<string, string>;
+  errors: Record<string, 'required' | 'urlInvalid'>;
+  /** The number of the prompt: a new one is drawn, placed and focused afresh. */
+  id: number;
+}
 
 let nextId = 0;
 
@@ -200,6 +216,14 @@ export class KmEditor {
   private interruptedType: TextTypeName | undefined;
   /** Whether the engine is being replaced: the focus events it causes are not the user's. */
   private switching = false;
+  /** The prompt the built-in dialog shows, if any. */
+  @State() openPrompt: OpenPrompt | undefined;
+  /** The prompt, built-in or the host's, that has not been answered: what `apply()`, `remove()` and `cancel()` act on. */
+  private activePrompt: { id: number; request: PromptRequest; settled: boolean } | undefined;
+  private promptCount = 0;
+  /** The number of the prompt that has not been placed and focused yet. */
+  private promptToPlace: number | undefined;
+  private promptDialog: HTMLElement | undefined;
 
   /** After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmInput: EventEmitter<ValueChangeDetail>;
@@ -220,6 +244,14 @@ export class KmEditor {
   @Event({ bubbles: true, composed: true, cancelable: false }) kmError: EventEmitter<EditorErrorDetail>;
 
   /**
+   * A command asks the user for arguments (the `link` of Markdown asks for the URL), from a button of the toolbar, a key binding
+   * (`Mod-k`) or `runCommand()`. `detail` (`PromptDetail`) has the command, its fields with their current values, and `apply()`,
+   * `remove()` and `cancel()`. Cancelable: without `preventDefault()` the editor shows its own dialog; with it, the host
+   * application shows its own (a native sheet of a mobile shell) and answers through `detail`, once.
+   */
+  @Event({ bubbles: true, composed: true, cancelable: true }) kmPrompt: EventEmitter<PromptDetail>;
+
+  /**
    * The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of
    * `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load
    * (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once.
@@ -237,6 +269,7 @@ export class KmEditor {
   /** The state of the content the properties decide: its attributes, whether it can be edited, its placeholder. */
   componentDidRender() {
     this.syncContent();
+    this.settlePrompt();
   }
 
   componentDidLoad() {
@@ -258,6 +291,7 @@ export class KmEditor {
       this.isLoadingType = false;
     }
     this.focusSession = undefined;
+    this.closePrompt(false);
     this.engine?.unmount();
   }
 
@@ -297,6 +331,7 @@ export class KmEditor {
       host: this.hostContainer,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
+      onPrompt: request => this.showPrompt(request),
       onContentDropped: losses =>
         this.kmError.emit({
           code: 'content-dropped',
@@ -318,6 +353,8 @@ export class KmEditor {
     }
     this.isEmpty = this.engine.isEmpty;
     this.updateFormState();
+    // The toolbars show what the commands can do now, whoever changed the content (a `setValue()` that emits nothing too).
+    this.hostContainer.dispatchEvent(new CustomEvent(REFRESH_SIGNAL));
     if (!change.emit) {
       // A change from code that does not emit (a value, a form reset, a restore) is not one the user commits: it is the value the
       // focus session compares with from now on.
@@ -411,6 +448,7 @@ export class KmEditor {
       this.activeType = type;
       return;
     }
+    this.closePrompt(false);
     const hadFocus = !!this.focusSession;
     // The focus may be in a toolbar of the editor, which a change of type does not take it from.
     const contentFocused = !!this.content && this.content.ownerDocument.activeElement === this.content;
@@ -482,8 +520,25 @@ export class KmEditor {
   }
 
   /**
+   * Runs a command as the user would from the interface (the toolbar, a key binding): as `exec()`, except that a command that asks
+   * for arguments it is not given (`link` without `href`) opens a prompt: `kmPrompt`, else the built-in dialog, whose Apply runs
+   * the command with the values, as one undo step. Resolves with `true` once the command ran or the prompt is open, `false` when it
+   * cannot run (or the user cannot edit and it needs a prompt).
+   */
+  @Method()
+  async runCommand(command: CommandId, args?: CommandArgs): Promise<boolean> {
+    const engine = this.ensureEngine();
+    const request = engine.promptRequest(command, args);
+    if (request) {
+      this.showPrompt(request);
+      return true;
+    }
+    return engine.exec(command, args);
+  }
+
+  /**
    * Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this).
-   * Never rejects (an error is `false`).
+   * A command that asks for arguments (`prompt`) is tried with a sample value for each it was not given. Never rejects (an error is `false`).
    */
   @Method()
   async canExec(command: CommandId, args?: CommandArgs): Promise<boolean> {
@@ -560,6 +615,8 @@ export class KmEditor {
   @Watch('isValidityShown')
   formStateWatcher() {
     this.updateFormState();
+    // The user can no longer edit: what a prompt would apply is not theirs to apply.
+    if (this.isDisabled || this.readonly) this.closePrompt(false);
   }
 
   /** The form value (none while disabled; the state the browser restores is the value), the validity and the custom state. */
@@ -605,6 +662,229 @@ export class KmEditor {
   @Listen('invalid')
   invalidHandler({ target }: { target: EventTarget | null }) {
     if (target === this.hostContainer) this.isValidityShown = true;
+  }
+
+  //#endregion
+
+  //#region PROMPT
+
+  /** The text of a label key: the `labels` of the editor, the text type's, then the English standard ones. */
+  private labelText(key: string | undefined, fallback: string): string {
+    return resolveText([key], [resolveLabels(this.labels), this.activeType.labels, STANDARD_LABELS], fallback);
+  }
+
+  /**
+   * A command asks the user for arguments: `kmPrompt` first, which the host cancels to show its own; else the built-in dialog,
+   * anchored at the selection. A prompt still open is replaced.
+   */
+  private showPrompt(request: PromptRequest) {
+    this.closePrompt(false);
+    const engine = this.ensureEngine();
+    const id = ++this.promptCount;
+    const active = { id, request, settled: false };
+    this.activePrompt = active;
+    const spec = buildToolbarSpec(this.activeType);
+    const answered = () => !active.settled && this.activePrompt === active;
+    const detail: PromptDetail = {
+      command: request.command,
+      label: this.labelText(spec.commands[request.command]?.label ?? request.command, request.command),
+      fields: request.fields.map(field => ({
+        name: field.name,
+        label: this.labelText(field.label, field.name),
+        kind: field.kind,
+        required: !!field.required,
+        value: field.value,
+      })),
+      editing: request.editing,
+      ...(request.remove ? { removeLabel: this.labelText(request.remove.label, request.remove.command) } : {}),
+      apply: values => {
+        if (!answered()) return false;
+        const { args, errors } = readPromptValues(request.fields, values);
+        if (Object.keys(errors).length) return false;
+        // The focus goes back first: the command acts on the selection the editor kept, and its transaction is one undo step.
+        this.closePrompt(true);
+        return this.engine.exec(request.command, args);
+      },
+      ...(request.remove
+        ? {
+            remove: () => {
+              if (!answered()) return false;
+              this.closePrompt(true);
+              return (this.engine as EditorEngine).exec((request.remove as { command: CommandId }).command);
+            },
+          }
+        : {}),
+      cancel: () => {
+        if (answered()) this.closePrompt(true);
+      },
+    };
+    const event = this.kmPrompt.emit(detail) as CustomEvent<PromptDetail> | undefined;
+    // The host shows its own: the prompt stays active until it answers.
+    if (event?.defaultPrevented) return;
+    if (!engine.mounted) {
+      // Nowhere to show a dialog (an editor out of the document): nothing asked.
+      this.activePrompt = undefined;
+      return;
+    }
+    this.promptToPlace = id;
+    this.openPrompt = { detail, values: Object.fromEntries(detail.fields.map(field => [field.name, field.value])), errors: {}, id };
+    document.addEventListener('pointerdown', this.promptOutsidePointerDown, true);
+    window.visualViewport?.addEventListener('resize', this.placePrompt);
+    window.visualViewport?.addEventListener('scroll', this.placePrompt);
+    window.addEventListener('resize', this.placePrompt);
+  }
+
+  /** The prompt is over (applied, cancelled, or the editor changed under it): the dialog goes, and the editor gets the focus back, with its selection. */
+  private closePrompt(refocus: boolean) {
+    const active = this.activePrompt;
+    if (!active) return;
+    active.settled = true;
+    this.activePrompt = undefined;
+    this.openPrompt = undefined;
+    this.promptToPlace = undefined;
+    document.removeEventListener('pointerdown', this.promptOutsidePointerDown, true);
+    window.visualViewport?.removeEventListener('resize', this.placePrompt);
+    window.visualViewport?.removeEventListener('scroll', this.placePrompt);
+    window.removeEventListener('resize', this.placePrompt);
+    if (refocus) this.engine?.focus();
+  }
+
+  /** A press outside the dialog closes it, without taking the focus from what was pressed. */
+  private promptOutsidePointerDown = (event: Event) => {
+    if (this.promptDialog && !this.promptDialog.contains(event.target as Node)) this.closePrompt(false);
+  };
+
+  /** The part of the page the user sees: the visual viewport, which the on-screen keyboard shrinks; the window without one. */
+  private viewport(): Viewport {
+    const visual = window.visualViewport;
+    return visual
+      ? { left: visual.offsetLeft, top: visual.offsetTop, width: visual.width, height: visual.height }
+      : { left: 0, top: 0, width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight };
+  }
+
+  /** Puts the dialog near the selection, inside the viewport. */
+  private placePrompt = () => {
+    const dialog = this.promptDialog;
+    if (!dialog || !this.openPrompt) return;
+    const box: Box | undefined = this.engine?.selectionBox() ?? this.fallbackBox();
+    const { left, top, width } = placePrompt(box, this.viewport(), { height: dialog.offsetHeight });
+    dialog.style.left = `${Math.round(left)}px`;
+    dialog.style.top = `${Math.round(top)}px`;
+    dialog.style.width = `${Math.round(width)}px`;
+    dialog.style.visibility = 'visible';
+  };
+
+  /** Where the dialog goes when the selection has no box (the editor is empty or not laid out): the element. */
+  private fallbackBox(): Box {
+    const { left, top, right, bottom } = this.hostContainer.getBoundingClientRect();
+    return { left, top, right, bottom };
+  }
+
+  /** Once the dialog is drawn: it is placed, and its first field gets the focus (what a keyboard or a screen reader goes on from). */
+  private settlePrompt() {
+    if (this.promptToPlace === undefined || !this.promptDialog || this.promptToPlace !== this.openPrompt?.id) return;
+    this.promptToPlace = undefined;
+    this.placePrompt();
+    const first = this.promptDialog.querySelector<HTMLInputElement>('input');
+    first?.focus({ preventScroll: true });
+    first?.select();
+  }
+
+  private promptKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    // Escape closes the prompt, nothing else: neither the toolbar nor the page around hears it.
+    event.preventDefault();
+    event.stopPropagation();
+    this.openPrompt?.detail.cancel();
+  };
+
+  private promptSubmit = (event: Event) => {
+    event.preventDefault();
+    const prompt = this.openPrompt;
+    if (!prompt) return;
+    const { errors } = readPromptValues(prompt.detail.fields, prompt.values);
+    if (Object.keys(errors).length) {
+      this.openPrompt = { ...prompt, errors };
+      // The first field with an error has the focus: its message is read.
+      const name = prompt.detail.fields.find(field => errors[field.name])?.name;
+      requestAnimationFrame(() => this.promptDialog?.querySelector<HTMLInputElement>(`[name="${name}"]`)?.focus());
+      return;
+    }
+    if (!prompt.detail.apply(prompt.values)) this.openPrompt = { ...prompt, errors: {} };
+  };
+
+  private renderPrompt() {
+    const prompt = this.openPrompt;
+    if (!prompt) return null;
+    const { detail, values, errors, id } = prompt;
+    const base = `${this.rootId}-prompt-${id}`;
+    const message = (key: 'required' | 'urlInvalid') => this.labelText(key, key);
+    return (
+      <form
+        class="km-prompt"
+        key={base}
+        role="dialog"
+        tabindex="-1"
+        aria-label={detail.label}
+        novalidate
+        style={{ visibility: 'hidden' }}
+        ref={element => (this.promptDialog = element)}
+        onSubmit={this.promptSubmit}
+        onKeyDown={this.promptKeyDown}
+      >
+        {detail.fields.map(field => {
+          const error = errors[field.name];
+          return (
+            <div class="km-prompt__field" key={field.name}>
+              <label class="km-prompt__label" htmlFor={`${base}-${field.name}`}>
+                {field.label}
+              </label>
+              <input
+                class="km-prompt__input"
+                id={`${base}-${field.name}`}
+                name={field.name}
+                type="text"
+                inputMode={field.kind === 'url' ? 'url' : 'text'}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                value={values[field.name] ?? ''}
+                aria-required={field.required ? 'true' : undefined}
+                aria-invalid={error ? 'true' : undefined}
+                aria-describedby={error ? `${base}-${field.name}-error` : undefined}
+                onInput={(event: Event) => {
+                  const value = (event.target as HTMLInputElement).value;
+                  // The message goes when the value is typed again.
+                  this.openPrompt = {
+                    ...prompt,
+                    values: { ...this.openPrompt?.values, [field.name]: value },
+                    errors: { ...this.openPrompt?.errors, [field.name]: undefined } as OpenPrompt['errors'],
+                  };
+                }}
+              />
+              {error && (
+                <p class="km-prompt__error" id={`${base}-${field.name}-error`} role="alert">
+                  {message(error)}
+                </p>
+              )}
+            </div>
+          );
+        })}
+        <div class="km-prompt__actions">
+          {detail.remove && (
+            <button type="button" class="km-prompt__button km-prompt__button--remove" onClick={() => detail.remove?.()}>
+              {detail.removeLabel}
+            </button>
+          )}
+          <button type="button" class="km-prompt__button km-prompt__button--cancel" onClick={() => detail.cancel()}>
+            {this.labelText('cancel', 'Cancel')}
+          </button>
+          <button type="submit" class="km-prompt__button km-prompt__button--apply">
+            {this.labelText('apply', 'Apply')}
+          </button>
+        </div>
+      </form>
+    );
   }
 
   //#endregion
@@ -682,6 +962,8 @@ export class KmEditor {
   private endFocusSession() {
     const session = this.focusSession;
     this.focusSession = undefined;
+    // The focus left the editor, its toolbars and its prompt: a prompt of the built-in dialog goes with it.
+    if (this.openPrompt) this.closePrompt(false);
     if (session?.changed && this.engine.differsFrom(session.snapshot)) this.kmChange.emit({ value: this.engine.getValue() });
     this.kmBlur.emit();
   }
@@ -790,6 +1072,7 @@ export class KmEditor {
         {this.toolbar && <km-toolbar editor={this.hostContainer}></km-toolbar>}
         {/* Stencil renders no child in the surface: the engine owns what is in it. */}
         <div class="km-editor__surface" ref={element => (this.surface = element)}></div>
+        {this.renderPrompt()}
       </Host>
     );
   }

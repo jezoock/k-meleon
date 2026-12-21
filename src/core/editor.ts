@@ -1,7 +1,7 @@
 // The public API of `<km-editor>`: its properties, methods and events, as the host application sees them. The component
 // (KM-03, KM-04) implements it; Stencil requires public methods to be asynchronous, hence the promises.
 
-import type { CommandArgs, CommandId, KeyChord } from './commands';
+import type { CommandArgs, CommandId, KeyChord, PromptFieldKind } from './commands';
 import type { SelectionInfo } from './context';
 import type { KmDocument } from './document';
 import type { LabelKey } from './schema';
@@ -20,7 +20,11 @@ export interface EditorLabels {
   valueMissing?: string;
   /** The accessible name of the toolbar. Default: "Text formatting". */
   toolbar?: string;
-  /** The text of a label key; the English default of the text type (or of the standard vocabulary) for what is missing. */
+  /**
+   * The text of a label key; the English default of the text type (or of the standard vocabulary) for what is missing. The texts of
+   * the prompt of a command (the link dialog) are keys too: `url`, `title`, `apply`, `cancel`, `removeLink`, `required`,
+   * `urlInvalid`; the name of the dialog is the label of the command (`link`).
+   */
   [key: LabelKey]: string | undefined;
 }
 
@@ -130,6 +134,12 @@ export interface EditorMethods {
   setDocument(document: KmDocument, options?: SetContentOptions): Promise<void>;
   /** Runs a command; `false` when it cannot run. */
   exec(command: CommandId, args?: CommandArgs): Promise<boolean>;
+  /**
+   * Runs a command as the user would from the interface: a command that asks for arguments (`prompt`) which it is not given opens
+   * a prompt (`kmPrompt`, else the built-in dialog); the others run as `exec()`. Resolves with `true` once the command ran, or the
+   * prompt is open; `false` when it cannot run.
+   */
+  runCommand(command: CommandId, args?: CommandArgs): Promise<boolean>;
   /** Whether a command can run now. */
   canExec(command: CommandId, args?: CommandArgs): Promise<boolean>;
   /**
@@ -175,6 +185,45 @@ export interface TypeChangeDetail {
   report?: ConversionReport;
 }
 
+/** A field of a prompt, as the host application gets it (`PromptDetail`). */
+export interface PromptFieldDetail {
+  /** The name of the argument the value is given under (`href`). */
+  name: string;
+  /** The text of the label, translated. */
+  label: string;
+  kind: PromptFieldKind;
+  required: boolean;
+  /** The current value, read from the document where the selection is in the mark (`''` otherwise). */
+  value: string;
+}
+
+/**
+ * `kmPrompt`: a command asks the user for arguments (the `link` of Markdown asks for the URL). The event is cancelable: without
+ * `preventDefault()` the editor shows its own dialog; with it, the host application shows its own (a native sheet of a mobile
+ * shell) and answers through `apply()`, `remove()` or `cancel()`, once.
+ */
+export interface PromptDetail {
+  /** The command that asked. */
+  command: CommandId;
+  /** The text of the label of the command (`Link`): the name of the prompt. */
+  label: string;
+  fields: readonly PromptFieldDetail[];
+  /** Whether the fields were read from the document: the selection is in what the command edits (a link). */
+  editing: boolean;
+  /** The text of the action that undoes it (`Remove link`), where `remove()` is there. */
+  removeLabel?: string;
+  /**
+   * Runs the command with the values (by field name; an empty one leaves its argument out), as one undo step, and gives the focus
+   * back to the editor. `false`, changing nothing, when a value is refused (a required one is empty, a URL is not safe) or the
+   * command cannot run: the prompt stays open.
+   */
+  apply(values: Readonly<Record<string, string>>): boolean;
+  /** Runs the command that undoes the edit (`unlink`): only where the selection is in the mark. */
+  remove?(): boolean;
+  /** Closes the prompt and gives the focus back to the editor, with its selection. */
+  cancel(): void;
+}
+
 /** `kmModeChange`. */
 export interface ModeChangeDetail {
   mode: EditorMode;
@@ -199,6 +248,7 @@ export interface EditorErrorDetail {
  *   got focus (as `change`), once per focus. Changes from code do not emit either, unless `emit` asks for it.
  * - `kmSelectionChange`: the selection moved, or the marks at the caret changed (not for a change from code).
  * - `kmFocus`, `kmBlur`: the editable area got or lost focus.
+ * - `kmPrompt`: a command asks the user for arguments; cancelable (see `PromptDetail`).
  * - `kmTypeChange`, `kmModeChange`: the text type or the view changed.
  * - `kmError`: see `EditorErrorDetail`.
  */
@@ -208,6 +258,7 @@ export interface EditorEventMap {
   kmSelectionChange: CustomEvent<SelectionChangeDetail>;
   kmFocus: CustomEvent<void>;
   kmBlur: CustomEvent<void>;
+  kmPrompt: CustomEvent<PromptDetail>;
   kmTypeChange: CustomEvent<TypeChangeDetail>;
   kmModeChange: CustomEvent<ModeChangeDetail>;
   kmError: CustomEvent<EditorErrorDetail>;

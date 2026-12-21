@@ -19,6 +19,7 @@
   --km-toolbar-menu-border-color: var(--km-color-border);
   --km-toolbar-menu-radius: #{ds-radius(sm)};
   --km-toolbar-menu-shadow: 0 0.25rem 0.75rem var(--km-color-shadow);
+  --km-toolbar-dock-shadow: 0 -0.125rem 0.5rem var(--km-color-shadow);
 
   color-scheme: var(--km-color-scheme);
 }
@@ -32,6 +33,13 @@ km-toolbar {
 km-toolbar:not(km-editor > km-toolbar) {
   border: 1px solid var(--km-color-border);
   border-radius: #{ds-radius(sm)};
+}
+
+// Docked above the keyboard: a bar across the viewport, with a shadow on its top edge, whatever box it had.
+km-toolbar.km-toolbar--docked {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: var(--km-toolbar-dock-shadow);
 }
 
 .km-toolbar__separator {

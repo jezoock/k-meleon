@@ -32,8 +32,16 @@ export const commands = [
   { id: 'bold', label: 'bold', run: [{ op: 'toggleMark', mark: 'bold' }] },
   { id: 'italic', label: 'italic', run: [{ op: 'toggleMark', mark: 'italic' }] },
   { id: 'code', label: 'code', run: [{ op: 'toggleMark', mark: 'code' }] },
-  // `exec('link', { href })`: the arguments become the attributes of the mark.
-  { id: 'link', label: 'link', run: [{ op: 'toggleMark', mark: 'link' }] },
+  // `exec('link', { href })`: the arguments become the attributes of the mark, which replaces the link that is there; from the
+  // interface, without them, a prompt asks for the URL (`url` and `title` are labels of the standard vocabulary).
+  {
+    id: 'link',
+    label: 'link',
+    run: [{ op: 'addMark', mark: 'link', extend: true }],
+    isActive: { mark: 'link' },
+    prompt: { fields: [{ name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } }], remove: { command: 'unlink', label: 'removeLink' } },
+  },
+  { id: 'unlink', label: 'removeLink', run: [{ op: 'removeMark', mark: 'link', extend: true }] },
   { id: 'paragraph', label: 'paragraph', run: [{ op: 'setBlock', block: 'paragraph' }] },
   { id: 'heading-1', label: 'heading1', run: [{ op: 'toggleBlock', block: 'heading', attrs: { level: 1 } }] },
   { id: 'heading-2', label: 'heading2', run: [{ op: 'toggleBlock', block: 'heading', attrs: { level: 2 } }] },
@@ -51,6 +59,7 @@ export const keymap = {
   'Mod-b': 'bold',
   'Mod-i': 'italic',
   'Mod-e': 'code',
+  'Mod-k': 'link',
   'Mod-Alt-0': 'paragraph',
   'Mod-Alt-1': 'heading-1',
   'Mod-Alt-2': 'heading-2',
@@ -91,6 +100,7 @@ export const toolbar = [
   },
   'separator',
   { command: 'link', icon: 'link' },
+  { command: 'unlink', icon: 'unlink' },
   'separator',
   { command: 'undo', icon: 'undo' },
   { command: 'redo', icon: 'redo' },
@@ -114,6 +124,7 @@ export const labels = {
   strike: 'Strikethrough',
   code: 'Inline code',
   link: 'Link',
+  removeLink: 'Remove link',
   hardBreak: 'Line break',
   formatting: 'Formatting',
   blockType: 'Block type',

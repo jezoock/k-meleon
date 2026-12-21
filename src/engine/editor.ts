@@ -20,6 +20,7 @@ import type {
   EditorContext,
   KeyBindings,
   KmDocument,
+  PromptField,
   Position,
   SelectionInfo,
   SetContentOptions,
@@ -33,7 +34,7 @@ import { inputRulesPlugins } from './input-rules';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from './operations';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
-import { activeQuery, matchesQuery } from './queries';
+import { activeQuery, markAtSelection, matchesQuery } from './queries';
 import type { QueryState } from './queries';
 import { compileSchema } from './schema';
 
@@ -47,6 +48,25 @@ export interface ContentChange {
   readonly value: string;
 }
 
+/** A command that asks the user for arguments, and what the fields hold now (`EditorEngine.promptRequest()`). */
+export interface PromptRequest {
+  command: CommandId;
+  /** The fields of the command, each with its value read from the document (`''` without one). */
+  fields: readonly (PromptField & { value: string })[];
+  /** Whether a value was read from the document: the selection is in what the command edits. */
+  editing: boolean;
+  /** The command that undoes the edit, where `editing` (the `remove` of the prompt of the command). */
+  remove?: { command: CommandId; label: string };
+}
+
+/** A box on the page, in CSS pixels of the viewport. */
+export interface ClientBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface EditorEngineOptions {
   textType: TextType;
   /** The initial value, in the type's format. Default `''`. */
@@ -55,6 +75,11 @@ export interface EditorEngineOptions {
   onChange?(change: ContentChange): void;
   /** Called when the selection moved, or the marks at the caret changed (by the user or a command, not by a change from code). */
   onSelectionChange?(selection: SelectionInfo): void;
+  /**
+   * Called instead of running a command that asks for arguments it was not given, when a key binding runs it (`Mod-k`): the host
+   * of the engine shows its prompt, and runs the command with the values.
+   */
+  onPrompt?(request: PromptRequest): void;
   /** Called when content is dropped, because the schema of the type does not allow it. */
   onContentDropped?(losses: ContentLoss[]): void;
   /** Finds a text type by name: for documents of another type in a value (embedded) or on the clipboard. */
@@ -120,6 +145,17 @@ const listItemTypes = (schema: Schema): NodeType[] => [
   ),
 ];
 
+/** The arguments with a sample value for each required field of a prompt that has none (a dry run of the command). */
+const withSamples = (args: CommandArgs | undefined, fields: readonly PromptField[]): CommandArgs => {
+  const samples = Object.fromEntries(
+    fields.filter(field => field.required && !hasValue(args?.[field.name])).map(field => [field.name, field.kind === 'url' ? 'https://example.com' : 'x']),
+  );
+  return { ...args, ...samples };
+};
+
+/** Whether an argument was given a value: a string that is not empty, or anything else but `null`. */
+const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== '';
+
 /** The commands of a type and of its plugins, by id. */
 const commandsOf = (type: TextType): Map<CommandId, CommandSpec> =>
   new Map([...(type.commands ?? []), ...(type.plugins ?? []).flatMap(plugin => plugin.commands ?? [])].map(command => [command.id, command]));
@@ -133,6 +169,7 @@ export class EditorEngine {
   private readonly onChange: EditorEngineOptions['onChange'];
   private readonly onSelectionChange: EditorEngineOptions['onSelectionChange'];
   private readonly onContentDropped: EditorEngineOptions['onContentDropped'];
+  private readonly onPrompt: EditorEngineOptions['onPrompt'];
   private readonly resolveType: EditorEngineOptions['resolveType'];
   private readonly host: HTMLElement | undefined;
   /** The string the content was set to, while the document is the one it gave (ADR 0002: kept until the first edit). */
@@ -155,6 +192,7 @@ export class EditorEngine {
     this.onChange = options.onChange;
     this.onSelectionChange = options.onSelectionChange;
     this.onContentDropped = options.onContentDropped;
+    this.onPrompt = options.onPrompt;
     this.resolveType = options.resolveType;
     this.host = options.host;
     const value = options.value ?? '';
@@ -248,6 +286,14 @@ export class EditorEngine {
           const { command, args } = typeof binding === 'string' ? { command: binding, args: undefined } : binding;
           const run: Command = (_state, dispatch) => {
             try {
+              if (dispatch && this.onPrompt) {
+                // A command that asks for arguments: the prompt of the host, which runs it with the values.
+                const request = this.promptRequest(command, args);
+                if (request) {
+                  this.onPrompt(request);
+                  return true;
+                }
+              }
               return dispatch ? this.exec(command, args) : this.canExec(command, args);
             } catch (error) {
               // A key bound to what is not supported yet does what it would do without the binding.
@@ -361,6 +407,28 @@ export class EditorEngine {
     return states;
   }
 
+  /**
+   * The prompt a command needs to run from the interface: `undefined` when it asks for nothing, is given what it asks for, cannot
+   * run now (even with values), or the user cannot edit. A command asks when it has a `prompt` and a required field has no value,
+   * or none of its fields was given. The fields hold the values of the document where the selection is in their mark.
+   */
+  promptRequest(command: CommandId, args?: CommandArgs): PromptRequest | undefined {
+    const spec = this.commands.get(command);
+    const prompt = spec?.prompt;
+    if (!prompt || !this.editable) return undefined;
+    const given = prompt.fields.filter(field => hasValue(args?.[field.name]));
+    if (given.length > 0 && !prompt.fields.some(field => field.required && !hasValue(args?.[field.name]))) return undefined;
+    if (!this.canExec(command, args)) return undefined;
+    let editing = false;
+    const fields = prompt.fields.map(field => {
+      const mark = field.from ? markAtSelection(this.state, field.from.mark) : undefined;
+      const stored = mark?.attrs[field.from?.attr ?? field.name];
+      if (mark) editing = true;
+      return { ...field, value: stored === undefined || stored === null ? '' : String(stored) };
+    });
+    return { command, fields, editing, ...(editing && prompt.remove ? { remove: prompt.remove } : {}) };
+  }
+
   undo(): boolean {
     return this.exec('undo');
   }
@@ -385,6 +453,8 @@ export class EditorEngine {
       return true;
     }
     const { isEnabled, run } = spec;
+    // A dry run of a command that asks for arguments: it could run with a value for each, which the user has not given yet.
+    if (dry && spec.prompt) args = withSamples(args, spec.prompt.fields);
     if (isEnabled && !(typeof isEnabled === 'function' ? this.evaluate(isEnabled, tr, depth) : matchesQuery(tr, isEnabled))) return false;
     if (typeof run === 'function' && dry) return true;
     const own = transactionFrom(tr);
@@ -514,6 +584,18 @@ export class EditorEngine {
     this.view.focus();
     // A view that is not editable does not take the focus itself: its element can be focused (readonly), so it does.
     if (!this.view.editable) (this.view.dom as HTMLElement).focus({ preventScroll: true });
+  }
+
+  /** The box of the selection on the page (the caret, or the selected text), `undefined` while the editor is not shown. */
+  selectionBox(): ClientBox | undefined {
+    if (!this.view) return undefined;
+    try {
+      const { from, to } = this.state.selection;
+      const [start, end] = [this.view.coordsAtPos(from), this.view.coordsAtPos(to)];
+      return { left: Math.min(start.left, end.left), top: Math.min(start.top, end.top), right: Math.max(start.right, end.right), bottom: Math.max(start.bottom, end.bottom) };
+    } catch {
+      return undefined;
+    }
   }
 
   /** The selection, as positions (for tests and the contexts). */

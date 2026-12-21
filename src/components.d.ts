@@ -5,8 +5,8 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
-import { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
-export { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 export namespace Components {
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
@@ -20,7 +20,7 @@ export namespace Components {
      */
     interface KmEditor {
         /**
-          * Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this). Never rejects (an error is `false`).
+          * Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this). A command that asks for arguments (`prompt`) is tried with a sample value for each it was not given. Never rejects (an error is `false`).
          */
         "canExec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         /**
@@ -85,6 +85,10 @@ export namespace Components {
          */
         "required": boolean;
         /**
+          * Runs a command as the user would from the interface (the toolbar, a key binding): as `exec()`, except that a command that asks for arguments it is not given (`link` without `href`) opens a prompt: `kmPrompt`, else the built-in dialog, whose Apply runs the command with the values, as one undo step. Resolves with `true` once the command ran or the prompt is open, `false` when it cannot run (or the user cannot edit and it needs a prompt).
+         */
+        "runCommand": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
+        /**
           * Replaces the content with a JSON document, with the options of `setValue()`. What the schema of the text type does not allow is dropped (a mark) or kept as text (a block, an atom), and `kmError` (`content-dropped`) lists it.
          */
         "setDocument": (document: KmDocument, options?: SetContentOptions) => Promise<void>;
@@ -141,6 +145,11 @@ export namespace Components {
      */
     interface KmToolbar {
         /**
+          * Where the toolbar sits while the user types. `none` (default): in the flow of the page. `keyboard`: on a touch screen (`(pointer: coarse)`), while the editor, its toolbar or its prompt has the focus, the toolbar is fixed to the bottom of the visual viewport, just above the on-screen keyboard (it follows `window.visualViewport`), and the space it left in the page is kept, so that nothing moves; when the focus leaves, it goes back to its place. Without `window.visualViewport` it is fixed to the bottom of the window.
+          * @default 'none'
+         */
+        "dock": 'none' | 'keyboard';
+        /**
           * The editor to connect to, as an element (it comes before `for`).
          */
         "editor": HTMLKmEditorElement | undefined;
@@ -181,6 +190,7 @@ declare global {
         "kmFocus": void;
         "kmBlur": void;
         "kmError": EditorErrorDetail;
+        "kmPrompt": PromptDetail;
         "kmTypeChange": TypeChangeDetail;
     }
     /**
@@ -281,6 +291,10 @@ declare namespace LocalJSX {
          */
         "onKmInput"?: (event: KmEditorCustomEvent<ValueChangeDetail>) => void;
         /**
+          * A command asks the user for arguments (the `link` of Markdown asks for the URL), from a button of the toolbar, a key binding (`Mod-k`) or `runCommand()`. `detail` (`PromptDetail`) has the command, its fields with their current values, and `apply()`, `remove()` and `cancel()`. Cancelable: without `preventDefault()` the editor shows its own dialog; with it, the host application shows its own (a native sheet of a mobile shell) and answers through `detail`, once.
+         */
+        "onKmPrompt"?: (event: KmEditorCustomEvent<PromptDetail>) => void;
+        /**
           * The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.
          */
         "onKmSelectionChange"?: (event: KmEditorCustomEvent<SelectionChangeDetail>) => void;
@@ -341,6 +355,11 @@ declare namespace LocalJSX {
      */
     interface KmToolbar {
         /**
+          * Where the toolbar sits while the user types. `none` (default): in the flow of the page. `keyboard`: on a touch screen (`(pointer: coarse)`), while the editor, its toolbar or its prompt has the focus, the toolbar is fixed to the bottom of the visual viewport, just above the on-screen keyboard (it follows `window.visualViewport`), and the space it left in the page is kept, so that nothing moves; when the focus leaves, it goes back to its place. Without `window.visualViewport` it is fixed to the bottom of the window.
+          * @default 'none'
+         */
+        "dock"?: 'none' | 'keyboard';
+        /**
           * The editor to connect to, as an element (it comes before `for`).
          */
         "editor"?: HTMLKmEditorElement | undefined;
@@ -387,6 +406,7 @@ declare namespace LocalJSX {
         "for": string;
         "layout": 'auto' | 'desktop' | 'mobile';
         "mobileWidth": number;
+        "dock": 'none' | 'keyboard';
         "label": string;
         "labels": EditorLabels | string;
     }

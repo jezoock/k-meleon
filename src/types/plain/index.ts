@@ -11,6 +11,11 @@ export const plain = {
   schema: { blocks: { paragraph: { marks: 'none' } } },
   syntax: { defaultBlock: 'paragraph', blockSeparator: '\n' },
   // Copy writes the text; paste reads the text only, so rich content (HTML) pastes as its text.
+  // Undo and redo, with the key bindings every editor has (the labels are the standard vocabulary's).
+  toolbar: [
+    { command: 'undo', icon: 'undo' },
+    { command: 'redo', icon: 'redo' },
+  ],
   clipboard: { write: { 'text/plain': 'source' }, read: [{ format: 'text/plain', as: 'source' }] },
 } satisfies TextType;
 
