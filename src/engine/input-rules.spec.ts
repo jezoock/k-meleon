@@ -73,10 +73,10 @@ describe('the input rules of a syntax', () => {
 
   it('derives the prefix, fence and delimiter rules marked inputRule', () => {
     const by = (predicate: (rule: InputRule) => boolean) => rules.filter(predicate).map(rule => rule.match);
-    expect(by(rule => 'setBlock' in rule && rule.setBlock === 'heading')).toEqual(['^(#{1,6}) ']);
-    expect(by(rule => 'wrap' in rule && rule.wrap === 'bulletList')).toEqual(['^\\- ', '^\\* ', '^\\+ ']);
-    expect(by(rule => 'wrap' in rule && rule.wrap === 'orderedList')).toEqual(['^([0-9]{1,9})\\. ', '^([0-9]{1,9})\\) ']);
-    expect(by(rule => 'wrap' in rule && rule.wrap === 'blockquote')).toEqual(['^> ']);
+    expect(by(rule => 'setBlock' in rule && rule.setBlock === 'heading')).toEqual(['^(#{1,6})[ \\u00a0]']);
+    expect(by(rule => 'wrap' in rule && rule.wrap === 'bulletList')).toEqual(['^\\-[ \\u00a0]', '^\\*[ \\u00a0]', '^\\+[ \\u00a0]']);
+    expect(by(rule => 'wrap' in rule && rule.wrap === 'orderedList')).toEqual(['^([0-9]{1,9})\\.[ \\u00a0]', '^([0-9]{1,9})\\)[ \\u00a0]']);
+    expect(by(rule => 'wrap' in rule && rule.wrap === 'blockquote')).toEqual(['^>[ \\u00a0]']);
     expect(rules.filter(rule => 'setBlock' in rule && rule.setBlock === 'codeBlock').map(rule => rule.trigger ?? 'text')).toEqual(['text', 'enter', 'text', 'enter']);
     expect(rules.filter(rule => 'mark' in rule).map(rule => ('mark' in rule ? rule.mark : ''))).toEqual(['bold', 'bold', 'strike', 'italic', 'italic']);
   });
@@ -130,6 +130,21 @@ describe('input rules in the rich view', () => {
       const five = session();
       five.type('5) b');
       expect(five.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('b')])])], { start: 5 })]);
+    });
+
+    it('converts when a no-break space is typed, as Chrome does where a space would collapse', () => {
+      const heading = session();
+      heading.type('#\u00a0Title');
+      expect(heading.json).toEqual([block('heading', [text('Title')], { level: 1 })]);
+      const bullet = session();
+      bullet.type('-\u00a0item');
+      expect(bullet.json).toEqual([block('bulletList', [block('listItem', [block('paragraph', [text('item')])])])]);
+      const numbered = session();
+      numbered.type('3.\u00a0c');
+      expect(numbered.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('c')])])], { start: 3 })]);
+      const fence = session();
+      fence.type('```js\u00a0');
+      expect(fence.json).toEqual([block('codeBlock', [], { language: 'js' })]);
     });
 
     it('wraps in a blockquote', () => {
@@ -265,6 +280,21 @@ describe('input rules in the rich view', () => {
       const word = session();
       word.type('snake_case_name');
       expect(word.json).toEqual([block('paragraph', [text('snake_case_name')])]);
+    });
+
+    it('does not close an underscore before a word character (the reading of Markdown does not either)', () => {
+      const inside = session('_ab');
+      inside.select(3);
+      inside.type('_');
+      expect(inside.json).toEqual([block('paragraph', [text('_a_b')])]);
+      const before = session('_a b');
+      before.select(3);
+      before.type('_');
+      expect(before.json).toEqual([block('paragraph', [text('a', { type: 'italic' }), text(' b')])]);
+      const star = session('*ab');
+      star.select(3);
+      star.type('*');
+      expect(star.json).toEqual([block('paragraph', [text('a', { type: 'italic' }), text('b')])]);
     });
 
     it('does not apply after a backslash', () => {

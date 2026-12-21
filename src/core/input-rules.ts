@@ -25,6 +25,9 @@ const prefixPattern = (template: Template): { source: string; number: boolean } 
   return { source, number };
 };
 
+/** A space of a template as it is typed: Chrome types a no-break space (U+00A0) where a space would collapse, so both match. */
+const typedSpaces = (source: string): string => source.replace(/ /g, '[ \\u00a0]');
+
 const group = (index: number, as: MatchGroup['as']): MatchGroup => ({ group: index, as });
 
 const prefixRules = (rule: PrefixBlockRule, defaultBlock: string): InputRule[] => {
@@ -41,7 +44,7 @@ const prefixRules = (rule: PrefixBlockRule, defaultBlock: string): InputRule[] =
       const rest = template.slice(char.length);
       const { min = 1, max = 6 } = rule.repeat;
       rules.push({
-        match: `^(${escapeRegExp(char)}{${min},${max}})${escapeRegExp(rest)}`,
+        match: typedSpaces(`^(${escapeRegExp(char)}{${min},${max}})${escapeRegExp(rest)}`),
         setBlock: rule.block,
         in: inDefault,
         attrs: { ...rule.attrs, [rule.repeat.attr]: group(1, 'length') },
@@ -49,11 +52,11 @@ const prefixRules = (rule: PrefixBlockRule, defaultBlock: string): InputRule[] =
     } else if (rule.container) {
       const numbering = rule.container.numbering;
       const attrs = { ...rule.container.attrs, ...(numbering && pattern.number ? { [numbering]: group(1, 'number') } : {}) };
-      rules.push({ match: `^${pattern.source}`, wrap: rule.container.block, in: inDefault, ...(Object.keys(attrs).length ? { attrs } : {}) });
+      rules.push({ match: typedSpaces(`^${pattern.source}`), wrap: rule.container.block, in: inDefault, ...(Object.keys(attrs).length ? { attrs } : {}) });
     } else if (rule.content === 'blocks') {
-      rules.push({ match: `^${pattern.source}`, wrap: rule.block, in: inDefault, ...(rule.attrs ? { attrs: rule.attrs } : {}) });
+      rules.push({ match: typedSpaces(`^${pattern.source}`), wrap: rule.block, in: inDefault, ...(rule.attrs ? { attrs: rule.attrs } : {}) });
     } else {
-      rules.push({ match: `^${pattern.source}`, setBlock: rule.block, in: inDefault, ...(rule.attrs ? { attrs: rule.attrs } : {}) });
+      rules.push({ match: typedSpaces(`^${pattern.source}`), setBlock: rule.block, in: inDefault, ...(rule.attrs ? { attrs: rule.attrs } : {}) });
     }
   }
   return rules;
@@ -77,7 +80,7 @@ export const syntaxInputRules = (syntax: SyntaxDefinition): InputRule[] => {
         const attrs = { ...rule.attrs, ...(rule.info ? { [rule.info]: group(1, 'string') } : {}) };
         const result = { setBlock: rule.block, in: [defaultBlock], ...(Object.keys(attrs).length ? { attrs } : {}) };
         // The opening fence and its info string, then a space or Enter.
-        rules.push({ match: `${opening}${rule.info ? info : ''} `, ...result }, { match: `${opening}${rule.info ? info : ''}`, trigger: 'enter', ...result });
+        rules.push({ match: typedSpaces(`${opening}${rule.info ? info : ''} `), ...result }, { match: `${opening}${rule.info ? info : ''}`, trigger: 'enter', ...result });
       }
     }
   }
@@ -96,7 +99,7 @@ export const syntaxInputRules = (syntax: SyntaxDefinition): InputRule[] => {
     // Not preceded by the delimiter character (a `*` inside a `**` that is still being typed) or a backslash, nor, for a
     // character that is part of words, by a word character (`snake_case_name`); the text does not start or end with a space.
     const before = `(?<![${c}\\\\${word ? '\\w' : ''}])`;
-    rules.push({ match: `${before}${c}{${length}}(?![${c}\\s])([^${c}]*?[^${c}\\s])${c}{${length}}`, mark, group: 1 });
+    rules.push({ match: `${before}${c}{${length}}(?![${c}\\s])([^${c}]*?[^${c}\\s])${c}{${length}}`, mark, group: 1, ...(word ? { notFollowedBy: '[\\p{L}\\p{N}_]' } : {}) });
   }
   return rules;
 };
@@ -117,6 +120,7 @@ export const checkInputRules = (type: TextType): void => {
     };
     try {
       new RegExp(rule.match, rule.ignoreCase ? 'i' : '');
+      if ('notFollowedBy' in rule && rule.notFollowedBy) new RegExp(rule.notFollowedBy, 'u');
     } catch {
       fail('is not a valid regular expression.');
     }

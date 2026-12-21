@@ -85,6 +85,11 @@ const mark =
     if (to <= from) return null;
     const $start = state.doc.resolve(start);
     if (!$start.parent.type.allowsMarkType(type)) return null;
+    if (rule.notFollowedBy) {
+      const $end = state.doc.resolve(end);
+      const next = $end.parent.textBetween($end.parentOffset, Math.min($end.parent.content.size, $end.parentOffset + 1), undefined, '\ufffc');
+      if (next && new RegExp(`^(?:${rule.notFollowedBy})`, 'u').test(next)) return null;
+    }
     const tr = state.tr;
     if (to < length) tr.delete(start + to, end);
     if (from > 0) tr.delete(start, start + from);

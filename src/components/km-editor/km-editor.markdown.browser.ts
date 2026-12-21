@@ -173,6 +173,20 @@ describe('the Markdown type in a browser', () => {
       expect(html(editor)).toBe('<p>the alt<img src="https://example.com/i.png" alt="ok"> bad linkobfuscated</p>');
     });
 
+    it('clamps the start of a pasted ordered list to an integer from 0 to 999999999', async () => {
+      for (const [start, expected] of [
+        ['99999999999', '999999999. a'],
+        ['1e10', '999999999. a'],
+        ['-1', '0. a'],
+        ['1.5', '1. a'],
+        ['7', '7. a'],
+      ]) {
+        const editor = await markdownEditor();
+        paste(editor, { 'text/html': `<ol start="${start}"><li>a</li></ol>` });
+        expect(editor.value).toBe(expected);
+      }
+    });
+
     it('reads plain text as Markdown source', async () => {
       const editor = await markdownEditor();
       paste(editor, { 'text/plain': '# Title\n\nSome **bold** and a [link](https://example.com).\n\n- a\n- b' });
