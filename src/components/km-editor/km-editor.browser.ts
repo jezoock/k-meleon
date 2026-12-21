@@ -305,10 +305,10 @@ describe('km-editor in a browser', () => {
       const errors: EditorErrorDetail[] = [];
       const listener = (event: Event) => errors.push((event as CustomEvent<EditorErrorDetail>).detail);
       document.addEventListener('kmError', listener);
-      const editor = await mount<Editor>('<km-editor type="screenplay" value="**a**"></km-editor>');
+      const editor = await mount<Editor>('<km-editor type="rtf" value="**a**"></km-editor>');
       document.removeEventListener('kmError', listener);
 
-      expect(errors).toEqual([{ code: 'type-unknown', message: expect.stringContaining('"screenplay"'), type: 'screenplay' }]);
+      expect(errors).toEqual([{ code: 'type-unknown', message: expect.stringContaining('"rtf"'), type: 'rtf' }]);
       expect(editor.classList.contains('km-editor--plain')).toBe(true);
       expect(editor.value).toBe('**a**');
       expect(lines(editor)).toEqual(['**a**']);

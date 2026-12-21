@@ -91,4 +91,3 @@ The `screenplay` type is the first to use `behaviors.blockFlow` and `behaviors.u
 3. **`behaviors.uppercase`** (block names). What the user types or pastes into such a block, and the text of a block turned into one, is **stored** in capitals, character by character (so positions do not move: `ß` is `ẞ`, a character with a longer capital stays). A value read by the type, a change from code and undo or redo keep their case; an input method composition is left alone until it ends. It is applied to the document, not with CSS `text-transform`, so that the value has what the user sees.
 4. **Input rules**: `keep: true` on a `setBlock` rule keeps the matched text (`INT. ` starts a scene heading), and `atEnd: true` applies a rule only where nothing follows the caret. Both are data.
 5. **Paste** into an empty block of a type with a `blockFlow`: blocks read from the clipboard take its place, keeping their types.
-
