@@ -279,7 +279,7 @@ describe('convertTo', () => {
       const failing = `km-convert-fails-${Math.random().toString(36).slice(2)}`;
       registerTextType(failing, () => Promise.reject(new Error('offline')));
       const unsafe = `km-convert-unsafe-${Math.random().toString(36).slice(2)}`;
-      registerTextType({ name: unsafe, label: 'Unsafe', schema: { blocks: { paragraph: { render: { tag: 'script' } } } }, syntax: {} });
+      registerTextType(unsafe, async () => ({ name: unsafe, label: 'Unsafe', schema: { blocks: { paragraph: { render: { tag: 'script' } } } }, syntax: {} }));
       const editor = await markdownEditor();
       await expect(editor.convertTo(failing)).rejects.toMatchObject({ code: 'type-load-failed', textType: failing, message: expect.stringContaining('offline') });
       await expect(editor.convertTo(unsafe)).rejects.toMatchObject({ code: 'type-load-failed' });

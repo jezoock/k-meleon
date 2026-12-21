@@ -54,7 +54,12 @@ const toolbarType = (toolbar?: TextType['toolbar']): TextType => ({
 });
 
 const register = (type = toolbarType()) => {
+  // `ghost` is no command: the registry refuses such a type, so the button is put back once it is registered, as a host that
+  // changes its type object would (the toolbar leaves it out, with a warning).
+  const { toolbar } = type;
+  type.toolbar = toolbar?.filter(item => !(typeof item === 'object' && 'command' in item && item.command === 'ghost'));
   registerTextType(type);
+  type.toolbar = toolbar;
   return type.name;
 };
 
@@ -489,7 +494,8 @@ describe('km-toolbar in a browser', () => {
     });
 
     it('follows a type that loads late', async () => {
-      const type = toolbarType();
+      // Without `ghost`: a loaded type is checked, and refused with a button of no command.
+      const type = toolbarType([{ command: 'bold', icon: 'bold' }]);
       registerTextType(type.name, () => new Promise<TextType>(resolve => setTimeout(() => resolve(type), 50)));
       const { toolbar } = await create('', type.name);
       await vi.waitFor(() => expect(button(toolbar, 'bold')).not.toBeNull());

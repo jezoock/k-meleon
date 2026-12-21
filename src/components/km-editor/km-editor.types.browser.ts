@@ -454,14 +454,19 @@ describe('km-editor, text types of the registry', () => {
       const known = uniqueName();
       const broken = uniqueName();
       registerTextType(items(known));
-      registerTextType({ name: broken, label: broken, schema: { blocks: { paragraph: {} } }, syntax: { marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '**' }] } });
+      registerTextType(broken, async () => ({
+        name: broken,
+        label: broken,
+        schema: { blocks: { paragraph: {} } },
+        syntax: { marks: [{ kind: 'delimiter', mark: 'bold', delimiter: '**' }] },
+      }));
       const editor = await mount<Editor>(`<km-editor type="${known}" value="a;b"></km-editor>`);
       const errors = recordErrors();
       editor.type = broken;
       await nextFrame();
       errors.stop();
       expect(errors.errors.map(error => [error.code, error.type])).toEqual([['type-load-failed', broken]]);
-      expect(errors.errors[0].message).toContain('marks[0] (delimiter rule of "bold"): the schema has no mark "bold"');
+      expect(errors.errors[0].message).toContain('syntax.marks[0]: the delimiter rule of "bold": the schema has no mark "bold"');
       expect(editor.value).toBe('a;b');
       expect(editor.classList.contains(`km-editor--${known}`)).toBe(true);
     });
@@ -476,14 +481,14 @@ describe('km-editor, text types of the registry', () => {
       const known = uniqueName();
       const broken = uniqueName();
       registerTextType(items(known));
-      registerTextType({ name: broken, label: broken, schema: { blocks: { paragraph: { render } } }, syntax: { defaultBlock: 'paragraph' } });
+      registerTextType(broken, async () => ({ name: broken, label: broken, schema: { blocks: { paragraph: { render } } }, syntax: { defaultBlock: 'paragraph' } }));
       const editor = await mount<Editor>(`<km-editor type="${known}" value="a;b"></km-editor>`);
       const errors = recordErrors();
       editor.type = broken;
       await nextFrame();
       errors.stop();
       expect(errors.errors.map(error => [error.code, error.type])).toEqual([['type-load-failed', broken]]);
-      expect(errors.errors[0].message).toContain('block "paragraph"');
+      expect(errors.errors[0].message).toContain('schema.blocks.paragraph.render.tag: renders as');
       expect(editor.value).toBe('a;b');
       expect(editor.classList.contains(`km-editor--${known}`)).toBe(true);
     });
@@ -492,7 +497,13 @@ describe('km-editor, text types of the registry', () => {
       const known = uniqueName();
       const broken = uniqueName();
       registerTextType(items(known));
-      registerTextType({ name: broken, label: broken, schema: { blocks: { paragraph: {} } }, syntax: {}, inputRules: [{ match: '^# ', setBlock: 'heading' }] });
+      registerTextType(broken, async () => ({
+        name: broken,
+        label: broken,
+        schema: { blocks: { paragraph: {} } },
+        syntax: {},
+        inputRules: [{ match: '^# ', setBlock: 'heading' }],
+      }));
       const editor = await mount<Editor>(`<km-editor type="${known}" value="a;b"></km-editor>`);
       const errors = recordErrors();
       editor.type = broken;
