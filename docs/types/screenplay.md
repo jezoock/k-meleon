@@ -75,6 +75,7 @@ Multi-line action and dialogue are one block with line breaks (Shift+Enter). A s
 - A `.` or `@` mark is dropped from the text even where the line would have been that element without it.
 - A note or a boneyard block opens only where an element starts and closes at the end of a line; elsewhere it is within its line. A note or boneyard over several lines in the middle of a paragraph is text (it is left out in print all the same).
 - The title page is recognised by its keys (above), not by any `key:` line.
+- Lyrics (and a note) right after a speech are part of it, since the blocks are flat: a blank line between them is not kept, and print shows the lyrics under the speech.
 - A section has at most six `#`; `#` or `=` alone, with no text, are action.
 - Emphasis follows the flanking rules of CommonMark: `_` inside a word (`snake_case`) is text.
 - Tabs in action are kept as tabs, not turned into spaces.

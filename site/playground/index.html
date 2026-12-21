@@ -58,6 +58,17 @@
                 <label><input id="readonly" type="checkbox" /> readonly</label>
                 <label><input id="disabled" type="checkbox" /> disabled</label>
                 <label><input id="dark" type="checkbox" /> Dark mode</label>
+                <!-- For a type that prints (Screenplay). -->
+                <span id="print-controls" hidden>
+                  <label
+                    >Paper
+                    <select id="paper">
+                      <option value="letter" selected>US Letter</option>
+                      <option value="a4">A4</option>
+                    </select>
+                  </label>
+                  <button id="print" type="button">Print</button>
+                </span>
               </div>
 
               <label for="editor" class="field">Text</label>

@@ -93,7 +93,7 @@ describe('website', () => {
 
     // The example types (examples/text-types/): registered, with their toolbar, and their sample while the text is one.
     for (const [type, selector, start] of [
-      ['screenplay', '.km-screenplay__transition', 'INT. COFFEE SHOP - DAY'],
+      ['screenplay', '.km-screenplay__transition', 'Title: The Last Espresso'],
       ['bbcode', 'blockquote', '[b]k-meleon[/b]'],
       ['wiki', 'h2', '== k-meleon =='],
       ['markdown', 'h1', '# k-meleon'],
@@ -103,6 +103,22 @@ describe('website', () => {
       await page.waitForFunction(() => document.querySelector('#editor km-toolbar button'));
       assert.ok((await page.locator('#value').textContent()).startsWith(start));
     }
+
+    // A screenplay can be printed, on the chosen paper; the other types have no button.
+    assert.equal(await page.locator('#print').isVisible(), false);
+    await page.selectOption('#type', 'screenplay');
+    await page.locator('#print').waitFor();
+    await page.evaluate(() => {
+      window.print = () => {
+        window.printedPages = document.querySelectorAll('.km-print--a4 .km-print__page').length;
+      };
+    });
+    await page.selectOption('#paper', 'a4');
+    await page.click('#print');
+    // The title page, and two pages of script.
+    await page.waitForFunction(() => window.printedPages === 3);
+    await page.selectOption('#type', 'markdown');
+    await page.locator('#print').waitFor({ state: 'hidden' });
 
     // Typing changes the value panel and the log.
     await content.click();
