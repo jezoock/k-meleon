@@ -13,6 +13,8 @@
     <script src="../assets/site.js"></script>
     <!-- The script tag integration, as the guide documents it: the lazy build of dist/, which defines every component. -->
     <script type="module" src="../k-meleon/k-meleon.esm.js"></script>
+    <!-- The example text types (BBCode, wiki), registered before the script of the page. -->
+    <script type="module" src="types.js"></script>
     <script type="module" src="playground.js"></script>
   </head>
   <body>
@@ -45,6 +47,8 @@
                   >Text type
                   <select id="type">
                     <option value="markdown" selected>Markdown</option>
+                    <option value="bbcode">BBCode</option>
+                    <option value="wiki">Wiki</option>
                     <option value="plain">Plain text</option>
                   </select>
                 </label>
@@ -56,7 +60,9 @@
               <label for="editor" class="field">Text</label>
               <km-editor id="editor" type="markdown" toolbar placeholder="Write here"></km-editor>
               <p class="hint">
-                The toolbar shows the buttons of the text type: plain text has none. Switching the type reads the same text in another syntax, it does not convert it.
+                The toolbar shows the buttons of the text type. Switching the type reads the same text in another syntax, it does not convert it (an unedited sample is replaced by
+                the one of the type). BBCode and Wiki are
+                <a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/custom-text-types.md">custom text types</a>.
               </p>
             </div>
 

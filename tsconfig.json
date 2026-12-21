@@ -11,8 +11,9 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "jsx": "react",
-    "jsxFactory": "h"
+    "jsxFactory": "h",
+    "paths": { "k-meleon": ["./src/index.ts"] }
   },
-  "include": ["src", "test", "scss"],
+  "include": ["src", "test", "scss", "examples/text-types"],
   "exclude": ["node_modules"]
 }

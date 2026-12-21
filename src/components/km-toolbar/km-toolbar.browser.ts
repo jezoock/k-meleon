@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import type { KmDocument, TextType } from '../../core';
 import { registerTextType } from '../../default-registry';
 import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
@@ -54,7 +54,12 @@ const toolbarType = (toolbar?: TextType['toolbar']): TextType => ({
 });
 
 const register = (type = toolbarType()) => {
+  // `ghost` is no command: the registry refuses such a type, so the button is put back once it is registered, as a host that
+  // changes its type object would (the toolbar leaves it out, with a warning).
+  const { toolbar } = type;
+  type.toolbar = toolbar?.filter(item => !(typeof item === 'object' && 'command' in item && item.command === 'ghost'));
   registerTextType(type);
+  type.toolbar = toolbar;
   return type.name;
 };
 
@@ -489,7 +494,8 @@ describe('km-toolbar in a browser', () => {
     });
 
     it('follows a type that loads late', async () => {
-      const type = toolbarType();
+      // Without `ghost`: a loaded type is checked, and refused with a button of no command.
+      const type = toolbarType([{ command: 'bold', icon: 'bold' }]);
       registerTextType(type.name, () => new Promise<TextType>(resolve => setTimeout(() => resolve(type), 50)));
       const { toolbar } = await create('', type.name);
       await vi.waitFor(() => expect(button(toolbar, 'bold')).not.toBeNull());
@@ -870,5 +876,23 @@ describe('km-toolbar in a browser', () => {
       await settle();
       expect(document.activeElement).toBe(button(toolbar, 'italic'));
     });
+  });
+});
+
+describe('km-toolbar on a narrow screen', () => {
+  it('does not widen the page: the visually hidden labels are contained by their buttons (KM-15)', async () => {
+    const { width, height } = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(375, 700);
+    try {
+      const root = await mount<HTMLDivElement>('<div><km-toolbar for="narrow"></km-toolbar><km-editor id="narrow" type="markdown" value="plain"></km-editor></div>');
+      const toolbar = root.querySelector('km-toolbar') as Toolbar;
+      await vi.waitFor(() => expect(toolbar.querySelector('[data-command="toggle-source"]')).not.toBeNull());
+      await nextFrame();
+      // The row of the toolbar is wider than the screen, and scrolls in itself.
+      expect(toolbar.scrollWidth).toBeGreaterThan(toolbar.clientWidth);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    } finally {
+      await page.viewport(width, height);
+    }
   });
 });

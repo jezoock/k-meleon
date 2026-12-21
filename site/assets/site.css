@@ -410,9 +410,3 @@ form .row {
     border-color: CanvasText;
   }
 }
-
-/* On a phone the toolbar scrolls inside itself, but its visually hidden labels are absolutely positioned and, with no positioned
-   ancestor, escape that clipping and widen the page: the toolbar becomes their containing block. */
-km-toolbar {
-  position: relative;
-}

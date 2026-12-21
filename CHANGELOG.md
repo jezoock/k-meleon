@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Writing text types (KM-15): `defineTextType()` (exported by `k-meleon`) checks a whole definition (name, schema, syntax, commands, toolbar, key bindings, prompts, input rules, `sourceView`), reports every problem at once (`TextTypeDefinitionError` and its `issues`, exported) and returns it frozen; in TypeScript a misspelled command, mark or block name is a compile error. The guide [docs/guides/custom-text-types.md](docs/guides/custom-text-types.md), and two example types with their tests in `examples/text-types/`, BBCode and a wiki syntax, also offered in the playground of the website.
 - The source view, conversion between text types and the clipboard (KM-14, [ADR 0002](docs/adr/0002-document-model-and-value.md) and [0003](docs/adr/0003-text-type-contract.md) amendments). `mode="source"` (a reflected attribute and property) and the `toggle-source` command show the value as plain text, edited as typed, in a second engine of the editor (so IME, placeholder, `readonly`/`disabled`, forms and `kmInput`/`kmChange` work as in the rich view; monospace, `km-editor--source`, themed); going back reads the source as one undo step of the rich history, with the caret kept after the same words, and `kmModeChange` tells the host. `plain` has no source view (`TextType.sourceView: false`). The toolbar button is pressed in the source view and the others are unavailable.
 - `convertTo(type, { dryRun, confirm, emit })` (KM-14): maps the content into another text type and resolves a `ConversionReport` (the losses by name, count and fallback, `lossless`, `applied`); a dry run changes and emits nothing, applying emits `kmTypeChange` (with the report) and `kmInput`, restarts the history, and an unknown or failing type rejects with a `ConversionError` (exported). `{ confirm: true }` asks first when content would be lost, in the dialog of the prompts (`kmPrompt` with `command: 'convert'` and `detail.conversion`, which the host can replace) with localized labels (`convertTo`, `convertLoss`, `convert`…); Cancel converts nothing. The editor has no "Convert to…" control: the readme shows how a host builds one.
 - Clipboard (KM-14): copy and cut write `text/plain` as the type's source and `text/html` from the rich view, cleaned to the safe elements and attributes (no `on*`, unsafe URLs, class, style or attribute of the engine; the attributes kept are listed in [ADR 0003](docs/adr/0003-text-type-contract.md), amendments of KM-14); in the source view, plain text only. Cross-type paste (Markdown to plain, plain to Markdown, Markdown to Markdown) follows `clipboard.read`, with browser tests. RTF is out of scope.
@@ -48,6 +49,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- Text types are validated when registered or loaded (KM-15, [ADR 0003](docs/adr/0003-text-type-contract.md) amendments): `registerTextType()` throws a `TextTypeDefinitionError` for an object with problems, which it used to accept, and a lazy type with problems fails to load (`type-load-failed`).
 - `exec('toggle-source')` no longer rejects: it runs when the type has a source view, else resolves `false`; `NotSupportedError` is removed from `src/core/format.ts` (KM-14).
 - The `type` property reflects, as `mode` does (KM-14).
 - The `plain` text type writes `text/plain` only on copy (KM-14).
@@ -58,3 +60,8 @@ All notable changes to this project are documented in this file. The format foll
 - `canExec()` and `exec()` read a state query given as `isEnabled` (they threw "not supported"); an `isEnabled` function still throws (KM-07).
 - CI: the Chromium of the browser tests is cached (`~/.cache/ms-playwright`, by version of Playwright), and its installation, with the system dependencies, is tried again (four attempts, with a pause) when the runner's package sources fail; it still fails the job when the last attempt fails (KM-04).
 - The six open questions of the decision records were decided by the owner on 2026-12-15, as recommended (KM-03): their sections are now **Decided questions**.
+
+### Fixed
+
+- Long toolbar button labels no longer widen the page on narrow screens (KM-15).
+- The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).

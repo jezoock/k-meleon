@@ -123,6 +123,8 @@ await editor.convertTo('plain', { confirm: true }); // asks the user first when 
 
 A text type says what a kind of text allows and how it is written. `type` names one; the editor finds it in the registry of the page, where the application registers it, as an object or as a loader that runs the first time an editor uses it. `plain` is always there.
 
+To write your own, pass its definition to `defineTextType()` (exported by `k-meleon`): it checks the whole of it, lists every problem in one `TextTypeDefinitionError`, and returns it frozen. The guide, [Writing a text type](docs/guides/custom-text-types.md), goes from the smallest type to a complete one; [`examples/text-types/`](examples/text-types) has BBCode and a wiki syntax.
+
 ```js
 import { registerTextType } from 'k-meleon';
 
@@ -138,6 +140,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 <km-editor type="markdown" value="# Hello"></km-editor>
 ```
 
+- **Validation**: a type registered as an object is checked as `defineTextType()` does (`registerTextType()` throws a `TextTypeDefinitionError`); one given by a loader is checked when it loads (`type-load-failed`).
 - **Names** are kebab-case (`markdown`, `block-builder`). Registering a name again replaces it for the editors that use it from then on (an editor keeps the type object it has until its `type` is set again); `plain` cannot be replaced. A loader gives the type itself, or a module with the type as its default export or as an export named after it (`markdown`, `blockBuilder`), and the type must have the name it was registered under.
 - **The registry is the page's**: it lives on `globalThis`, so `registerTextType()` from `k-meleon` reaches the editors of the lazy build and of the standalone components alike, whichever bundle each comes from.
 - **Loading**: while a type loads, the editor shows its `value` as the type it has reads it (`plain` at the start; class `--loading`, `aria-busy="true"` on the editable element) and `value` is unchanged; when the type arrives, the value is read in its syntax and `kmTypeChange` is emitted. A name nobody registered emits `kmError` (`type-unknown`), a loader that fails emits `kmError` (`type-load-failed`, `detail.cause` has the error): the editor stays on the type it has (`plain` at the start), with its value, and emits no `kmTypeChange`. So `type` names the type asked for, and the class `km-editor--<name>` the type in use. A failure is not remembered, but setting `type` to the value it already has does nothing (Stencil does not run the watcher): to try again, set `type` to another value first, or register the type and set it again. Register a type before the editors that use it load.

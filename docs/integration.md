@@ -66,6 +66,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 <km-editor type="notes"></km-editor>
 ```
 
+- **Your own type**: `defineTextType()` checks a definition and lists every problem at once; `registerTextType()` applies the same rules. See [Writing a text type](guides/custom-text-types.md).
 - **`plain` has no toolbar buttons**, so a `<km-toolbar>` connected to a `plain` editor stays hidden (it has the `hidden` attribute and no buttons). A text type brings its own toolbar: that is why the examples register `notes`.
 - **Without a bundler**, `dist/index.js` and `dist/text-types/plain.js` are plain ES modules with only relative imports, so a page can import them from `node_modules/k-meleon/` (`examples/html/types.js`). Put the module that registers before the script of k-meleon, as module scripts run in order.
 - Names are kebab-case; a name registered again replaces the type for the editors that use it from then on; `plain` cannot be replaced. A name nobody registered emits `kmError` (`type-unknown`). The rules of the registry are in the [README](../README.md#text-types).

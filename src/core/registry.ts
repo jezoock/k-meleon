@@ -2,7 +2,12 @@
 // (docs/adr/0005-packaging-and-entry-points.md). KM-05 implements it and exports `registerTextType()`, which registers in
 // the default registry that every `<km-editor>` of the page uses.
 
+import { isDefinedTextType } from './define';
 import type { TextType, TextTypeName } from './text-type';
+import { TEXT_TYPE_NAME } from './text-type-name';
+import { assertTextType } from './validate';
+
+export { TEXT_TYPE_NAME };
 
 /**
  * Loads a text type on demand: `() => import('k-meleon/types/markdown')`. The module gives the type as its default export
@@ -13,7 +18,8 @@ export type TextTypeLoader = () => Promise<TextType | { default: TextType } | Re
 /** The text types of a page. `plain` is always registered. */
 export interface TextTypeRegistry {
   /**
-   * Registers a type, or a loader for a type of that name, loaded when an editor first uses it. Registering a name again
+   * Registers a type, or a loader for a type of that name, loaded when an editor first uses it. A type given as an object is
+   * checked as `defineTextType()` does (a `TextTypeDefinitionError` when it has problems), one given by a loader when loaded. Registering a name again
    * replaces it for the editors that use it from then on (an editor that already uses the old one keeps it until its `type`
    * is set again). The name is kebab-case (`TEXT_TYPE_NAME`), else it throws a `TypeError`; the built-in types (`plain`)
    * cannot be replaced.
@@ -26,7 +32,8 @@ export interface TextTypeRegistry {
   get(name: TextTypeName): TextType | undefined;
   /**
    * The type, loaded once: the loader runs on the first call only, and calls made while it runs share it. Rejects for an
-   * unknown name, a failed load (the loader's error, or a `TypeError` when the module gives no text type of that name):
+   * unknown name, a failed load (the loader's error, a `TypeError` when the module gives no text type of that name, or a
+   * `TextTypeDefinitionError` when the type has problems):
    * a failure is not remembered, the next call runs the loader again.
    */
   load(name: TextTypeName): Promise<TextType>;
@@ -37,10 +44,7 @@ export interface TextTypeRegistry {
 /** The signature of `registerTextType()`, the default registry's `register`. */
 export type RegisterTextType = TextTypeRegistry['register'];
 
-/** The names a text type may have: kebab-case, starting with a letter (`plain`, `screenplay`, `block-builder`). */
-export const TEXT_TYPE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
-
-/** Whether a value has the shape of a text type: a name and a schema (KM-15 validates the rest). */
+/** Whether a value has the shape of a text type: a name and a schema (`assertTextType()` checks the rest). */
 const isTextType = (value: unknown): value is TextType =>
   typeof value === 'object' &&
   value !== null &&
@@ -63,6 +67,12 @@ export const resolveTextType = (name: TextTypeName, loaded: unknown): TextType =
       `The loader of the text type "${name}" gave no text type: expected the type, or a module with it as its default export or as an export named "${camelCase(name)}".`,
     );
   if (type.name !== name) throw new TypeError(`The loader of the text type "${name}" gave the text type "${type.name}".`);
+  return type;
+};
+
+/** The rules of `defineTextType()` for a type that was not made by it; one that was is already checked. */
+const check = (type: TextType): TextType => {
+  if (!isDefinedTextType(type)) assertTextType(type);
   return type;
 };
 
@@ -97,6 +107,7 @@ export const createTextTypeRegistry = (builtIns: readonly TextType[] = []): Text
     } else {
       if (!isTextType(first)) throw new TypeError('A text type needs a name and a schema.');
       checkName(first.name);
+      check(first);
       entries.set(first.name, { type: first });
     }
   }
@@ -110,7 +121,7 @@ export const createTextTypeRegistry = (builtIns: readonly TextType[] = []): Text
     // The loader may throw, or return something that is not a promise: both are a failed load.
     const loading = Promise.resolve()
       .then(loader)
-      .then(loaded => resolveTextType(name, loaded))
+      .then(loaded => check(resolveTextType(name, loaded)))
       .then(
         type => {
           // Registered again while it loaded: those who asked got this one, the new registration is not touched.

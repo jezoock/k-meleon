@@ -63,6 +63,58 @@ const parse = (expression: string, names: ContentNames): Ast => {
   return tokens.length ? parseChoice() : { kind: 'seq', items: [] };
 };
 
+/**
+ * What is wrong with a content expression, or `undefined`: the parser above is lenient (the readers never throw), the engine's is
+ * not. `resolve` gives the nodes of a name or a group, and nothing for a name the schema does not have.
+ */
+export const contentExpressionProblem = (expression: string, names: ContentNames): string | undefined => {
+  const tokens = expression.match(/\w+|[^\w\s]/g) ?? [];
+  let index = 0;
+  let problem: string | undefined;
+  const fail = (reason: string) => {
+    problem ??= reason;
+    index = tokens.length;
+  };
+  const choice = (): void => {
+    sequence();
+    while (tokens[index] === '|') {
+      index++;
+      sequence();
+    }
+  };
+  const sequence = (): void => {
+    let count = 0;
+    while (index < tokens.length && tokens[index] !== ')' && tokens[index] !== '|') {
+      item();
+      count++;
+    }
+    if (!count) fail('has an empty alternative or group');
+  };
+  const item = (): void => {
+    const token = tokens[index++];
+    if (token === '(') {
+      choice();
+      if (tokens[index] === ')') index++;
+      else fail('has a "(" that is not closed');
+    } else if (!/^\w+$/.test(token)) fail(`has an unexpected "${token}"`);
+    else if (!names.resolve(token).length) fail(`names "${token}", which is no node or group of the schema`);
+    for (;;) {
+      const next = tokens[index];
+      if (next === '*' || next === '+' || next === '?') index++;
+      else if (next === '{') {
+        const range = /^\{(\d+)(,(\d*))?\}/.exec(tokens.slice(index).join(''));
+        if (!range || (range[3] && Number(range[3]) < Number(range[1]))) return fail('has a repetition that is not {n}, {n,} or {n,m}');
+        while (tokens[index] !== '}') index++;
+        index++;
+      } else return;
+    }
+  };
+  if (!tokens.length) return undefined;
+  choice();
+  if (index < tokens.length) fail(`has an unexpected "${tokens[index]}"`);
+  return problem;
+};
+
 /** A nondeterministic automaton: edges by node name (`null`: an empty edge). */
 class Nfa {
   readonly edges: { name: string | null; to: number }[][] = [];
