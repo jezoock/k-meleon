@@ -532,11 +532,14 @@ export class EditorEngine {
     const spec = this.commands.get(command);
     const prompt = spec?.prompt;
     if (!prompt || !this.editable) return undefined;
-    const given = prompt.fields.filter(field => hasValue(args?.[field.name]));
-    if (given.length > 0 && !prompt.fields.some(field => field.required && !hasValue(args?.[field.name]))) return undefined;
+    const { selection } = this.state;
+    // The fields of this place: some are asked only where the command inserts text.
+    const asked = prompt.fields.filter(field => !field.atCaretOutside || (selection.empty && !markAtSelection(this.state, field.atCaretOutside)));
+    const given = asked.filter(field => hasValue(args?.[field.name]));
+    if (given.length > 0 && !asked.some(field => field.required && !hasValue(args?.[field.name]))) return undefined;
     if (!this.canExec(command, args)) return undefined;
     let editing = false;
-    const fields = prompt.fields.map(field => {
+    const fields = asked.map(field => {
       const mark = field.from ? markAtSelection(this.state, field.from.mark) : undefined;
       const stored = mark?.attrs[field.from?.attr ?? field.name];
       if (mark) editing = true;

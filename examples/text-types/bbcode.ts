@@ -186,9 +186,15 @@ export const bbcode = defineTextType({
     {
       id: 'link',
       label: 'link',
-      run: [{ op: 'addMark', mark: 'link', extend: true }],
+      run: [{ op: 'addMark', mark: 'link', extend: true, insert: { text: 'text', fallback: 'href' } }],
       isActive: { mark: 'link' },
-      prompt: { fields: [{ name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } }], remove: { command: 'unlink', label: 'removeLink' } },
+      prompt: {
+        fields: [
+          { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+          { name: 'text', label: 'text', kind: 'text', atCaretOutside: 'link' },
+        ],
+        remove: { command: 'unlink', label: 'removeLink' },
+      },
     },
     { id: 'unlink', label: 'removeLink', run: [{ op: 'removeMark', mark: 'link', extend: true }] },
     { id: 'blockquote', label: 'blockquote', run: [{ op: 'toggleWrap', block: 'blockquote' }] },
@@ -204,6 +210,7 @@ export const bbcode = defineTextType({
     'Mod-u': 'underline',
     'Mod-Shift-x': 'strike',
     'Mod-k': 'link',
+    'Alt-Shift-k': 'unlink',
     'Mod-Shift-b': 'blockquote',
     'Mod-Alt-c': 'code-block',
     'Mod-Shift-8': 'bullet-list',

@@ -4,7 +4,7 @@
 // steps are added to the transaction: the operations of a command stay one transaction, one undo step.
 
 import { Fragment, NodeRange, Slice } from 'prosemirror-model';
-import type { MarkType, Node, NodeType, ResolvedPos, Schema } from 'prosemirror-model';
+import type { Mark, MarkType, Node, NodeType, ResolvedPos, Schema } from 'prosemirror-model';
 import { setBlockType, toggleMark } from 'prosemirror-commands';
 import { liftListItem as liftOutOfList, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { EditorState, Selection, TextSelection } from 'prosemirror-state';
@@ -142,13 +142,27 @@ const markRun = (tr: Transaction, type: MarkType): { from: number; to: number } 
   return { from, to };
 };
 
-/** Adds a mark to the selection, or to what is typed next at a caret; with `extend`, to the whole run around the caret. */
-const addMark = (tr: Transaction, type: MarkType, attrs: Attrs | null, extend = false): boolean => {
+/** Inserts at the caret a text that has the mark, with the marks typed text would get; `false` without a text, or where the mark cannot be. */
+const insertMarked = (tr: Transaction, mark: Mark, text: unknown): boolean => {
+  const line = typeof text === 'string' ? text.replace(/[\r\n]+/g, ' ') : '';
+  if (!line.trim()) return false;
+  const marks = mark.addToSet(tr.storedMarks ?? tr.selection.$from.marks());
+  // A mark that excludes it (inline code) is there.
+  if (!mark.isInSet(marks)) return false;
+  tr.replaceSelectionWith(tr.doc.type.schema.text(line, marks), false);
+  return true;
+};
+
+/**
+ * Adds a mark to the selection, or to what is typed next at a caret; with `extend`, to the whole run around the caret, and,
+ * at a caret outside one, to the text `insert` gives (none: nothing).
+ */
+const addMark = (tr: Transaction, type: MarkType, attrs: Attrs | null, extend = false, insert?: unknown): boolean => {
   if (!markApplies(tr, type)) return false;
   const mark = type.create(attrs);
   if (extend && tr.selection.empty) {
     const run = markRun(tr, type);
-    if (!run) return false;
+    if (!run) return insertMarked(tr, mark, insert);
     tr.addMark(run.from, run.to, mark);
     return true;
   }
@@ -391,7 +405,9 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
       if (operation.op === 'removeMark') return removeMark(tr, type, operation.extend);
       const attrs = withArgs(operation.attrs, args);
       if (!creatable(type, attrs)) return false;
-      return operation.op === 'addMark' ? addMark(tr, type, attrs, operation.extend) : runCommand(tr, toggleMark(type, attrs, { removeWhenPresent: false }));
+      if (operation.op !== 'addMark') return runCommand(tr, toggleMark(type, attrs, { removeWhenPresent: false }));
+      const { insert } = operation;
+      return addMark(tr, type, attrs, operation.extend, insert && (args?.[insert.text] || args?.[insert.fallback]));
     }
     case 'setBlock':
     case 'toggleBlock': {

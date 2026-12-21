@@ -267,9 +267,15 @@ export const createWiki = ({ linkBase = '/wiki/' }: WikiOptions = {}) => {
       {
         id: 'link',
         label: 'link',
-        run: [{ op: 'addMark', mark: 'link', extend: true }],
+        run: [{ op: 'addMark', mark: 'link', extend: true, insert: { text: 'text', fallback: 'href' } }],
         isActive: { mark: 'link' },
-        prompt: { fields: [{ name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } }], remove: { command: 'unlink', label: 'removeLink' } },
+        prompt: {
+          fields: [
+            { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+            { name: 'text', label: 'text', kind: 'text', atCaretOutside: 'link' },
+          ],
+          remove: { command: 'unlink', label: 'removeLink' },
+        },
       },
       { id: 'unlink', label: 'removeLink', run: [{ op: 'removeMark', mark: 'link', extend: true }] },
       { id: 'paragraph', label: 'paragraph', run: [{ op: 'setBlock', block: 'paragraph' }] },
@@ -285,6 +291,7 @@ export const createWiki = ({ linkBase = '/wiki/' }: WikiOptions = {}) => {
       'Mod-b': 'bold',
       'Mod-i': 'italic',
       'Mod-k': 'link',
+      'Alt-Shift-k': 'unlink',
       'Mod-Alt-0': 'paragraph',
       'Mod-Alt-2': 'heading-2',
       'Mod-Alt-3': 'heading-3',

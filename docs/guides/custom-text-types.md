@@ -190,10 +190,14 @@ A command that needs a value declares a `prompt`. Run from the toolbar, a key or
 {
   id: 'link',
   label: 'link',
-  run: [{ op: 'addMark', mark: 'link', extend: true }], // `extend`: at a caret in a link, edit all of it
+  // `extend`: at a caret in a link, edit all of it. `insert`: at a caret outside one, insert `text` (else the URL) as a link.
+  run: [{ op: 'addMark', mark: 'link', extend: true, insert: { text: 'text', fallback: 'href' } }],
   isActive: { mark: 'link' },
   prompt: {
-    fields: [{ name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } }],
+    fields: [
+      { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+      { name: 'text', label: 'text', kind: 'text', atCaretOutside: 'link' }, // asked only where text is inserted
+    ],
     remove: { command: 'unlink', label: 'removeLink' },
   },
 },
@@ -264,7 +268,7 @@ The definition of the text type "My Markup" has 9 problems:
 - A link with an unsafe URL keeps its text and loses the link.
 - A backslash escapes: `\[b]` is the text `[b]`, and `\\[b]` a backslash before a bold tag. `escapes.text` of the syntax reads it, and writes a `\` or `[` as such where it must; the small `codec.serialize` escapes all the text that looks like a known tag, as the rules alone do not know that the codec reads tags in any case and block tags in the middle of a line. In `[code]` nothing is escaped, so code cannot hold the text `[/code]`.
 
-Keys: `Mod-b`, `Mod-i`, `Mod-u`, `Mod-Shift-x` (strike), `Mod-k` (link), `Mod-Shift-b` (quote), `Mod-Alt-c` (code), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).
+Keys: `Mod-b`, `Mod-i`, `Mod-u`, `Mod-Shift-x` (strike), `Mod-k` (link), `Alt-Shift-k` (remove link), `Mod-Shift-b` (quote), `Mod-Alt-c` (code), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).
 
 ## Example: a wiki syntax
 
@@ -281,4 +285,4 @@ registerTextType(createWiki({ linkBase: 'https://wiki.example.com/' }));
 
 Text that would read as markup is written with character references (`&#91;`), as wiki text does. The lines of a paragraph are joined by a space. Templates, tables, images and the other features of MediaWiki are not supported: they stay text.
 
-Keys: `Mod-b`, `Mod-i`, `Mod-k` (link), `Mod-Alt-0` (paragraph), `Mod-Alt-2` and `Mod-Alt-3` (headings), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).
+Keys: `Mod-b`, `Mod-i`, `Mod-k` (link), `Alt-Shift-k` (remove link), `Mod-Alt-0` (paragraph), `Mod-Alt-2` and `Mod-Alt-3` (headings), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).

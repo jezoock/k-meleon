@@ -153,16 +153,18 @@ const commands = [
   { id: 'strike', label: 'strike', run: [{ op: 'toggleMark', mark: 'strike' }] },
   { id: 'code', label: 'code', run: [{ op: 'toggleMark', mark: 'code' }] },
   // `exec('link', { href, title })`: the arguments become the attributes of the mark, which replaces the link that is there (a link is
-  // edited, not toggled: `unlink` removes it); a caret inside a link acts on the whole link. From the interface (a button, `Mod-k`),
+  // edited, not toggled: `unlink` removes it); a caret inside a link acts on the whole link, and a caret outside one, with
+  // nothing selected, inserts a linked text: `text`, else the URL. From the interface (a button, `Mod-k`),
   // without the arguments, a prompt asks for them, with the values of the link under the selection (`from`).
   {
     id: 'link',
     label: 'link',
-    run: [{ op: 'addMark', mark: 'link', extend: true }],
+    run: [{ op: 'addMark', mark: 'link', extend: true, insert: { text: 'text', fallback: 'href' } }],
     isActive: { mark: 'link' },
     prompt: {
       fields: [
         { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+        { name: 'text', label: 'text', kind: 'text', atCaretOutside: 'link' },
         { name: 'title', label: 'title', kind: 'text', from: { mark: 'link' } },
       ],
       remove: { command: 'unlink', label: 'removeLink' },
@@ -189,6 +191,7 @@ const keymap = {
   'Mod-Shift-x': 'strike',
   'Mod-e': 'code',
   'Mod-k': 'link',
+  'Alt-Shift-k': 'unlink',
   'Mod-Alt-0': 'paragraph',
   'Mod-Alt-1': 'heading-1',
   'Mod-Alt-2': 'heading-2',
