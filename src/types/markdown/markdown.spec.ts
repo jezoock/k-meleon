@@ -57,14 +57,16 @@ describe('the Markdown type', () => {
 
   it('links: the link command sets the link mark with the arguments it is given, and asks for them with a prompt', () => {
     const link = (markdown.commands ?? []).find(command => command.id === 'link');
-    expect(link?.run).toEqual([{ op: 'addMark', mark: 'link', extend: true }]);
+    expect(link?.run).toEqual([{ op: 'addMark', mark: 'link', extend: true, insert: { text: 'text', fallback: 'href' } }]);
     expect(link?.prompt?.fields).toEqual([
       { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+      { name: 'text', label: 'text', kind: 'text', atCaretOutside: 'link' },
       { name: 'title', label: 'title', kind: 'text', from: { mark: 'link' } },
     ]);
     expect(link?.prompt?.remove).toEqual({ command: 'unlink', label: 'removeLink' });
     expect((markdown.commands ?? []).find(command => command.id === 'unlink')?.run).toEqual([{ op: 'removeMark', mark: 'link', extend: true }]);
     expect(markdown.keymap?.['Mod-k']).toBe('link');
+    expect(markdown.keymap?.['Alt-Shift-k']).toBe('unlink');
   });
 
   describe('values', () => {

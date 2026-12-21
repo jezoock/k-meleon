@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import type { KmDocument, ModeChangeDetail, SelectionChangeDetail, TextTypeName } from '../../core';
+import type { KmDocument, ModeChangeDetail, SelectionChangeDetail, TextType, TextTypeName } from '../../core';
 import { registerTextType } from '../../default-registry';
 import { markdown as markdownType } from '../../types/markdown';
 import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
@@ -132,6 +132,42 @@ describe('the source view', () => {
       expect(html(editor)).toBe('<p>a **b**</p>');
       const states = await editor.getCommandStates(['toggle-source']);
       expect(states['toggle-source']).toEqual({ enabled: false, active: false, toggle: true });
+    });
+
+    it('tells a host that mirrors mode that the source view is refused, at the start and later', async () => {
+      const events = record(['kmModeChange']);
+      registered.push(events.stop);
+      // What a two-way binding does: it follows the event.
+      let mirrored = 'source';
+      const follow = (event: Event) => (mirrored = (event as CustomEvent<ModeChangeDetail>).detail.mode);
+      document.addEventListener('kmModeChange', follow);
+      registered.push(() => document.removeEventListener('kmModeChange', follow));
+
+      const editor = await mount<Editor>('<km-editor mode="source" value="a"></km-editor>');
+      expect(editor.mode).toBe('rich');
+      expect(mirrored).toBe('rich');
+      expect(events.events).toEqual(['kmModeChange:rich>rich']);
+
+      mirrored = 'source';
+      editor.mode = 'source';
+      await vi.waitFor(() => expect(mirrored).toBe('rich'));
+      expect(editor.mode).toBe('rich');
+      expect(events.events).toEqual(['kmModeChange:rich>rich', 'kmModeChange:rich>rich']);
+    });
+
+    it('tells of a refusal once a type that was loading has no source view', async () => {
+      let resolve: (type: TextType) => void = () => undefined;
+      const name = 'km-source-test-no-view';
+      registerTextType(name, () => new Promise(done => (resolve = done)));
+      const events = record(['kmModeChange']);
+      registered.push(events.stop);
+      const editor = await mount<Editor>(`<km-editor type="${name}" mode="source"></km-editor>`);
+      // Still loading: the type that arrives may have a source view.
+      expect(editor.mode).toBe('source');
+      expect(events.events).toEqual([]);
+      resolve({ ...markdownType, name, sourceView: false });
+      await vi.waitFor(() => expect(events.events).toEqual(['kmModeChange:rich>rich']));
+      expect(editor.mode).toBe('rich');
     });
 
     it('gives the typed source back as the value, and emits kmModeChange', async () => {
@@ -344,7 +380,25 @@ describe('the source view', () => {
       expect(textBeforeCaret(editor)).toBe('One');
       await editor.exec('toggle-source');
       await nextFrame();
-      expect(textBeforeCaret(editor)).toBe('# One\n\n');
+      expect(textBeforeCaret(editor)).toBe('# One\n\n## ');
+    });
+
+    it.each([
+      ['a repeated word after a URL that has it', '[docs](/the) the| the'],
+      ['a letter of bold text that the markup does not have', '**bo|ld** bold'],
+      ['an escaped character', 'a \\*| b'],
+      ['a numbered list item', '1. 1 ap|ple\n2. 2 pears'],
+      ['the text of a link', '[li|nk](http://link.example/link) link'],
+    ])('keeps the caret, both ways: %s', async (_name, marked) => {
+      const source = marked.replace('|', '');
+      const editor = await markdownEditor(source, 'mode="source"');
+      await editor.setFocus({ at: 'start' });
+      await userEvent.keyboard('{ArrowRight}'.repeat(marked.indexOf('|')));
+      await editor.exec('toggle-source');
+      await nextFrame();
+      await editor.exec('toggle-source');
+      await nextFrame();
+      expect(textBeforeCaret(editor)).toBe(source.slice(0, marked.indexOf('|')));
     });
 
     it('goes to the start when nothing before it is in the text, and keeps a selection as one', async () => {

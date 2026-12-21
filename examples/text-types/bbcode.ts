@@ -3,10 +3,11 @@
 // what rules cannot say: tags are read whatever their case, and block tags anywhere on a line.
 //
 // The canonical form written: lowercase tags, block tags on their own lines, `[url=…]…[/url]` for every link.
+// A backslash escapes: `\[b]` is the text `[b]`, and `\\` a backslash before it. Text that looks like a tag is written so.
 // Guide: docs/guides/custom-text-types.md
 
 import { defineTextType } from 'k-meleon';
-import type { CodecContext } from 'k-meleon';
+import type { CodecContext, KmDocument, KmNode } from 'k-meleon';
 
 /** The start of a tag: its value and `]` are found by `tagsOf()`, which a regex could only do by scanning ahead from every `[`. */
 const TAG = /\[(\/?)(b|i|u|s|url|quote|code|list|\*)(?=[=\]])/gi;
@@ -34,8 +35,12 @@ function* tagsOf(source: string) {
     const from = match.index + start.length;
     const close = bracket(from);
     if (close === source.length || lineEnd(from) < close) continue;
-    tag.lastIndex = close + 1;
-    yield { index: match.index, end: close + 1, slash, name: name.toLowerCase(), value: source.slice(from, close) };
+    // After an odd number of backslashes the `[` is escaped: text, not a tag (but in code, where nothing is escaped).
+    let backslashes = 0;
+    while (source[match.index - backslashes - 1] === '\\') backslashes++;
+    const escaped = backslashes % 2 === 1;
+    if (!escaped || name.toLowerCase() === 'code') tag.lastIndex = close + 1;
+    yield { index: match.index, end: close + 1, escaped, slash, name: name.toLowerCase(), value: source.slice(from, close) };
   }
 }
 
@@ -68,8 +73,8 @@ const normalize = (input: string): string => {
   const newLine = () => {
     if (!blank) write('\n');
   };
-  for (const { index, end, slash, name, value } of tagsOf(source)) {
-    if (inCode && !(slash && name === 'code')) continue;
+  for (const { index, end, escaped, slash, name, value } of tagsOf(source)) {
+    if (inCode ? !(slash && name === 'code') : escaped) continue;
     append(source.slice(last, index));
     last = end;
     const written = `[${slash}${name}${value}]`;
@@ -93,6 +98,27 @@ const normalize = (input: string): string => {
   append(source.slice(last));
   return out;
 };
+
+/** A run of backslashes, and the `[` that would start a tag after it, in any case. */
+const LITERAL = /\\*(\[(?=\/?(?:b|i|u|s|url|quote|code|list|\*)[=\]]))?/gi;
+/** Stand for an escaped `[` and backslash while the rules write the rest: characters no text has (Unicode noncharacters). */
+const BRACKET = '\uFDD0';
+const BACKSLASH = '\uFDD1';
+
+/**
+ * A copy of a document where the text that would read back as a tag stands for its escaped form. The rules alone would not
+ * escape all of it: `normalize()` reads tags in any case, and block tags in the middle of a line. Code is left as it is.
+ */
+const protect = <N extends KmDocument | KmNode>(node: N): N => {
+  if ('text' in node) {
+    const text = node.text.replace(LITERAL, (run: string, bracket?: string) => (bracket ? BACKSLASH.repeat(run.length - 1) + BRACKET : run));
+    return { ...node, text };
+  }
+  if (node.type === 'codeBlock' || !('content' in node) || !node.content) return node;
+  return { ...node, content: node.content.map(protect) };
+};
+
+const escapeLiterals = (written: string): string => written.split(BRACKET).join('\\[').split(BACKSLASH).join('\\\\');
 
 const url = { type: 'string', format: 'url' } as const;
 
@@ -121,6 +147,8 @@ export const bbcode = defineTextType({
   syntax: {
     defaultBlock: 'paragraph',
     blockSeparator: '\n',
+    // `\[b]` is the text `[b]`, not a tag: a `[` or a `\` is escaped where it would be read as syntax.
+    escapes: { text: { prefix: { char: '\\', chars: '\\[' } } },
     blocks: [
       {
         kind: 'template',
@@ -148,6 +176,7 @@ export const bbcode = defineTextType({
   },
   codec: {
     parse: (source: string, context: CodecContext) => context.syntax!.parse(normalize(source)),
+    serialize: (document: KmDocument, context: CodecContext) => escapeLiterals(context.syntax!.serialize(protect(document))),
   },
   commands: [
     { id: 'bold', label: 'bold', run: [{ op: 'toggleMark', mark: 'bold' }] },
@@ -157,9 +186,15 @@ export const bbcode = defineTextType({
     {
       id: 'link',
       label: 'link',
-      run: [{ op: 'addMark', mark: 'link', extend: true }],
+      run: [{ op: 'addMark', mark: 'link', extend: true, insert: { text: 'text', fallback: 'href' } }],
       isActive: { mark: 'link' },
-      prompt: { fields: [{ name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } }], remove: { command: 'unlink', label: 'removeLink' } },
+      prompt: {
+        fields: [
+          { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+          { name: 'text', label: 'text', kind: 'text', atCaretOutside: 'link' },
+        ],
+        remove: { command: 'unlink', label: 'removeLink' },
+      },
     },
     { id: 'unlink', label: 'removeLink', run: [{ op: 'removeMark', mark: 'link', extend: true }] },
     { id: 'blockquote', label: 'blockquote', run: [{ op: 'toggleWrap', block: 'blockquote' }] },
@@ -175,6 +210,7 @@ export const bbcode = defineTextType({
     'Mod-u': 'underline',
     'Mod-Shift-x': 'strike',
     'Mod-k': 'link',
+    'Alt-Shift-k': 'unlink',
     'Mod-Shift-b': 'blockquote',
     'Mod-Alt-c': 'code-block',
     'Mod-Shift-8': 'bullet-list',

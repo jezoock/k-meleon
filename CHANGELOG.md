@@ -11,10 +11,21 @@ All notable changes to this project are documented in this file. The format foll
 - Printing a screenplay on A4 or US Letter (KM-21): a deterministic paginator with the metrics of the trade, `(MORE)` and `(CONT'D)`, scene numbers, the title page; `print()` and `printLayout()` on `<km-editor>`, a "Print…" menu, and `TextType.print` for any text type ([ADR 0003](docs/adr/0003-text-type-contract.md), amendments of KM-21).
 - Courier Prime with an optional stylesheet, `k-meleon/fonts/courier-prime.css`.
 - The engine implements `behaviors.blockFlow` and `behaviors.uppercase` of a text type; input rules take `keep` and `atEnd`, and a `setBlock` rule may make a leaf block.
-- `PromptField.from` may read its value from the current block.
+- `PromptField.from` may read its value from the current block, and `CommandSpec.keepsContent` keeps the button of a command that changes nothing (print) available in a read-only editor and in the source view.
+- A French label table, `k-meleon/labels/fr` (`editor.labels = fr`), an entry point of its own, for the standard vocabulary, the editor's messages and the built-in types; the guide [docs/guides/localization.md](docs/guides/localization.md) says how labels resolve and how to write another language (KM-24).
+- A link without a selection (KM-24): the `link` command is available at a caret, its dialog also asks for the text (the URL by default) and inserts a linked text; `addMark` takes `insert`, and a prompt field `atCaretOutside` ([ADR 0003](docs/adr/0003-text-type-contract.md) amendments).
+- `Alt-Shift-k` runs `unlink` in Markdown and in the BBCode and wiki examples, and the tooltip of its button shows it (KM-24).
+- The BBCode example reads and writes escaped tags: `\[b]` is the text `[b]` (KM-24).
+
+### Changed
+
+- `defineTextType()` also copies and freezes the arrays and plain objects of `codec`, `plugins` and `highlight`, so that nothing that was checked can change; state that changes belongs in a closure or an instance of a class (KM-24).
+- `exec('link', { href })` with a caret outside a link inserts the URL as a linked text, where it returned `false` (KM-24).
+- A `mode="source"` refused by a type without a source view emits `kmModeChange`, with `mode` and `previousMode` both `rich`, so that a host that mirrors `mode` stays in sync (KM-24).
 
 ### Fixed
 
+- Switching between the rich view and the source view keeps the caret at the same place of the text, in marks, links, after escapes and list or heading prefixes, and among repeated words; at the start of a heading or list item, it now goes after the prefix (KM-24).
 - Screenplay: a character cue that ended in escaped text could be written differently at each save; Enter with a selection, or at the start of a block, could put action between a character and its dialogue.
 
 ## [0.1.0] - 2026-12-21

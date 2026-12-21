@@ -202,58 +202,15 @@ With `'auto'`, the count goes on from a number of the value: `#7#` is followed b
 
 ## Labels
 
-The labels of the type are English. An application translates them with the `labels` property of the editor (or of the toolbar). `more` and `continued` are printed: they come from the `labels` of the editor. In French:
+The labels of the type are English. The French table of the package has them all ([localization](../guides/localization.md)):
 
 ```js
-editor.labels = {
-  element: 'Élément',
-  sceneHeading: 'Intitulé de scène',
-  action: 'Action',
-  character: 'Personnage',
-  parenthetical: 'Didascalie',
-  dialogue: 'Dialogue',
-  transition: 'Transition',
-  lyrics: 'Paroles',
-  centered: 'Centré',
-  section: 'Section',
-  section1: 'Section',
-  section2: 'Sous-section',
-  section3: 'Sous-sous-section',
-  synopsis: 'Synopsis',
-  note: 'Note',
-  boneyard: 'Texte écarté',
-  pageBreak: 'Saut de page',
-  titleField: 'Champ de la page de titre',
-  titlePage: 'Page de titre',
-  titleTitle: 'Titre',
-  titleCredit: 'Mention',
-  titleAuthor: 'Auteur',
-  titleSource: 'Source',
-  titleDraftDate: 'Date de la version',
-  titleContact: 'Contact',
-  titleCopyright: 'Droits',
-  dualDialogue: 'Dialogue simultané',
-  sceneNumber: 'Numéro de scène…',
-  sceneNumberField: 'Numéro de scène',
-  inlineNote: 'Note dans la ligne',
-  inlineBoneyard: 'Écarter la sélection',
-  print: 'Imprimer…',
-  printLetter: 'US Letter',
-  printA4: 'A4',
-  // In the printed pages.
-  more: '(À SUIVRE)',
-  continued: '(SUITE)',
-  bold: 'Gras',
-  italic: 'Italique',
-  underline: 'Souligné',
-  hardBreak: 'Saut de ligne',
-  formatting: 'Mise en forme',
-  undo: 'Annuler',
-  redo: 'Rétablir',
-  toggleSource: 'Code source',
-  leaveEditorHint: 'Appuyez sur Échap, puis Tab pour quitter l’éditeur.',
-};
+import fr from 'k-meleon/labels/fr';
+
+editor.labels = fr;
 ```
+
+`more` and `continued` are printed on the pages (`(À SUIVRE)` and `(SUITE)` in French): `print()` takes them from the `labels` of the editor. An application can replace any of them: `editor.labels = { ...fr, sceneHeading: 'En-tête de scène' }`.
 
 ## Look
 

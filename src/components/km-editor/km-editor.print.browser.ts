@@ -171,6 +171,16 @@ describe('printing a screenplay', () => {
     expect((await editor.printLayout())?.pages[0].lines[0].runs[0].text).toBe('INT. NEW');
   });
 
+  it('prints the French labels of the package', async () => {
+    const editor = await editorOf('screenplay', `BOB\n${'Words.\n'.repeat(80)}`);
+    // A variable, so that the type check does not look for the file of the build.
+    const table = '/dist/labels/fr.js';
+    editor.labels = ((await import(/* @vite-ignore */ table)) as { default: Record<string, string> }).default;
+    const text = (await editor.printLayout())?.fragment.textContent;
+    expect(text).toContain('(À SUIVRE)');
+    expect(text).toContain('BOB (SUITE)');
+  });
+
   it('treats the text as text', async () => {
     const editor = await editorOf('screenplay', '<img src=x onerror=alert(1)>');
     const preview = await editor.printLayout();

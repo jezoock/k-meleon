@@ -119,6 +119,8 @@ editor.addEventListener('kmInput', onInput as EventListener);
 
 It follows the text type, the selection, `readonly` and `disabled`; a click runs the command and leaves the focus in the editor. Icons are those of dot-stash (the stylesheet of the page needs no change: the toolbar writes the icons it uses). `layout="auto"` (default) becomes a one-row, 44 px touch toolbar on a touch screen or when it is narrow; `layout="mobile"` and `layout="desktop"` force one. `dock="keyboard"` fixes it above the on-screen keyboard while the editor has the focus on a touch screen. The toolbar of `plain` has undo and redo; Markdown's has the link, which opens a dialog (`Mod-k` too, with or without a toolbar). See [the readme of km-toolbar](src/components/km-toolbar/readme.md) and [Prompts](src/components/km-editor/readme.md#prompts).
 
+The English texts can be replaced by a French table that ships with the package, `import fr from 'k-meleon/labels/fr'` then `editor.labels = fr`; see [Localization](docs/guides/localization.md), which also says how to write another language.
+
 ### Source view and conversion
 
 `mode="source"` (or the `toggle-source` command, which the toolbar of Markdown has as a button) shows the value as plain text, to edit it as typed; going back reads it, as one undo step. `plain` has no source view: its text is its source.

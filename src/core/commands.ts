@@ -33,9 +33,11 @@ export type EditOperation =
   /**
    * Adds the mark to the selection (replacing the mark of this type that is there, so that a link can be edited), or to what is
    * typed next at a caret. With `extend`, a caret inside a run of text that has the mark acts on the whole run (the link under the
-   * caret), and a caret anywhere else does nothing (`false`).
+   * caret), and a caret anywhere else does nothing (`false`), unless there is `insert`: there it inserts a text that has the
+   * mark, the argument named `insert.text`, else the argument named `insert.fallback` (a link without a selection: its text,
+   * else its URL).
    */
-  | { op: 'addMark'; mark: string; attrs?: Attrs; extend?: boolean }
+  | { op: 'addMark'; mark: string; attrs?: Attrs; extend?: boolean; insert?: { text: string; fallback: string } }
   /** Removes the mark from the selection, or from what is typed next at a caret; `extend` as for `addMark`. */
   | { op: 'removeMark'; mark: string; extend?: boolean }
   /** Makes the selected textblocks of this type (a heading). */
@@ -70,6 +72,8 @@ export interface PromptField {
   kind: PromptFieldKind;
   /** The command cannot run without a value. Default `false`: an empty value leaves the argument out. */
   required?: boolean;
+  /** Asked only where the command inserts text: at a caret, with nothing selected, outside this mark (the text of a new link). */
+  atCaretOutside?: string;
   /**
    * Where the current value comes from: the attribute `attr` (default `name`) of the mark, when the selection is in it, or
    * of the selected textblock, when it is of this block type.
