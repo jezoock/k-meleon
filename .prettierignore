@@ -13,3 +13,7 @@ src/components/**/readme.md
 # The examples: the packed archive and the Angular cache (their dist/ is ignored above)
 examples/.pack/
 .angular/
+
+# The examples built for the website, and the website
+dist-site/
+site/dist/

@@ -1,0 +1,140 @@
+// Smoke test of the website (npm run test:site, after npm run build:site): serves site/dist as a static host would, under a
+// sub-path (/k-meleon/, like GitHub Pages), and opens it in Chromium. It checks that the playground upgrades <km-editor>, that
+// typing changes the value panel and the log, that the states and the form work, that the landing page and the published
+// examples load, and that no console error, page error or failed request appears.
+//
+//   node scripts/test-site.mjs [--dir site/dist]
+//
+// PLAYWRIGHT_CHROMIUM_EXECUTABLE: a Chromium of the machine, instead of the one `npx playwright install chromium` downloads.
+
+import assert from 'node:assert/strict';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const args = process.argv.slice(2);
+const directory = resolve(root, args.includes('--dir') ? args[args.indexOf('--dir') + 1] : 'site/dist');
+const PREFIX = '/k-meleon';
+
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+let server;
+let base;
+let browser;
+before(async () => {
+  assert.ok(existsSync(join(directory, 'index.html')), `${directory} has no index.html: run npm run build:site`);
+  server = createServer((request, response) => {
+    const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+    // No icon: the site has none, and a 404 would show in the console.
+    if (pathname.endsWith('/favicon.ico')) {
+      response.writeHead(204).end();
+      return;
+    }
+    if (!pathname.startsWith(`${PREFIX}/`)) {
+      response.writeHead(404).end('Not found');
+      return;
+    }
+    let file = normalize(join(directory, pathname.slice(PREFIX.length)));
+    if (!file.startsWith(directory + sep) && file !== directory) file = '';
+    if (file && existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+    if (!file || !existsSync(file)) {
+      response.writeHead(404).end('Not found');
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
+    createReadStream(file).pipe(response);
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  base = `http://127.0.0.1:${server.address().port}${PREFIX}/`;
+  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+});
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+/** Opens a page of the site and collects what must stay empty. */
+const open = async path => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const problems = [];
+  page.on('console', message => message.type() === 'error' && problems.push(`console: ${message.text()}`));
+  page.on('pageerror', error => problems.push(`pageerror: ${error.message}`));
+  page.on('requestfailed', request => problems.push(`requestfailed: ${request.url()}`));
+  page.on('response', response => response.status() >= 400 && problems.push(`${response.status()}: ${response.url()}`));
+  await page.goto(base + path);
+  return { page, problems, close: () => context.close() };
+};
+
+const ready = page => page.waitForFunction(() => customElements.get('km-editor') && document.querySelector('km-editor .km-editor__content'));
+
+describe('website', () => {
+  it('the playground upgrades the editor, follows typing and the controls, and logs no error', async () => {
+    const { page, problems, close } = await open('playground/');
+    await ready(page);
+
+    // The editor is upgraded: a textbox, with the sample text, as Markdown (its toolbar has buttons).
+    const content = page.locator('#editor .km-editor__content');
+    assert.equal(await content.getAttribute('role'), 'textbox');
+    await page.waitForFunction(() => document.querySelector('#editor km-toolbar button'));
+    assert.match(await page.locator('#value').textContent(), /^# k-meleon/);
+
+    // Typing changes the value panel and the log.
+    await content.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('Typed by the test');
+    assert.match(await page.locator('#value').textContent(), /Typed by the test$/m);
+    assert.match(await page.locator('#log li').first().textContent(), /^kmInput/);
+    assert.equal(await page.locator('#editor').evaluate(editor => editor.value.includes('Typed by the test')), true);
+
+    // The type switch emits kmTypeChange.
+    await page.selectOption('#type', 'plain');
+    await page.waitForFunction(() => [...document.querySelectorAll('#log li')].some(item => item.textContent.startsWith('kmTypeChange')));
+
+    // readonly and disabled.
+    await page.check('#readonly');
+    await page.waitForFunction(() => document.querySelector('#editor .km-editor__content')?.getAttribute('aria-readonly') === 'true');
+    await page.uncheck('#readonly');
+    await page.check('#disabled');
+    await page.waitForFunction(() => document.querySelector('#editor .km-editor__content')?.getAttribute('aria-disabled') === 'true');
+    await page.uncheck('#disabled');
+
+    // Dark mode: the class of the site, and the same state as the toggle of the header.
+    await page.check('#dark');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('km-theme-dark')), true);
+    assert.equal(await page.getAttribute('#theme-toggle', 'aria-pressed'), 'true');
+
+    // The form: required blocks an empty submit, then the form data shows the value.
+    await page.click('#form button[type=submit]');
+    assert.match(await page.locator('#submitted').textContent(), /Nothing submitted yet/);
+    await page.locator('#message .km-editor__content').click();
+    await page.keyboard.type('Hello form');
+    await page.click('#form button[type=submit]');
+    assert.match(await page.locator('#submitted').textContent(), /"message": "Hello form"/);
+
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
+  for (const path of ['', 'examples/html/', 'examples/vite/', 'examples/react/', 'examples/vue/', 'examples/angular/']) {
+    it(`/${path} loads an upgraded editor without errors`, async () => {
+      if (path.startsWith('examples/') && !existsSync(join(directory, path, 'index.html'))) return;
+      const { page, problems, close } = await open(path);
+      await ready(page);
+      assert.deepEqual(problems, []);
+      await close();
+    });
+  }
+});

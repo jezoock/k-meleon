@@ -1,0 +1,100 @@
+name: Pages
+
+# The website (site/, built by scripts/build-site.mjs): the landing page, the playground and the built examples.
+# Pull requests build and test it only; a push to main (or a manual run) also deploys it to GitHub Pages.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The examples have no lockfile (the archive of k-meleon changes with every build): their package.json files key the
+      # cache of ~/.npm, with the lockfile of the repository, as in ci.yml.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/*/package.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Get the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # As in ci.yml: the whole installation is tried again, with a pause, and still fails the job on the last try.
+      - name: Install Chromium
+        run: |
+          attempts=4
+          for attempt in $(seq 1 "$attempts"); do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            if [ "$attempt" -lt "$attempts" ]; then
+              echo "::warning::Installing Chromium failed (attempt $attempt of $attempts), trying again in $((attempt * 20)) seconds"
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "::error::Chromium and its system dependencies could not be installed after $attempts attempts"
+          exit 1
+
+      # Builds k-meleon, the examples (with a relative base path) and assembles site/dist.
+      - name: Build the site
+        run: npm run build:site
+
+      # Serves site/dist under /k-meleon/ and opens it in Chromium: the editor upgrades, typing changes the value, no console error.
+      - name: Smoke test
+        run: npm run test:site
+
+      - name: Configure Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
