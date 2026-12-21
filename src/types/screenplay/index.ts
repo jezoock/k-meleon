@@ -55,8 +55,8 @@ const syntax = {
   marks: [
     { kind: 'template', mark: 'inlineNote', open: '[[', close: ']]', content: 'raw', priority: 1 },
     { kind: 'template', mark: 'inlineBoneyard', open: '/*', close: '*/', content: 'raw', priority: 1 },
-    { kind: 'delimiter', mark: 'bold', delimiter: '**', inputRule: true },
-    { kind: 'delimiter', mark: 'italic', delimiter: '*', inputRule: true },
+    { kind: 'delimiter', mark: 'bold', delimiter: '**' },
+    { kind: 'delimiter', mark: 'italic', delimiter: '*' },
     { kind: 'delimiter', mark: 'underline', delimiter: '_', inputRule: true },
   ],
   escapes: { text: { prefix: { char: '\\', chars: '*_\\[' } } },
@@ -98,6 +98,9 @@ const inputRules = [
   { match: '^~', in: ['action', 'dialogue'], setBlock: 'lyrics' },
   // `#12#` at the end of a heading: its scene number.
   { match: '[ \\u00a0]?#([0-9A-Za-z.-]+)#', in: ['sceneHeading'], setBlock: 'sceneHeading', attrs: { number: { group: 1 } }, atEnd: true },
+  // Bold and italic, as the syntax would make them, but not after `/`: that `*` opens omitted text (`/* … */`).
+  { match: '(?<![*\\\\/])\\*{2}(?![*\\s])([^*]*?[^*\\s])\\*{2}', mark: 'bold', group: 1 },
+  { match: '(?<![*\\\\/])\\*(?![*\\s])([^*]*?[^*\\s])\\*', mark: 'italic', group: 1 },
   { match: '\\[\\[([^\\[\\]]+)\\]\\]', mark: 'inlineNote', group: 1 },
   { match: '/\\*([^*]+)\\*/', mark: 'inlineBoneyard', group: 1 },
 ] satisfies InputRule[];
@@ -124,10 +127,8 @@ const pageBreak: CommandSpec = {
     // At the end of the document, the page break is selected: typing would replace it.
     const { block, empty, to } = context.selection;
     if (empty || block.type !== 'doc') return true;
-    return context.apply([
-      { op: 'replace', from: to, content: [{ type: 'action' }] },
-      { op: 'select', anchor: to + 1 },
-    ]);
+    // Two calls: a position of a call is one of the document it starts from.
+    return context.apply([{ op: 'replace', from: to, content: [{ type: 'action' }] }]) && context.apply([{ op: 'select', anchor: to + 1 }]);
   },
 };
 
