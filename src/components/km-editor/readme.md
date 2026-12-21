@@ -14,10 +14,10 @@
 
 - **Content**: `value` is a string in the syntax of the text type. The type the package ships so far is `plain` (the default): the text, one paragraph per line (`\n` between them; `\r\n` and `\r` are read as `\n`). `value` gives back the string it was set to until the content changes, then the content written in the canonical form (`\n`). `getDocument()` and `setDocument()` give and take the content as JSON (`KmDocument`).
 - **Changes**: each change by the user (typing, pasting, a command, undo) emits `kmInput`, whose `detail.value` is written when it is read. A change from code (`value`, `setValue()`, `setDocument()`) emits nothing and starts the undo history again, unless its options say otherwise (`{ emit: true }`, `{ addToHistory: true }`); setting `value` to the value it already has does nothing, so a host can write back the value of each `kmInput`.
-- **Events**: see [Events](#events) below: `kmInput`, `kmChange` (the focus leaves with another value, as a native `change`), `kmFocus`, `kmBlur`, `kmSelectionChange`, `kmTypeChange`, `kmError`.
+- **Events**: see [Events](#events) below: `kmInput`, `kmChange` (the focus leaves with another value, as a native `change`), `kmFocus`, `kmBlur`, `kmSelectionChange`, `kmTypeChange`, `kmPrompt` (a command asks the user for arguments, cancelable: see [Prompts](#prompts)), `kmError`. The types of their `CustomEvent`s are `KmEditorCustomEvent<Detail>` of the package root (`import type { KmEditorCustomEvent } from 'k-meleon'`).
 - **States**: `readonly` (select and copy, no edit), `disabled`, `required`, `placeholder`; see [Forms](#forms).
 - **Toolbar**: `toolbar` renders a [`<km-toolbar>`](../km-toolbar/readme.md) before the editable area, for the buttons of the text type; `getToolbar()` gives its items, commands, key bindings and texts as data, and `getCommandStates()` the state (`enabled`, `active`, `toggle`) of many commands at once, which is what the toolbar reads. `labels` also translates the label keys of the text types (`{"bold": "Gras"}`).
-- **Commands**: `exec()` runs a command, `canExec()` tells whether it can run: the core ones (`undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts) and those of the text type. A command is one undo step, which neither the typing before nor the typing after joins: its edit operations (marks, block types, lists and blockquotes, lift and sink, attributes; a mark toggled at a caret applies to what is typed next), or its function, which edits through an `EditorContext`. It runs where its `isEnabled` (a state query, or a function) holds and its edit applies; else `exec()` resolves `false` and nothing changes. `canExec()` and `getCommandStates()` try the operations of a command on a copy, but do not run a command function (it could open a dialog): it can run unless its `isEnabled` says otherwise; the context an `isActive` or `isEnabled` function gets never edits. They never reject (an error of a function is `false`); `exec()` rejects with the error of a command function, and for the source view (`toggle-source`), which this version does not support yet. Enter in a list item starts a new item (in an empty last item, it leaves the list).
+- **Commands**: `exec()` runs a command, `runCommand()` runs it as the user would from the interface (a command that asks for arguments opens a [prompt](#prompts)), `canExec()` tells whether it can run: the core ones (`undo`, `redo`, `select-all`; `undo()` and `redo()` are shortcuts) and those of the text type. A command is one undo step, which neither the typing before nor the typing after joins: its edit operations (marks, block types, lists and blockquotes, lift and sink, attributes; a mark toggled at a caret applies to what is typed next), or its function, which edits through an `EditorContext`. It runs where its `isEnabled` (a state query, or a function) holds and its edit applies; else `exec()` resolves `false` and nothing changes. `canExec()` and `getCommandStates()` try the operations of a command on a copy, but do not run a command function (it could open a dialog): it can run unless its `isEnabled` says otherwise; the context an `isActive` or `isEnabled` function gets never edits. They never reject (an error of a function is `false`); `exec()` rejects with the error of a command function, and for the source view (`toggle-source`), which this version does not support yet. Enter in a list item starts a new item (in an empty last item, it leaves the list).
 - **Syntax**: `value` is read and written by the declarative syntax engine, for any type with a `syntax`. A syntax the engine cannot honour is reported when the type is set (`kmError` `type-load-failed`, naming the rule and the reason), and the editor keeps its type.
 - **Paste**: rich content (HTML) pastes as its text.
 - **Type**: see [Text types](#text-types) below.
@@ -32,6 +32,26 @@
 - **Changing `type`** on a live editor reads the current `value` in the syntax of the new type: `a;b` shown as one line in `plain` shows as two in a type where `;` separates the lines, and the reverse. It does not convert the content (`convertTo()`, later). The editor gets a new state: the undo history starts again (the new type's schema, key maps and plugins), the caret goes to the start (positions do not map from one syntax to another), the focus stays in the editor, and `readonly`, the label and the tab stop are as they were; it is not an edit, so no `kmInput` and no `kmChange` (and a change made before the switch is not committed by a later blur: the focus compares with the content of the new state), only `kmTypeChange`. `value` is the string it was until the user edits it, then it is written in the syntax of the new type. The form value and `validity` follow (a value that is empty in the new syntax makes a `required` editor invalid), and a form reset gives back the same default value, read in the type of the moment. A change of `type` while another type loads cancels that load for this editor.
 - **Not there yet**: setting a `TextType` object directly on the element (a property) is not offered: register the object, then set `type`.
 
+## Prompts
+
+A command can say which arguments it asks the user for (`prompt` of the command: its fields, each with a name, a label key, a kind `url` or `text`, whether it is required, and the mark it reads the current value from). The Markdown `link` is one: `href` (required, a URL) and `title`. `exec('link', { href })` runs it as it always did and, without `href`, returns `false`; **from the interface** (a button of the toolbar, a key binding as `Mod-k`, or `runCommand('link')`) a command that is not given what it asks for opens a prompt instead. So it works with the toolbar, with `<km-toolbar for=…>` and without any toolbar: the prompt belongs to the editor.
+
+- **Where**: the built-in dialog is a `<form class="km-prompt" role="dialog">` in the light DOM of `<km-editor>`, named by the label of the command ("Link"), with a labelled field for each argument (`inputmode="url"` for a URL), **Apply** (also Enter), **Cancel** and, where the selection is in a link, **Remove link**. It is fixed near the selection (below it when it fits, else above), inside the visual viewport (`window.visualViewport`, so above an on-screen keyboard; as wide as the viewport, less a margin, on a phone), and follows the viewport while it is open. Fields and buttons are at least 44 pixels high.
+- **Editing a link**: with the caret or the selection in a link, the fields hold its `href` and `title`, applying replaces the link (the whole link, from a caret inside it) and **Remove link** runs the `unlink` command of the type, whose button is next to the link's in the toolbar. A caret outside a link, with nothing selected, has no text to make a link of: the command is unavailable.
+- **Keys and focus**: the first field has the focus, its text selected. Enter applies, Escape cancels, gives the focus back to the editable element with its selection as it was and is heard by nobody else (neither the toolbar, nor the page); a press outside the dialog closes it, and so does the focus leaving the editor. Applying is one undo step, and gives the focus back too.
+- **URLs**: a URL that `isSafeUrl()` refuses (`javascript:`, `data:`…) shows an error in the dialog (`urlInvalid`, `role="alert"`, `aria-invalid`, `aria-describedby`) and is not applied; so does an empty required field (`required`).
+- **Labels**: `labels` of the toolbar, then of the editor, then of the text type, then the English texts: `url`, `title`, `apply`, `cancel`, `removeLink`, `required`, `urlInvalid`, and the label of the command (`link`) for the name of the dialog.
+- **The host answers instead**: `kmPrompt` is emitted first and is cancelable. `detail` has the `command`, its `label`, the `fields` (`name`, `label`, `kind`, `required`, `value`: the value read from the document), `editing`, and the methods `apply(values)`, `remove()` (where the selection is in what the command edits) and `cancel()`. With `event.preventDefault()` the editor shows no dialog and waits for the host (a native sheet of a mobile shell) to call one of them, once; `apply({ href, title })` returns `false`, and the prompt stays, when a value is refused (empty required, unsafe URL, a command that cannot run), and gives the focus back to the editor when it applies. `apply()` and `remove()` act on the selection the prompt was opened on, mapped through the edits made since (the user may type or move the caret while the host's sheet is open); when that text was deleted, or the type changed, they return `false` and the prompt is over. A prompt that nobody answers is replaced by the next, closed by a change of text type, or when the editor becomes `readonly` or `disabled` or leaves the document.
+- **Edge cases of a link**: a caret between two adjacent links acts on the one after the caret. A selection that covers only part of a link is edited or unlinked on the selection only (the link is split); `extend`, the whole link, is for a caret. With several editors on a page, each draws its own dialog; opening one in another editor closes the first, as its focus left.
+
+```js
+editor.addEventListener('kmPrompt', event => {
+  event.preventDefault(); // no built-in dialog
+  const { fields, apply, cancel } = event.detail;
+  nativeSheet.ask(fields).then(values => (values ? apply(values) : cancel()));
+});
+```
+
 ## Keyboard
 
 | Key                | Does               |
@@ -42,7 +62,7 @@
 | Mod+Shift+Z, Mod+Y | redo               |
 | Mod+A              | select all         |
 
-Mod is Cmd on Apple platforms, Ctrl elsewhere.
+Mod is Cmd on Apple platforms, Ctrl elsewhere. The text types add their own keys (Markdown: Mod+B, Mod+I, Mod+K for the link…).
 
 ## Forms
 
@@ -71,9 +91,9 @@ Mod is Cmd on Apple platforms, Ctrl elsewhere.
 
 The editable element (`.km-editor__content`, in the light DOM) is the control; the `<km-editor>` element delegates its focus to it (it has `tabindex="-1"` only so that `focus()` and a click on it land in the editable element; it is not in the Tab order).
 
-| Part                         | Role      | Properties                                                                                                             |
-| ---------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Editable element             | `textbox` | `aria-multiline="true"`, `aria-readonly`, `aria-disabled`, `aria-required`, `aria-invalid`, `aria-placeholder`, a name |
+| Part             | Role      | Properties                                                                                                             |
+| ---------------- | --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Editable element | `textbox` | `aria-multiline="true"`, `aria-readonly`, `aria-disabled`, `aria-required`, `aria-invalid`, `aria-placeholder`, a name |
 
 - **Name** (required): the `label` property (`aria-label`); else a `<label>` element associated with the editor (`<label for="<id of the editor>">`, as `aria-labelledby`, or a `<label>` around it, its text without the editor's own, as `aria-label`); a click on the label focuses the editor. The labels are read at each render and when the editor gets the focus, so one added later names it from then on.
 - **States**: `aria-readonly="true"` while `readonly`; `aria-disabled="true"` while disabled, and then no `tabindex` nor `contenteditable`; `aria-required="true"` while `required` (not disabled); `aria-invalid` as described in [Forms](#forms) (`"false"` while required and empty, until the user should see it, then `"true"`); `aria-placeholder` with `placeholder`.
@@ -88,6 +108,7 @@ The editable element (`.km-editor__content`, in the light DOM) is the control; t
 - **Theme**: `k-meleon/dist/css/k-meleon.css` (see the [README](../../../README.md#theming)) sets the properties below from the tokens of dot-stash, light and dark. Its rules read them on the element, so a page overrides one with a rule on `km-editor` (the theme declares them with no specificity).
 - **Custom properties**: the box: `--km-editor-border-color`, `--km-editor-border-radius`, `--km-editor-padding` (the editable area), `--km-editor-background`, `--km-editor-color`, `--km-editor-font-family`, `--km-editor-font-size`, `--km-editor-line-height`, `--km-editor-min-height` (default `1lh`, `4lh` in the theme), the height of an empty editor. The caret, selection and placeholder: `--km-editor-caret-color`, `--km-editor-selection-background`, `--km-editor-selection-color`, `--km-editor-placeholder-color` (default `GrayText`). The focus ring and states: `--km-editor-focus-color`, `--km-editor-invalid-color`, `--km-editor-readonly-background`, `--km-editor-disabled-background`, `--km-editor-disabled-opacity` (default `0.5`). `--km-editor-selected-node-outline` (default `2px solid Highlight`) is the outline of a selected element of the content (an image, in the text types that have them).
 - **Content** (the typography of the standard blocks and marks): `--km-content-block-gap`, `--km-content-heading-font-family`, `--km-content-heading-weight`, `--km-content-link-color`, `--km-content-code-font-family`, `--km-content-code-background`, `--km-content-code-radius`, `--km-content-quote-border-color`, `--km-content-quote-color`, `--km-content-rule-color`, `--km-content-image-radius`.
+- **The prompt** (`.km-prompt`, `.km-prompt__field`, `__label`, `__input`, `__error`, `__actions`, `__button--apply`, `--cancel`, `--remove`): `--km-prompt-background`, `--km-prompt-color`, `--km-prompt-border-color`, `--km-prompt-radius`, `--km-prompt-shadow`, `--km-prompt-input-background`, `--km-prompt-button-background`, `--km-prompt-button-hover-background`, `--km-prompt-primary-background`, `--km-prompt-primary-border-color`, `--km-prompt-focus-outline`, `--km-prompt-error-color` (the border of a field in error), `--km-prompt-touch-size` (`44px`), `--km-prompt-gap`, `--km-prompt-padding`, `--km-prompt-z-index` (`1100`).
 - **Colors by role**: the theme draws from `--km-color-<role>` (`surface`, `text`, `border`, `accent`…), which change with the mode; see the README.
 
 <!-- Auto Generated Below -->
@@ -125,15 +146,16 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 
 ## Events
 
-| Event               | Description                                                                                                                                                                                                                                                                                                                                                      | Type                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `kmBlur`            | The editable element lost the focus.                                                                                                                                                                                                                                                                                                                             | `CustomEvent<void>`                  |
-| `kmChange`          | The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value.                                                                                                                                                                                                              | `CustomEvent<ValueChangeDetail>`     |
-| `kmError`           | Something failed without an exception to catch: an unknown text type, a type that did not load, content the type does not allow.                                                                                                                                                                                                                                 | `CustomEvent<EditorErrorDetail>`     |
-| `kmFocus`           | The editable element got the focus.                                                                                                                                                                                                                                                                                                                              | `CustomEvent<void>`                  |
-| `kmInput`           | After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.                                                                                                                                                                                                                                                | `CustomEvent<ValueChangeDetail>`     |
-| `kmSelectionChange` | The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.                                                                                                                                                                                                                                              | `CustomEvent<SelectionChangeDetail>` |
-| `kmTypeChange`      | The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once. | `CustomEvent<TypeChangeDetail>`      |
+| Event               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Type                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `kmBlur`            | The editable element lost the focus.                                                                                                                                                                                                                                                                                                                                                                                                                                            | `CustomEvent<void>`                  |
+| `kmChange`          | The editor lost focus with a value different from the one it had when it got focus, as the `change` of a native field. `detail.value` is the value.                                                                                                                                                                                                                                                                                                                             | `CustomEvent<ValueChangeDetail>`     |
+| `kmError`           | Something failed without an exception to catch: an unknown text type, a type that did not load, content the type does not allow.                                                                                                                                                                                                                                                                                                                                                | `CustomEvent<EditorErrorDetail>`     |
+| `kmFocus`           | The editable element got the focus.                                                                                                                                                                                                                                                                                                                                                                                                                                             | `CustomEvent<void>`                  |
+| `kmInput`           | After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.                                                                                                                                                                                                                                                                                                                                                               | `CustomEvent<ValueChangeDetail>`     |
+| `kmPrompt`          | A command asks the user for arguments (the `link` of Markdown asks for the URL), from a button of the toolbar, a key binding (`Mod-k`) or `runCommand()`. `detail` (`PromptDetail`) has the command, its fields with their current values, and `apply()`, `remove()` and `cancel()`. Cancelable: without `preventDefault()` the editor shows its own dialog; with it, the host application shows its own (a native sheet of a mobile shell) and answers through `detail`, once. | `CustomEvent<PromptDetail>`          |
+| `kmSelectionChange` | The selection moved, or the marks at the caret changed (not by a change from code): `detail.selection` tells where.                                                                                                                                                                                                                                                                                                                                                             | `CustomEvent<SelectionChangeDetail>` |
+| `kmTypeChange`      | The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once.                                                                                                                | `CustomEvent<TypeChangeDetail>`      |
 
 
 ## Methods
@@ -141,7 +163,7 @@ Light DOM, as every component of dot-stash: the theme styles it from the page. T
 ### `canExec(command: CommandId, args?: CommandArgs) => Promise<boolean>`
 
 Whether a command can run now: its `isEnabled` holds and its operations apply (a command function is not run for this).
-Never rejects (an error is `false`).
+A command that asks for arguments (`prompt`) is tried with a sample value for each it was not given. Never rejects (an error is `false`).
 
 #### Parameters
 
@@ -245,6 +267,26 @@ Type: `Promise<boolean>`
 ### `reportValidity() => Promise<boolean>`
 
 As `checkValidity()`, and the browser shows the message of an invalid editor, at its editable element, which takes the focus.
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
+### `runCommand(command: CommandId, args?: CommandArgs) => Promise<boolean>`
+
+Runs a command as the user would from the interface (the toolbar, a key binding): as `exec()`, except that a command that asks
+for arguments it is not given (`link` without `href`) opens a prompt: `kmPrompt`, else the built-in dialog, whose Apply runs
+the command with the values, as one undo step. Resolves with `true` once the command ran or the prompt is open, `false` when it
+cannot run (or the user cannot edit and it needs a prompt).
+
+#### Parameters
+
+| Name      | Type                                   | Description |
+| --------- | -------------------------------------- | ----------- |
+| `command` | `string`                               |             |
+| `args`    | `{ readonly [x: string]: JsonValue; }` |             |
 
 #### Returns
 

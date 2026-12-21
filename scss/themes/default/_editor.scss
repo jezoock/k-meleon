@@ -24,6 +24,18 @@
   --km-editor-disabled-background: var(--km-color-surface-alt);
   --km-editor-selected-node-outline: 2px solid var(--km-color-accent);
   --km-editor-min-height: 4lh;
+  --km-prompt-background: var(--km-color-menu-background);
+  --km-prompt-color: var(--km-color-text);
+  --km-prompt-border-color: var(--km-color-border);
+  --km-prompt-radius: #{ds-radius(sm)};
+  --km-prompt-shadow: 0 0.25rem 0.75rem var(--km-color-shadow);
+  --km-prompt-input-background: var(--km-color-surface);
+  --km-prompt-button-background: var(--km-color-surface-alt);
+  --km-prompt-button-hover-background: var(--km-color-hover);
+  --km-prompt-primary-background: var(--km-color-pressed);
+  --km-prompt-primary-border-color: var(--km-color-pressed-border);
+  --km-prompt-focus-outline: #{ds-focus(width) ds-focus(style)} var(--km-color-accent);
+  --km-prompt-error-color: var(--km-color-invalid);
 
   color-scheme: var(--km-color-scheme);
 }
@@ -49,6 +61,58 @@ km-editor {
     color: var(--km-editor-selection-color);
     background: var(--km-editor-selection-background);
   }
+}
+
+// The prompt of a command (the link dialog).
+.km-prompt {
+  color: var(--km-prompt-color);
+  background: var(--km-prompt-background);
+  border: 1px solid var(--km-prompt-border-color);
+  border-radius: var(--km-prompt-radius);
+  box-shadow: var(--km-prompt-shadow);
+  color-scheme: var(--km-color-scheme);
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.km-prompt__input {
+  color: inherit;
+  background: var(--km-prompt-input-background);
+  border: 1px solid var(--km-prompt-border-color);
+  border-radius: var(--km-prompt-radius);
+
+  &[aria-invalid='true'] {
+    border-color: var(--km-prompt-error-color);
+  }
+}
+
+.km-prompt__error {
+  // The message keeps the color of the text (contrast); the red border of its field says it is wrong.
+  font-weight: 600;
+}
+
+.km-prompt__button {
+  color: inherit;
+  background: var(--km-prompt-button-background);
+  border: 1px solid var(--km-prompt-border-color);
+  border-radius: var(--km-prompt-radius);
+
+  &:hover {
+    background: var(--km-prompt-button-hover-background);
+  }
+}
+
+.km-prompt__button--apply {
+  background: var(--km-prompt-primary-background);
+  border-color: var(--km-prompt-primary-border-color);
+}
+
+.km-prompt__input:focus-visible,
+.km-prompt__button:focus-visible {
+  outline: var(--km-prompt-focus-outline);
+  outline-offset: 1px;
 }
 
 // The toolbar of the editor is the top of the box: it takes its corners and a line under it.

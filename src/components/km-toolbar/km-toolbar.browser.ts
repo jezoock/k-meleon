@@ -192,7 +192,8 @@ describe('km-toolbar in a browser', () => {
     });
 
     it('is hidden while it has no buttons (a type without a toolbar)', async () => {
-      const root = await mount<HTMLDivElement>('<div><km-toolbar for="ed"></km-toolbar><km-editor id="ed"></km-editor></div>');
+      const bare = register(toolbarType([]));
+      const root = await mount<HTMLDivElement>(`<div><km-toolbar for="ed"></km-toolbar><km-editor id="ed" type="${bare}"></km-editor></div>`);
       const toolbar = root.querySelector('km-toolbar') as Toolbar;
       await settle();
       expect(toolbar.hidden).toBe(true);
@@ -257,7 +258,8 @@ describe('km-toolbar in a browser', () => {
     });
 
     it('leaves Alt+F10 alone when there is no toolbar to go to', async () => {
-      const root = await mount<HTMLDivElement>('<div><km-toolbar for="ed"></km-toolbar><km-editor id="ed"></km-editor></div>');
+      const bare = register(toolbarType([]));
+      const root = await mount<HTMLDivElement>(`<div><km-toolbar for="ed"></km-toolbar><km-editor id="ed" type="${bare}"></km-editor></div>`);
       const editor = root.querySelector('km-editor') as Editor;
       await editor.setFocus();
       const event = new KeyboardEvent('keydown', { key: 'F10', altKey: true, bubbles: true, cancelable: true });
@@ -307,9 +309,81 @@ describe('km-toolbar in a browser', () => {
     it('does not break when a command throws: it warns', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const { toolbar, editor } = await create();
-      vi.spyOn(editor, 'exec').mockRejectedValue(new Error('boom'));
+      vi.spyOn(editor, 'runCommand').mockRejectedValue(new Error('boom'));
       await userEvent.click(button(toolbar, 'bold'));
       await vi.waitFor(() => expect(warn.mock.calls.some(([message]) => String(message).includes('"bold"'))).toBe(true));
+    });
+  });
+
+  describe('a change from code', () => {
+    it('refreshes the buttons after a setValue() that emits nothing, without emitting anything', async () => {
+      const { toolbar, editor } = await create();
+      const emitted = vi.fn();
+      editor.addEventListener('kmInput', emitted);
+      editor.addEventListener('kmChange', emitted);
+      expect(disabled(toolbar, 'undo')).toBe(true);
+
+      // A change of the content, in the undo history: undo can run now.
+      await editor.setValue('a\nb', { addToHistory: true });
+      await vi.waitFor(() => expect(disabled(toolbar, 'undo')).toBe(false));
+      // Back to a new history: it cannot.
+      await editor.setValue('c');
+      await vi.waitFor(() => expect(disabled(toolbar, 'undo')).toBe(true));
+      expect(emitted).not.toHaveBeenCalled();
+    });
+
+    it('refreshes after the value is set as a property, and after setDocument()', async () => {
+      const root = await mount<HTMLDivElement>('<div><km-toolbar for="ed"></km-toolbar><km-editor id="ed" type="markdown" value="plain"></km-editor></div>');
+      const toolbar = root.querySelector('km-toolbar') as Toolbar;
+      const editor = root.querySelector('km-editor') as Editor;
+      await vi.waitFor(() => expect(button(toolbar, 'bold')).not.toBeNull());
+      await vi.waitFor(() => expect(editor.classList.contains('km-editor--markdown')).toBe(true));
+      const emitted = vi.fn();
+      editor.addEventListener('kmInput', emitted);
+      editor.addEventListener('kmChange', emitted);
+      await vi.waitFor(() => expect(pressed(toolbar, 'bold')).toBe('false'));
+
+      // The caret is at the start of the content, which is bold now.
+      editor.value = '**bold** text';
+      await vi.waitFor(() => expect(pressed(toolbar, 'bold')).toBe('true'));
+      editor.value = 'not bold';
+      await vi.waitFor(() => expect(pressed(toolbar, 'bold')).toBe('false'));
+      await editor.setDocument(bolded);
+      await vi.waitFor(() => expect(pressed(toolbar, 'bold')).toBe('false'));
+      expect(emitted).not.toHaveBeenCalled();
+    });
+
+    it('refreshes after a change of type, which the editor reads again', async () => {
+      const root = await mount<HTMLDivElement>('<div><km-toolbar for="ed"></km-toolbar><km-editor id="ed" value="**bold**"></km-editor></div>');
+      const toolbar = root.querySelector('km-toolbar') as Toolbar;
+      const editor = root.querySelector('km-editor') as Editor;
+      await vi.waitFor(() => expect(toolbar.querySelectorAll('[data-command]')).toHaveLength(2));
+      editor.type = 'markdown';
+      await vi.waitFor(() => expect(button(toolbar, 'bold')).not.toBeNull());
+      await vi.waitFor(() => expect(pressed(toolbar, 'bold')).toBe('true'));
+    });
+  });
+
+  describe('the toolbar of plain text', () => {
+    it('has undo and redo, with their key bindings, and follows the history', async () => {
+      const root = await mount<HTMLDivElement>('<km-editor toolbar value="a"></km-editor>');
+      const toolbar = root.querySelector('km-toolbar') as Toolbar;
+      await vi.waitFor(() => expect(toolbar.querySelectorAll('[data-command]')).toHaveLength(2));
+      expect(toolbar.hidden).toBe(false);
+      expect(Array.from(toolbar.querySelectorAll<HTMLElement>('[data-command]')).map(item => item.dataset.command)).toEqual(['undo', 'redo']);
+      expect(button(toolbar, 'undo').getAttribute('title')).toBe('Undo (Ctrl+Z)');
+      expect(button(toolbar, 'redo').getAttribute('title')).toBe('Redo (Ctrl+Shift+Z)');
+      expect(button(toolbar, 'undo').getAttribute('aria-keyshortcuts')).toBe('Control+Z');
+      expect(disabled(toolbar, 'undo')).toBe(true);
+
+      const editor = root as unknown as Editor;
+      await editor.setFocus({ at: 'end' });
+      await userEvent.keyboard('b');
+      await vi.waitFor(() => expect(disabled(toolbar, 'undo')).toBe(false));
+      await userEvent.click(button(toolbar, 'undo'));
+      await vi.waitFor(() => expect(editor.value).toBe('a'));
+      await vi.waitFor(() => expect(disabled(toolbar, 'redo')).toBe(false));
+      expect(document.activeElement).toBe(content(editor));
     });
   });
 
@@ -403,8 +477,8 @@ describe('km-toolbar in a browser', () => {
       expect(Array.from(toolbar.querySelectorAll<HTMLElement>('[data-command]')).map(item => item.dataset.command)).toEqual(['italic', 'undo']);
       expect(toolbar.querySelector('[aria-haspopup]')).toBeNull();
 
-      // Back to the first one, and to a type without a toolbar: the toolbar hides.
-      editor.type = 'plain';
+      // To a type without a toolbar: the toolbar hides.
+      editor.type = register(toolbarType([]));
       await vi.waitFor(() => expect(toolbar.hidden).toBe(true));
       expect(toolbar.querySelector('button')).toBeNull();
     });

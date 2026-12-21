@@ -101,14 +101,59 @@ describe('marks', () => {
   it('gives a mark the arguments of the command as attributes, and does not make one without its required attributes', () => {
     const { engine, select, value } = create('see this');
     select('this');
-    expect(engine.canExec('link')).toBe(false);
+    // From code it needs the URL; it could run with one, which is what the toolbar button tells.
+    expect(engine.canExec('link')).toBe(true);
     expect(engine.exec('link')).toBe(false);
     expect(engine.exec('link', { href: 'https://example.org' })).toBe(true);
     expect(value()).toBe('see [this](https://example.org)');
-    expect(engine.commandStates(['link']).link.active).toBe(true);
-    // Toggled off whatever its attributes.
+    expect(engine.commandStates(['link']).link).toEqual({ enabled: true, active: true, toggle: true });
+    // Set again, not toggled: the link is edited. `unlink` takes it off.
     expect(engine.exec('link', { href: 'https://other.example' })).toBe(true);
+    expect(value()).toBe('see [this](https://other.example)');
+    expect(engine.exec('unlink')).toBe(true);
     expect(value()).toBe('see this');
+    expect(engine.canExec('unlink')).toBe(false);
+  });
+
+  it('acts on the whole link under a caret (extend), and not at all on a caret outside a link', () => {
+    const { engine, caret, value } = create('aa [link text](https://a.example) bb');
+    caret('aa');
+    expect(engine.canExec('link')).toBe(false);
+    expect(engine.exec('link', { href: 'https://x.example' })).toBe(false);
+    caret('link');
+    expect(engine.exec('link', { href: 'https://b.example' })).toBe(true);
+    expect(value()).toBe('aa [link text](https://b.example) bb');
+    caret('link text', true);
+    expect(engine.exec('unlink')).toBe(true);
+    expect(value()).toBe('aa link text bb');
+  });
+
+  it('keeps two links side by side apart, and edits one run only', () => {
+    const { engine, caret, value } = create('[one](https://a.example)[two](https://b.example)');
+    caret('one');
+    expect(engine.exec('link', { href: 'https://c.example' })).toBe(true);
+    expect(value()).toBe('[one](https://c.example)[two](https://b.example)');
+  });
+
+  it('asks for the arguments of a command with a prompt, with the values of the link under the selection', () => {
+    const { engine, select, caret } = create('see [this](https://a.example) ok');
+    select('see ');
+    const request = engine.promptRequest('link');
+    expect(request).toMatchObject({ command: 'link', editing: false });
+    expect(request?.fields.map(field => [field.name, field.kind, field.value])).toEqual([['href', 'url', '']]);
+    expect(request?.remove).toBeUndefined();
+    caret('this');
+    expect(engine.promptRequest('link')).toMatchObject({
+      editing: true,
+      fields: [{ name: 'href', value: 'https://a.example' }],
+      remove: { command: 'unlink', label: 'removeLink' },
+    });
+    // Given what it asks for, or not a command that asks: nothing to ask.
+    expect(engine.promptRequest('link', { href: 'https://c.example' })).toBeUndefined();
+    expect(engine.promptRequest('bold')).toBeUndefined();
+    // A caret outside a link cannot make one: nothing to ask either.
+    caret('ok');
+    expect(engine.promptRequest('link')).toBeUndefined();
   });
 
   it('adds and removes marks with addMark and removeMark; removeMark does not apply where the mark is not', () => {

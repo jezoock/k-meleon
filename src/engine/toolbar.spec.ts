@@ -5,9 +5,16 @@ import { plain } from '../types/plain';
 import { buildToolbarSpec } from './toolbar';
 
 describe('buildToolbarSpec', () => {
-  it('has the core commands, no items and no texts for plain text', () => {
+  it('has the core commands, undo and redo as items and no texts for plain text', () => {
     const spec = buildToolbarSpec(plain);
-    expect(spec).toMatchObject({ type: 'plain', items: [], labels: {} });
+    expect(spec).toMatchObject({
+      type: 'plain',
+      items: [
+        { command: 'undo', icon: 'undo' },
+        { command: 'redo', icon: 'redo' },
+      ],
+      labels: {},
+    });
     expect(Object.keys(spec.commands)).toEqual(['undo', 'redo', 'select-all', 'toggle-source']);
     expect(spec.shortcuts).toEqual({ 'undo': ['Mod-z'], 'redo': ['Mod-Shift-z', 'Mod-y'], 'select-all': ['Mod-a'] });
   });

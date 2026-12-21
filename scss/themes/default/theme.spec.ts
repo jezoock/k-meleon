@@ -33,7 +33,24 @@ function resolve(mode: 'light' | 'dark', name: string, depth = 0): string {
     throw new Error(`Unresolved ${name}`);
   }
   const reference = /^var\((--[\w-]+)\)$/.exec(value);
-  return reference ? resolve(mode, reference[1], depth + 1) : value;
+  if (reference) {
+    return resolve(mode, reference[1], depth + 1);
+  }
+  // `color-mix(in srgb, <color> <percent>%, <color>)`: the colors of the roles that mix two tokens.
+  const mix = /^color-mix\(in srgb,\s*(var\(--[\w-]+\)|#[0-9a-f]{3,6})\s+(\d+)%,\s*(var\(--[\w-]+\)|#[0-9a-f]{3,6})\)$/i.exec(value);
+  if (mix) {
+    const color = (part: string) => (part.startsWith('var(') ? resolve(mode, part.slice(4, -1), depth + 1) : part);
+    const [first, second] = [rgb(color(mix[1])), rgb(color(mix[3]))];
+    const share = Number(mix[2]) / 100;
+    return `#${first
+      .map((channel, index) =>
+        Math.round(channel * share + second[index] * (1 - share))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
+  }
+  return value;
 }
 
 /** [r, g, b] of #rrggbb or #rgb. */
@@ -73,7 +90,10 @@ const pairs: [string, string, number, string][] = [
   ['text-muted', 'surface-alt', 4.5, 'shortcuts and placeholder in a disabled editor'],
   ['text-muted', 'menu-background', 4.5, 'shortcuts in a menu'],
   ['link', 'surface', 4.5, 'link'],
+  ['link', 'surface-alt', 4.5, 'link on the alternative surface'],
   ['link', 'code-background', 4.5, 'link in a code block'],
+  ['link', 'readonly-background', 4.5, 'link in a read-only editor'],
+  ['link', 'menu-background', 4.5, 'link in the dialog'],
   ['text', 'code-background', 4.5, 'code'],
   ['selection-text', 'selection-background', 4.5, 'selected text'],
   ['border', 'surface', 3, 'border of the editor'],
@@ -84,6 +104,9 @@ const pairs: [string, string, number, string][] = [
   ['pressed-border', 'surface-alt', 3, 'border of a pressed button on the toolbar'],
   ['pressed-border', 'pressed', 3, 'border of a pressed button on its fill'],
   ['invalid', 'surface', 3, 'border of an invalid editor'],
+  ['invalid', 'menu-background', 3, 'border of an invalid field of the dialog'],
+  ['border', 'surface-alt', 3, 'border of the buttons of the dialog'],
+  ['text', 'surface-alt', 4.5, 'text of the buttons of the dialog'],
   ['caret', 'surface', 3, 'caret'],
 ];
 
@@ -100,6 +123,14 @@ describe('theme', () => {
 
   for (const mode of ['light', 'dark'] as const) {
     describe(mode, () => {
+      it('has a link color that is not the color of the text (at least 2:1 between them), as well as readable', () => {
+        expect(contrast(resolve(mode, role('link')), resolve(mode, role('text')))).toBeGreaterThanOrEqual(2);
+      });
+
+      it('reads the link color of the content from the role', () => {
+        expect(css).toMatch(/--km-content-link-color:\s*var\(--km-color-link\)/);
+      });
+
       for (const [foreground, background, minimum, label] of pairs) {
         it(`${label}: ${foreground} on ${background}, at least ${minimum}:1`, () => {
           const ratio = contrast(resolve(mode, role(foreground)), resolve(mode, role(background)));

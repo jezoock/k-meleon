@@ -13,6 +13,7 @@ export type { AutocompleteTrigger, CreateAutocomplete, DataProvider, Suggestion 
 export type {
   CommandArgs,
   CommandFn,
+  CommandPrompt,
   CommandId,
   CommandSpec,
   CoreCommandId,
@@ -22,6 +23,8 @@ export type {
   KeyBindings,
   KeyChord,
   MatchGroup,
+  PromptField,
+  PromptFieldKind,
   StateQuery,
 } from './commands';
 export type { EditorContext, SelectionInfo } from './context';
@@ -39,6 +42,8 @@ export type {
   EditorMode,
   EditorProperties,
   ModeChangeDetail,
+  PromptDetail,
+  PromptFieldDetail,
   SelectionChangeDetail,
   SetContentOptions,
   ToolbarSpec,

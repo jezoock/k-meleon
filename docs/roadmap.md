@@ -22,7 +22,7 @@ Le plan de k-meleon, découpé en tâches : une tâche, une branche, une pull re
 | D7  | Langue              | Code et README en anglais ; feuille de route en français                                                                             |
 | D8  | Git                 | Une branche `claude/km-XX-<sujet>` par tâche, une pull request, fusion en un commit (squash) quand la CI est verte et la revue faite |
 
-Les versions : 0.1.0 pour V1, 0.2.0 pour V2, 0.3.0 pour V3, 0.4.0 pour V4 ; 1.0.0 quand l'API est figée.
+Les versions : 0.1.0 pour V1 (texte simple et Markdown), 0.2.0 pour V2 (script), 0.3.0 pour V3, 0.4.0 pour V4 ; 1.0.0 quand l'API est figée.
 
 ## Déroulé d'une tâche
 
@@ -46,26 +46,36 @@ Les versions : 0.1.0 pour V1, 0.2.0 pour V2, 0.3.0 pour V3, 0.4.0 pour V4 ; 1.0.
 | KM-08 | Thème SCSS des `km-*` sur le moteur de dot-stash, clair et sombre                                                                                                                                                                             | k-meleon  | fait ([#8](https://github.com/jezoock/k-meleon/pull/8))                                                   |
 | KM-09 | Kit d'intégration : documentation et exemples HTML pur, Vite, React, Vue, Angular ; test en émulation mobile                                                                                                                                  | k-meleon  | fait ([#9](https://github.com/jezoock/k-meleon/pull/9))                                                   |
 
-## V1 — Markdown, HTML, RTF
+## V1 — Texte simple et Markdown
 
-| ID    | Livrable                                                                                                                                                                                                                                      | Statut                                                    |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| KM-10 | Moteur de syntaxe déclaratif : délimiteurs, balises, préfixes de ligne, attributs, échappements, imbrication ; lecture et écriture génériques ; opérations d'édition (marques, blocs, listes, citations, attributs) et commandes en fonctions | fait ([#10](https://github.com/jezoock/k-meleon/pull/10)) |
-| KM-11 | Type Markdown : sous-ensemble de CommonMark et barré ; conversion à la frappe (`## ` → titre) ; collage ; sécurité des URL et du rendu, commune à tous les types                                                                              | fait ([#11](https://github.com/jezoock/k-meleon/pull/11)) |
-| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`)                                                                                                                                  |                                                           |
-| KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode                                                                                                                                   |                                                           |
-| KM-14 | Vue source, conversion entre types (avec avertissement de perte), presse-papiers texte, HTML et RTF                                                                                                                                           |                                                           |
-| KM-15 | `defineTextType()` public : validation avec messages clairs, guide, deux exemples (BBCode `[b]…[/b]`, wiki)                                                                                                                                   |                                                           |
-| KM-16 | Release V1 : workflow de release (archive attachée, comme dot-stash), changelog, version 0.1.0                                                                                                                                                |                                                           |
+Dans l'ordre de réalisation.
 
-## V2 — Script et code
+| ID    | Livrable                                                                                                                                                                                                                                                           | Statut                                                                                                        |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| KM-10 | Moteur de syntaxe déclaratif : délimiteurs, balises, préfixes de ligne, attributs, échappements, imbrication ; lecture et écriture génériques ; opérations d'édition (marques, blocs, listes, citations, attributs) et commandes en fonctions                      | fait ([#10](https://github.com/jezoock/k-meleon/pull/10))                                                     |
+| KM-11 | Type Markdown : sous-ensemble de CommonMark et barré ; conversion à la frappe (`## ` → titre) ; collage ; sécurité des URL et du rendu, commune à tous les types                                                                                                   | fait ([#11](https://github.com/jezoock/k-meleon/pull/11), [#12](https://github.com/jezoock/k-meleon/pull/12)) |
+| KM-17 | Consolidation : fenêtre de saisie des liens, barre d'outils par défaut du texte simple, export de `KmEditorCustomEvent`, couleur des liens en mode sombre, barre d'outils au-dessus du clavier virtuel, barre d'outils à jour après un `setValue()` sans événement | fait ([#13](https://github.com/jezoock/k-meleon/pull/13))                                                     |
+| KM-14 | Vue source, conversion entre types (avec avertissement de perte), presse-papiers texte et HTML                                                                                                                                                                     |                                                                                                               |
+| KM-15 | `defineTextType()` public : validation avec messages clairs, guide, deux exemples (BBCode `[b]…[/b]`, wiki)                                                                                                                                                        |                                                                                                               |
+| KM-16 | Release V1 : workflow de release (archive attachée, comme dot-stash), changelog, version 0.1.0                                                                                                                                                                     |                                                                                                               |
 
-| ID    | Livrable                                                                                                                                                                   | Statut |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| KM-20 | Type Script : en-tête de scène, action, personnage, parenthèse, dialogue, transition ; enchaînement Entrée/Tab ; majuscules automatiques ; Courier Prime ; marges standard |        |
-| KM-21 | Script : import et export Fountain, mise en page d'impression (A4, US Letter), numéros de scène                                                                            |        |
-| KM-22 | Type Code basique : chasse fixe, Tab et Maj+Tab, indentation automatique, numéros de ligne, coloration simple (JS, JSON, HTML, CSS)                                        |        |
-| KM-23 | Release V2 (0.2.0)                                                                                                                                                         |        |
+## V2 — Script
+
+| ID    | Livrable                                                                                                                                                                                                                                                      | Statut |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| KM-20 | Type Script, dont la valeur est en Fountain : en-tête de scène, action, personnage, parenthèse, dialogue, transition ; éléments forcés (`!`, `@`, `.`, `>`) et emphases ; enchaînement Entrée/Tab ; majuscules automatiques ; Courier Prime ; marges standard |        |
+| KM-21 | Script : Fountain complet (page de titre, notes, double dialogue, sections et résumés, passages ignorés), mise en page d'impression (A4, US Letter), numéros de scène, (SUITE)                                                                                |        |
+| KM-23 | Release V2 (0.2.0)                                                                                                                                                                                                                                            |        |
+
+## En attente
+
+Mises en attente le 21 décembre 2026, pour se concentrer sur le script et l'existant ; elles seront replanifiées plus tard.
+
+| ID    | Livrable                                                                                                                            |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`)                        |
+| KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode ; presse-papiers RTF    |
+| KM-22 | Type Code basique : chasse fixe, Tab et Maj+Tab, indentation automatique, numéros de ligne, coloration simple (JS, JSON, HTML, CSS) |
 
 ## V3 — Block builder
 

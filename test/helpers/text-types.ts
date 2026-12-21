@@ -137,6 +137,12 @@ export const checkTextType = (type: TextType): string[] => {
     ids.add(spec.id);
     label(spec.label, where);
     if (Array.isArray(spec.run)) (spec.run as readonly EditOperation[]).forEach(op => operation(op, where));
+    // What the command asks the user for: the marks it reads the values from, and the command that undoes it.
+    spec.prompt?.fields.forEach(field => field.from && expect(field.from.mark in marks, `${where} prompt field ${field.name}: unknown mark "${field.from.mark}"`));
+    if (spec.prompt?.remove) {
+      command(spec.prompt.remove.command, `${where} prompt remove`);
+      label(spec.prompt.remove.label, `${where} prompt remove`);
+    }
   }
   Object.entries(type.keymap ?? {}).forEach(([chord, value]) => binding(value, `key ${chord}`));
   plugins.forEach(plugin => Object.entries(plugin.keymap ?? {}).forEach(([chord, value]) => binding(value, `plugin ${plugin.name} key ${chord}`)));

@@ -68,6 +68,23 @@ try {
   rmSync(consumer, { recursive: true, force: true });
 }
 
+// The declarations of the package root give the types of the events of the components (`KmEditorCustomEvent`): the file the
+// "types" of package.json names re-exports them from the generated declarations of the components, which define them.
+const rootTypes = join(root, 'dist/types/index.d.ts');
+const componentTypes = join(root, 'dist/types/components.d.ts');
+expect(pack.types === './dist/types/index.d.ts' || pack.types === 'dist/types/index.d.ts', 'package.json "types" is not dist/types/index.d.ts');
+expect(
+  hasContent(rootTypes) && /export type \{[^}]*\bKmEditorCustomEvent\b[^}]*\} from '\.\/components'/.test(readFileSync(rootTypes, 'utf8')),
+  'dist/types/index.d.ts does not export KmEditorCustomEvent',
+);
+expect(
+  hasContent(componentTypes) && /export interface KmEditorCustomEvent<T>/.test(readFileSync(componentTypes, 'utf8')),
+  'dist/types/components.d.ts does not define KmEditorCustomEvent',
+);
+// Every `Km…CustomEvent` the generated declarations define is exported by the root, so that a new event of a component does not go unexported.
+const defined = hasContent(componentTypes) ? [...readFileSync(componentTypes, 'utf8').matchAll(/export interface (Km\w+CustomEvent)</g)].map(match => match[1]) : [];
+for (const name of defined) expect(hasContent(rootTypes) && new RegExp(`\\b${name}\\b`).test(readFileSync(rootTypes, 'utf8')), `dist/types/index.d.ts does not export ${name}`);
+
 // Importing a type module registers nothing: the page's registry is not even created.
 expect(globalThis[Symbol.for('k-meleon.text-type-registry.v1')] === undefined, 'importing a text type module created or changed the registry');
 
@@ -76,5 +93,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `The ${names.length} text type entr${names.length === 1 ? 'y' : 'ies'} resolve and import in Node ESM, importing only k-meleon: ${names.map(name => `k-meleon/types/${name}`).join(', ')}`,
+  `The package root exports ${defined.join(', ')}. The ${names.length} text type entr${names.length === 1 ? 'y' : 'ies'} resolve and import in Node ESM, importing only k-meleon: ${names.map(name => `k-meleon/types/${name}`).join(', ')}`,
 );

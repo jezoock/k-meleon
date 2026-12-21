@@ -55,9 +55,16 @@ describe('the Markdown type', () => {
     expect(inputRulesOf(markdown).length).toBeGreaterThan(10);
   });
 
-  it('links: the link button toggles the link mark with the href it is given, and has no dialog yet', () => {
+  it('links: the link command sets the link mark with the arguments it is given, and asks for them with a prompt', () => {
     const link = (markdown.commands ?? []).find(command => command.id === 'link');
-    expect(link?.run).toEqual([{ op: 'toggleMark', mark: 'link' }]);
+    expect(link?.run).toEqual([{ op: 'addMark', mark: 'link', extend: true }]);
+    expect(link?.prompt?.fields).toEqual([
+      { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+      { name: 'title', label: 'title', kind: 'text', from: { mark: 'link' } },
+    ]);
+    expect(link?.prompt?.remove).toEqual({ command: 'unlink', label: 'removeLink' });
+    expect((markdown.commands ?? []).find(command => command.id === 'unlink')?.run).toEqual([{ op: 'removeMark', mark: 'link', extend: true }]);
+    expect(markdown.keymap?.['Mod-k']).toBe('link');
   });
 
   describe('values', () => {

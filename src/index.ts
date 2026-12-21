@@ -2,4 +2,6 @@
 // the version, the contracts of the core (types only, but `CORE_COMMAND_IDS`) and `registerTextType()`.
 export * from './core';
 export { registerTextType } from './default-registry';
-export type { Components, JSX } from './components';
+// The types of the events of the components, for an application that listens in TypeScript (`addEventListener('kmInput', (event: KmEditorCustomEvent<ValueChangeDetail>) => …)`).
+// `<km-toolbar>` has no event of its own, so there is no `KmToolbarCustomEvent`.
+export type { Components, JSX, KmEditorCustomEvent } from './components';

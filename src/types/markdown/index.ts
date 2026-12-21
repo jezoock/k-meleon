@@ -152,8 +152,23 @@ const commands = [
   { id: 'italic', label: 'italic', run: [{ op: 'toggleMark', mark: 'italic' }] },
   { id: 'strike', label: 'strike', run: [{ op: 'toggleMark', mark: 'strike' }] },
   { id: 'code', label: 'code', run: [{ op: 'toggleMark', mark: 'code' }] },
-  // `exec('link', { href })`: the arguments become the attributes of the mark.
-  { id: 'link', label: 'link', run: [{ op: 'toggleMark', mark: 'link' }] },
+  // `exec('link', { href, title })`: the arguments become the attributes of the mark, which replaces the link that is there (a link is
+  // edited, not toggled: `unlink` removes it); a caret inside a link acts on the whole link. From the interface (a button, `Mod-k`),
+  // without the arguments, a prompt asks for them, with the values of the link under the selection (`from`).
+  {
+    id: 'link',
+    label: 'link',
+    run: [{ op: 'addMark', mark: 'link', extend: true }],
+    isActive: { mark: 'link' },
+    prompt: {
+      fields: [
+        { name: 'href', label: 'url', kind: 'url', required: true, from: { mark: 'link' } },
+        { name: 'title', label: 'title', kind: 'text', from: { mark: 'link' } },
+      ],
+      remove: { command: 'unlink', label: 'removeLink' },
+    },
+  },
+  { id: 'unlink', label: 'removeLink', run: [{ op: 'removeMark', mark: 'link', extend: true }] },
   { id: 'paragraph', label: 'paragraph', run: [{ op: 'setBlock', block: 'paragraph' }] },
   { id: 'heading-1', label: 'heading1', run: [{ op: 'toggleBlock', block: 'heading', attrs: { level: 1 } }] },
   { id: 'heading-2', label: 'heading2', run: [{ op: 'toggleBlock', block: 'heading', attrs: { level: 2 } }] },
@@ -173,6 +188,7 @@ const keymap = {
   'Mod-i': 'italic',
   'Mod-Shift-x': 'strike',
   'Mod-e': 'code',
+  'Mod-k': 'link',
   'Mod-Alt-0': 'paragraph',
   'Mod-Alt-1': 'heading-1',
   'Mod-Alt-2': 'heading-2',
@@ -215,7 +231,13 @@ const toolbar = [
     ],
   },
   'separator',
-  { command: 'link', icon: 'link' },
+  {
+    label: 'links',
+    items: [
+      { command: 'link', icon: 'link' },
+      { command: 'unlink', icon: 'unlink' },
+    ],
+  },
   'separator',
   { command: 'undo', icon: 'undo' },
   { command: 'redo', icon: 'redo' },
@@ -239,6 +261,8 @@ const labels = {
   strike: 'Strikethrough',
   code: 'Inline code',
   link: 'Link',
+  removeLink: 'Remove link',
+  links: 'Links',
   image: 'Image',
   hardBreak: 'Line break',
   formatting: 'Formatting',

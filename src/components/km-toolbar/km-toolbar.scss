@@ -183,6 +183,21 @@ km-toolbar {
   opacity: 0.7;
 }
 
+// Docked above the on-screen keyboard (`dock="keyboard"`): fixed to the top left of the window, and moved down to the bottom of
+// the visual viewport by the component (a transform, its `left` and `width`). The spacer keeps the room it left in the flow.
+km-toolbar.km-toolbar--docked {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: var(--km-toolbar-dock-z-index, 1000);
+  margin: 0;
+}
+
+.km-toolbar__spacer {
+  display: block;
+  flex: none;
+}
+
 // The mobile toolbar: one row that scrolls sideways, touch targets of 44 × 44 pixels, and menus as wide as the viewport.
 km-toolbar.km-toolbar--mobile {
   flex-wrap: nowrap;

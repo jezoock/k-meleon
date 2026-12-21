@@ -116,10 +116,42 @@ const markApplies = (tr: Transaction, type: MarkType): boolean => {
   });
 };
 
-/** Adds a mark to the selection, or to what is typed next at a caret. */
-const addMark = (tr: Transaction, type: MarkType, attrs: Attrs | null): boolean => {
+/**
+ * The run of text around a caret that has a mark of this type (the same attributes all along): its range, or `undefined` when the
+ * caret is not in one. A caret at the edge of a run counts as in it, where the mark is not `inclusive` (a link) as where it is.
+ */
+const markRun = (tr: Transaction, type: MarkType): { from: number; to: number } | undefined => {
+  const { $from } = tr.selection;
+  const parent = $from.parent;
+  if (!parent.inlineContent) return undefined;
+  const index = $from.index();
+  const around = [index < parent.childCount ? index : -1, index > 0 && $from.textOffset === 0 ? index - 1 : -1].filter(i => i >= 0);
+  const found = around.map(i => ({ i, mark: type.isInSet(parent.child(i).marks) })).find(candidate => candidate.mark);
+  if (!found?.mark) return undefined;
+  const { mark } = found;
+  const has = (i: number) => mark.isInSet(parent.child(i).marks);
+  let first = found.i;
+  let last = found.i;
+  while (first > 0 && has(first - 1)) first--;
+  while (last < parent.childCount - 1 && has(last + 1)) last++;
+  const start = $from.start();
+  let from = start;
+  for (let i = 0; i < first; i++) from += parent.child(i).nodeSize;
+  let to = from;
+  for (let i = first; i <= last; i++) to += parent.child(i).nodeSize;
+  return { from, to };
+};
+
+/** Adds a mark to the selection, or to what is typed next at a caret; with `extend`, to the whole run around the caret. */
+const addMark = (tr: Transaction, type: MarkType, attrs: Attrs | null, extend = false): boolean => {
   if (!markApplies(tr, type)) return false;
   const mark = type.create(attrs);
+  if (extend && tr.selection.empty) {
+    const run = markRun(tr, type);
+    if (!run) return false;
+    tr.addMark(run.from, run.to, mark);
+    return true;
+  }
   if (tr.selection.empty) {
     tr.addStoredMark(mark);
     return true;
@@ -129,8 +161,14 @@ const addMark = (tr: Transaction, type: MarkType, attrs: Attrs | null): boolean 
 };
 
 /** Removes a mark from the selection, or from what is typed next at a caret; `false` when it is not there. */
-const removeMark = (tr: Transaction, type: MarkType): boolean => {
+const removeMark = (tr: Transaction, type: MarkType, extend = false): boolean => {
   const { empty, $from, ranges } = tr.selection;
+  if (empty && extend) {
+    const run = markRun(tr, type);
+    if (!run) return false;
+    tr.removeMark(run.from, run.to, type);
+    return true;
+  }
   if (empty) {
     if (!type.isInSet(tr.storedMarks ?? $from.marks())) return false;
     tr.removeStoredMark(type);
@@ -350,10 +388,10 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
     case 'removeMark': {
       const type = schema.marks[operation.mark];
       if (!type) return false;
-      if (operation.op === 'removeMark') return removeMark(tr, type);
+      if (operation.op === 'removeMark') return removeMark(tr, type, operation.extend);
       const attrs = withArgs(operation.attrs, args);
       if (!creatable(type, attrs)) return false;
-      return operation.op === 'addMark' ? addMark(tr, type, attrs) : runCommand(tr, toggleMark(type, attrs, { removeWhenPresent: false }));
+      return operation.op === 'addMark' ? addMark(tr, type, attrs, operation.extend) : runCommand(tr, toggleMark(type, attrs, { removeWhenPresent: false }));
     }
     case 'setBlock':
     case 'toggleBlock': {
