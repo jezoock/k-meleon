@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Playground - k-meleon</title>
+    <meta name="description" content="Try k-meleon live: switch the text type, toggle its states and watch its value and events." />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../css/default.css" />
+    <link rel="stylesheet" href="../css/k-meleon.css" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <script src="../assets/site.js"></script>
+    <!-- The script tag integration, as the guide documents it: the lazy build of dist/, which defines every component. -->
+    <script type="module" src="../k-meleon/k-meleon.esm.js"></script>
+    <script type="module" src="playground.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="../">k-<span>meleon</span></a>
+        <nav class="site-nav" aria-label="Main">
+          <ul>
+            <li><a href="../">Home</a></li>
+            <li><a href="./" aria-current="page">Playground</a></li>
+            <li><a href="../#integrate">Integrate</a></li>
+            <li><a href="https://github.com/jezoock/k-meleon">GitHub</a></li>
+          </ul>
+        </nav>
+        <button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section aria-labelledby="title">
+        <div class="wrap">
+          <h1 id="title">Playground</h1>
+          <p class="lead">A live <code>&lt;km-editor toolbar&gt;</code>. Change its text type, set its states, and watch its value and its events.</p>
+
+          <div class="playground">
+            <div>
+              <div class="controls" role="group" aria-label="Editor settings">
+                <label
+                  >Text type
+                  <select id="type">
+                    <option value="markdown" selected>Markdown</option>
+                    <option value="plain">Plain text</option>
+                  </select>
+                </label>
+                <label><input id="readonly" type="checkbox" /> readonly</label>
+                <label><input id="disabled" type="checkbox" /> disabled</label>
+                <label><input id="dark" type="checkbox" /> Dark mode</label>
+              </div>
+
+              <label for="editor" class="field">Text</label>
+              <km-editor id="editor" type="markdown" toolbar placeholder="Write here"></km-editor>
+              <p class="hint">
+                The toolbar shows the buttons of the text type: plain text has none. Switching the type reads the same text in another syntax, it does not convert it.
+              </p>
+            </div>
+
+            <div>
+              <div class="panel">
+                <h2 id="value-title" style="font-size: 1.15rem">Value</h2>
+                <pre id="value" tabindex="0" aria-labelledby="value-title"></pre>
+              </div>
+              <div class="panel">
+                <h2 style="font-size: 1.15rem">Events</h2>
+                <ol id="log" role="log" aria-label="Events" tabindex="0"></ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="form-title">
+        <div class="wrap">
+          <h2 id="form-title">In a form</h2>
+          <p class="lead">
+            <code>&lt;km-editor&gt;</code> is form-associated. With a <code>name</code> its form submits its value, and <code>required</code> blocks the submission while it is
+            empty.
+          </p>
+          <div class="playground">
+            <form id="form">
+              <label for="message" class="field">Message (required)</label>
+              <km-editor id="message" name="message" required type="markdown" toolbar placeholder="Write a message"></km-editor>
+              <div class="row">
+                <button type="submit">Send</button>
+                <button type="reset">Reset</button>
+              </div>
+            </form>
+            <div class="panel">
+              <h3 id="submitted-title">Submitted form data</h3>
+              <pre id="submitted" tabindex="0" aria-labelledby="submitted-title" aria-live="polite">Nothing submitted yet.</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          The code of this page is
+          <a href="https://github.com/jezoock/k-meleon/tree/main/site/playground">in the repository</a>.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
