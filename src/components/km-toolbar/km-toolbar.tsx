@@ -26,7 +26,7 @@ let nextId = 0;
  * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
  * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
  * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
- * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+ * and `mode` (a command that keeps the content, such as print, stays available in a read-only editor and in the source view). A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
  * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
  * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
  */
@@ -79,6 +79,8 @@ export class KmToolbar {
   @State() states: Record<CommandId, CommandState> = {};
   /** The editor cannot be edited by the user: `readonly` or `disabled`. */
   @State() locked = false;
+  /** The editor is disabled (its `disabled`, or its form's): not even what keeps the content is available. */
+  @State() inactive = false;
   @State() mode: 'rich' | 'source' = 'rich';
   /** A touch screen, or a toolbar narrower than `mobileWidth`. */
   @State() autoMobile = false;
@@ -252,7 +254,8 @@ export class KmToolbar {
     } catch {
       // A browser without the pseudo-class for custom elements: the `disabled` property only.
     }
-    this.locked = !!(editor.readonly || editor.disabled || disabledByForm);
+    this.inactive = !!(editor.disabled || disabledByForm);
+    this.locked = !!editor.readonly || this.inactive;
     this.mode = (editor as { mode?: string }).mode === 'source' ? 'source' : 'rich';
   }
 
@@ -390,7 +393,7 @@ export class KmToolbar {
   }
 
   private isDisabled(button: ToolbarButtonModel): boolean {
-    return isButtonDisabled(button.command, this.states[button.command], { locked: this.locked, mode: this.mode });
+    return isButtonDisabled(button.command, this.states[button.command], { locked: this.locked, disabled: this.inactive, mode: this.mode }, button.keepsContent);
   }
 
   /** The keys of the buttons the user can move between, in the order of the page. */
@@ -555,7 +558,7 @@ export class KmToolbar {
   private menuButtonClicked(event: MouseEvent, menu: ToolbarMenuModel) {
     event.preventDefault();
     if (this.openMenu === menu.key) this.closeMenu();
-    else if (!this.isMenuDisabled(menu) && !this.locked) this.open(menu.key, 'active');
+    else if (!this.isMenuDisabled(menu)) this.open(menu.key, 'active');
   }
 
   private menuItems(): HTMLElement[] {
@@ -671,7 +674,7 @@ export class KmToolbar {
 
   private renderMenu(menu: ToolbarMenuModel, tabStop: string | undefined) {
     const isOpen = this.openMenu === menu.key;
-    const disabled = this.locked || this.isMenuDisabled(menu);
+    const disabled = this.isMenuDisabled(menu);
     const active = menu.items.find(button => this.states[button.command]?.active);
     const showText = !!active || !menu.icon;
     const text = active?.label ?? menu.label;

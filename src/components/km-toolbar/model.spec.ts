@@ -156,6 +156,14 @@ describe('isButtonDisabled', () => {
     expect(isButtonDisabled('undo', enabled, { locked: true, mode: 'rich' })).toBe(true);
   });
 
+  it('leaves a command that keeps the content available, unless the editor is disabled', () => {
+    for (const mode of ['rich', 'source']) {
+      expect(isButtonDisabled('print', enabled, { locked: true, disabled: false, mode }, true)).toBe(false);
+      expect(isButtonDisabled('print', enabled, { locked: true, disabled: true, mode }, true)).toBe(true);
+      expect(isButtonDisabled('print', { ...enabled, enabled: false }, { locked: false, mode }, true)).toBe(true);
+    }
+  });
+
   it('is disabled in the source view, but for the command that leaves it', () => {
     expect(isButtonDisabled('bold', enabled, { locked: false, mode: 'source' })).toBe(true);
     expect(isButtonDisabled('toggle-source', enabled, { locked: false, mode: 'source' })).toBe(false);

@@ -22,6 +22,8 @@ export interface ToolbarButtonModel {
   keyShortcuts?: string;
   /** The tooltip: the label, and the key binding in brackets. */
   title: string;
+  /** The command changes nothing in the content (`CommandSpec.keepsContent`). */
+  keepsContent?: boolean;
 }
 
 /** Buttons side by side, as a labelled group. */
@@ -115,6 +117,7 @@ export const buildToolbar = (spec: ToolbarSpec, { labels, apple, warn = warnUnkn
       ...(shortcut ? { shortcut } : {}),
       ...(keyShortcuts ? { keyShortcuts } : {}),
       title: shortcut ? `${label} (${shortcut})` : label,
+      ...(command.keepsContent ? { keepsContent: true } : {}),
     };
   };
 
@@ -143,8 +146,16 @@ export const buildToolbar = (spec: ToolbarSpec, { labels, apple, warn = warnUnkn
 };
 
 /**
- * Whether a button is unavailable: the editor is read-only or disabled, or the view is the source and the command is not the
- * one that leaves it, or the command cannot run now.
+ * Whether a button is unavailable: the editor is read-only or disabled (`locked`), or the view is the source and the command is
+ * not the one that leaves it, or the command cannot run now. A command that keeps the content (`keepsContent`: print) is only
+ * unavailable in a disabled editor, or when it cannot run.
  */
-export const isButtonDisabled = (command: CommandId, state: CommandState | undefined, context: { locked: boolean; mode: string }): boolean =>
-  context.locked || (context.mode === 'source' && command !== 'toggle-source') || !state?.enabled;
+export const isButtonDisabled = (
+  command: CommandId,
+  state: CommandState | undefined,
+  context: { locked: boolean; disabled?: boolean; mode: string },
+  keepsContent = false,
+): boolean => {
+  if (keepsContent) return !!context.disabled || !state?.enabled;
+  return context.locked || (context.mode === 'source' && command !== 'toggle-source') || !state?.enabled;
+};

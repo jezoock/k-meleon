@@ -167,6 +167,7 @@ type PrintingHost = HTMLElement & { print?: (options: { paper: PaperSize }) => u
 const printCommand = (paper: PaperSize, label: string): CommandSpec => ({
   id: `print-${paper}`,
   label,
+  keepsContent: true,
   run: context => {
     const host = context.host as PrintingHost | undefined;
     if (!host?.print) return false;

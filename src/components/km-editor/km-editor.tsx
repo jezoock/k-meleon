@@ -731,7 +731,7 @@ export class KmEditor {
    */
   @Method()
   async exec(command: CommandId, args?: CommandArgs): Promise<boolean> {
-    return this.ensureEngine().exec(command, args);
+    return this.engineFor(command).exec(command, args);
   }
 
   /**
@@ -742,7 +742,7 @@ export class KmEditor {
    */
   @Method()
   async runCommand(command: CommandId, args?: CommandArgs): Promise<boolean> {
-    const engine = this.ensureEngine();
+    const engine = this.engineFor(command);
     const request = engine.promptRequest(command, args);
     if (request) {
       // The user cannot edit: there is nobody to ask.
@@ -759,7 +759,7 @@ export class KmEditor {
    */
   @Method()
   async canExec(command: CommandId, args?: CommandArgs): Promise<boolean> {
-    return this.ensureEngine().canExec(command, args);
+    return this.engineFor(command).canExec(command, args);
   }
 
   /**
@@ -769,9 +769,22 @@ export class KmEditor {
   @Method()
   async getCommandStates(commands: readonly CommandId[]): Promise<Record<CommandId, CommandState>> {
     const states = this.ensureEngine().commandStates(commands);
+    if (this.sourceEngine) {
+      // What keeps the content runs from the source view too: its state is that of the rich view.
+      for (const command of commands) if (this.engineFor(command) === this.richEngine) Object.assign(states, (this.richEngine as EditorEngine).commandStates([command]));
+    }
     // The source view is the editor's: it can be left, and it is on while the source is shown (a pressed toolbar button).
     if (commands.includes('toggle-source')) states['toggle-source'] = { enabled: this.canToggleSource(), active: !!this.sourceEngine, toggle: true };
     return states;
+  }
+
+  /**
+   * The engine a command runs on: the shown one; in the source view, a command of the type that keeps the content (print) is the
+   * rich one's, which knows it.
+   */
+  private engineFor(command: CommandId): EditorEngine {
+    const engine = this.ensureEngine();
+    return this.sourceEngine && buildToolbarSpec(this.activeType).commands[command]?.keepsContent ? (this.richEngine as EditorEngine) : engine;
   }
 
   /** The toolbar of the active text type, as data: its items, commands, labels and key bindings (what `<km-toolbar>` draws). */

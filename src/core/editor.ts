@@ -137,7 +137,7 @@ export interface ToolbarSpec {
   /** The `toolbar` of the type (empty without one). */
   items: readonly ToolbarItem[];
   /** The commands the editor knows (the core ones, the type's and its plugins'), with the label key of each, if it has one. */
-  commands: Readonly<Record<CommandId, { label?: LabelKey }>>;
+  commands: Readonly<Record<CommandId, { label?: LabelKey; keepsContent?: boolean }>>;
   /** The key bindings of the commands, in the notation of the type (`Mod-b`), the first one being the one to show. */
   shortcuts: Readonly<Record<CommandId, readonly KeyChord[]>>;
   /** The texts of the label keys the type defines, in English. */

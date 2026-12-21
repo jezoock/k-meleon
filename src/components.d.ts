@@ -158,7 +158,7 @@ export namespace Components {
      * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
      * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
      * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
-     * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+     * and `mode` (a command that keeps the content, such as print, stays available in a read-only editor and in the source view). A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
      * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
      * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
      */
@@ -242,7 +242,7 @@ declare global {
      * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
      * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
      * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
-     * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+     * and `mode` (a command that keeps the content, such as print, stays available in a read-only editor and in the source view). A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
      * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
      * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
      */
@@ -378,7 +378,7 @@ declare namespace LocalJSX {
      * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
      * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
      * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
-     * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+     * and `mode` (a command that keeps the content, such as print, stays available in a read-only editor and in the source view). A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
      * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
      * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
      */
@@ -466,7 +466,7 @@ declare module "@stencil/core" {
              * (WAI-ARIA toolbar pattern). Connect it with `for="<id of the editor>"` or the `editor` property, or let the editor render it
              * (`<km-editor toolbar>`). It follows the editor: its text type (the buttons are built again), its selection and content (a toggle
              * button is pressed where its command is on, a button is unavailable where its command cannot run), and `readonly`, `disabled`
-             * and `mode`. A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
+             * and `mode` (a command that keeps the content, such as print, stays available in a read-only editor and in the source view). A click runs the command and leaves the focus and selection in the editor; one Tab stop, the arrow keys, Home and
              * End move between the buttons; Alt+F10 in the editor moves the focus to the toolbar, Escape in the toolbar gives it back.
              * Light DOM, as every component of dot-stash: the theme styles it from the page; the icons are the ones of dot-stash.
              */

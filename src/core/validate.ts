@@ -364,6 +364,7 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
         query(`${at}.isActive`, spec.isActive);
         query(`${at}.isEnabled`, spec.isEnabled);
         if (spec.prompt !== undefined) promptOf(`${at}.prompt`, spec.prompt as Data);
+        if (spec.keepsContent !== undefined && typeof spec.keepsContent !== 'boolean') report(`${at}.keepsContent`, 'is not a boolean. Give true or false, or remove it.');
       });
     });
   }

@@ -112,6 +112,11 @@ export interface CommandSpec {
    * a value for each (a dry run with sample values), and running it from the interface opens a prompt.
    */
   prompt?: CommandPrompt;
+  /**
+   * `true`: the command changes nothing in the content (it prints, or exports it). Its button stays available in a read-only
+   * editor and in the source view; a disabled editor disables it. A command that says so and edits the document does not run.
+   */
+  keepsContent?: boolean;
 }
 
 /**

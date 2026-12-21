@@ -8,10 +8,10 @@ import { CORE_KEYMAP, toEngineChord } from './keymap';
 /** The toolbar of a text type: see `ToolbarSpec`. A chord bound twice belongs to the first binding, as the key maps are consulted. */
 export const buildToolbarSpec = (type: TextType): ToolbarSpec => {
   const plugins = type.plugins ?? [];
-  const commands: Record<CommandId, { label?: string }> = {};
+  const commands: Record<CommandId, { label?: string; keepsContent?: boolean }> = {};
   for (const id of CORE_COMMAND_IDS) commands[id] = {};
   for (const command of [...(type.commands ?? []), ...plugins.flatMap(plugin => plugin.commands ?? [])]) {
-    commands[command.id] = command.label ? { label: command.label } : {};
+    commands[command.id] = { ...(command.label ? { label: command.label } : {}), ...(command.keepsContent ? { keepsContent: true } : {}) };
   }
 
   // The order of the key maps of the engine: the plugins', the type's, the core's.

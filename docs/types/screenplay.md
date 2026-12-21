@@ -134,7 +134,7 @@ Mod is Cmd on Apple platforms, Ctrl elsewhere. Mod+1 to Mod+6 replace the tab sh
 
 ## Toolbar, copy and paste
 
-The toolbar has the element picker (a menu that shows the current element: the elements, the page break, dual dialogue, the scene number, inline note and omitted text), the "Title page" menu, bold, italic, underline, undo, redo, the source view (the Fountain itself) and the "Print…" menu (US Letter or A4). A read-only editor disables the toolbar, "Print…" included; `print()` still works.
+The toolbar has the element picker (a menu that shows the current element: the elements, the page break, dual dialogue, the scene number, inline note and omitted text), the "Title page" menu, bold, italic, underline, undo, redo, the source view (the Fountain itself) and the "Print…" menu (US Letter or A4). "Print…" stays available in a read-only editor and in the source view (it prints the typed source); only a disabled editor disables it.
 
 | Command                                                                                                               | Does                                                |
 | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |

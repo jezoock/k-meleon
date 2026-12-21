@@ -613,6 +613,8 @@ export class EditorEngine {
     } else if (!applyOperations(own, run, args)) {
       return false;
     }
+    // A command that says that it keeps the content runs in a read-only editor: it must.
+    if (spec.keepsContent && own.docChanged) return false;
     appendTransaction(tr, own);
     return true;
   }

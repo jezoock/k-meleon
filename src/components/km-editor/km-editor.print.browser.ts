@@ -153,6 +153,29 @@ describe('printing a screenplay', () => {
     expect(editor.value).toBe('INT. A');
   });
 
+  it.each(['readonly', 'mode="source"'])('keeps "Print…" available with %s, and not in a disabled editor', async attribute => {
+    await mount(`<km-toolbar for="script"></km-toolbar><km-editor id="script" type="screenplay" label="Script" value="INT. A" ${attribute}></km-editor>`);
+    const editor = document.querySelector('km-editor') as Editor;
+    await vi.waitFor(() => expect(editor.classList.contains('km-editor--screenplay')).toBe(true));
+    const spy = print();
+    const menuButton = () => document.querySelector<HTMLElement>('km-toolbar [data-km-item="menu:print"]')!;
+    const element = () => document.querySelector<HTMLElement>('km-toolbar [data-km-item="menu:element"]')!;
+    await vi.waitFor(() => expect(menuButton().getAttribute('aria-disabled')).toBeNull());
+    expect(element().getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(menuButton());
+    await userEvent.click(page.getByRole('menuitem', { name: 'US Letter' }).element() as HTMLElement);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(containers()[0].textContent).toBe('INT. A');
+    expect(editor.value).toBe('INT. A');
+    expect(await editor.canExec('print-a4')).toBe(true);
+    printed();
+
+    editor.disabled = true;
+    await vi.waitFor(() => expect(menuButton().getAttribute('aria-disabled')).toBe('true'));
+    await userEvent.click(menuButton(), { force: true });
+    expect(document.querySelector('.km-toolbar__menu')).toBeNull();
+  });
+
   it('cannot print a type without a printer', async () => {
     const editor = await editorOf('markdown', '# A');
     const spy = print();
