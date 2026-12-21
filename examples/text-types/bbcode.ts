@@ -8,36 +8,70 @@
 import { defineTextType } from 'k-meleon';
 import type { CodecContext } from 'k-meleon';
 
-const TAG = /\[(\/?)(b|i|u|s|url|quote|code|list|\*)(=[^\]\n]*)?\]/gi;
+/** The start of a tag: its value and `]` are found by `tagsOf()`, which a regex could only do by scanning ahead from every `[`. */
+const TAG = /\[(\/?)(b|i|u|s|url|quote|code|list|\*)(?=[=\]])/gi;
 const BLOCK_TAG = /^(quote|list|\*)$/;
+
+/** The first `char` at or after a position, for positions that only grow: the source is scanned once. */
+const finder = (source: string, char: string) => {
+  let found = -1;
+  return (from: number) => {
+    if (found < from) {
+      found = source.indexOf(char, from);
+      if (found < 0) found = source.length;
+    }
+    return found;
+  };
+};
+
+/** The tags of a source, in order: `[name]`, `[/name]` and `[name=value]`, the value on one line and without `]`. */
+function* tagsOf(source: string) {
+  const bracket = finder(source, ']');
+  const lineEnd = finder(source, '\n');
+  const tag = new RegExp(TAG);
+  for (let match = tag.exec(source); match; match = tag.exec(source)) {
+    const [start, slash, name] = match;
+    const from = match.index + start.length;
+    const close = bracket(from);
+    if (close === source.length || lineEnd(from) < close) continue;
+    tag.lastIndex = close + 1;
+    yield { index: match.index, end: close + 1, slash, name: name.toLowerCase(), value: source.slice(from, close) };
+  }
+}
 
 /**
  * The source as the syntax rules read it: tags in lowercase, `[quote]`, `[list]` and `[*]` on their own lines. What is
  * between `[code]` and `[/code]` is left as it is.
  */
-const normalize = (source: string): string => {
+const normalize = (input: string): string => {
+  const source = input.replace(/\r\n?/g, '\n');
   let out = '';
   let last = 0;
   let inCode = false;
   let lists = 0;
   // Whether the next text must start on a new line.
   let breakAfter = false;
+  // Whether there is nothing but indentation on the last line of `out`, tracked: reading `out` back would take quadratic time.
+  let blank = true;
+  const write = (text: string) => {
+    out += text;
+    const line = text.lastIndexOf('\n');
+    blank = (line >= 0 || blank) && /^[ \t]*$/.test(text.slice(line + 1));
+  };
   const append = (text: string) => {
     if (!text) return;
-    if (breakAfter && !text.startsWith('\n')) out += '\n';
+    if (breakAfter && !text.startsWith('\n')) write('\n');
     breakAfter = false;
-    out += text;
+    write(text);
   };
   // Nothing but indentation on the line: the tag already starts it (a nested list is written indented).
   const newLine = () => {
-    if (out && !/(?:^|\n)[ \t]*$/.test(out)) out += '\n';
+    if (!blank) write('\n');
   };
-  for (const match of source.replace(/\r\n?/g, '\n').matchAll(TAG)) {
-    const [tag, slash, rawName, value = ''] = match;
-    const name = rawName.toLowerCase();
+  for (const { index, end, slash, name, value } of tagsOf(source)) {
     if (inCode && !(slash && name === 'code')) continue;
-    append(match.input.slice(last, match.index));
-    last = match.index + tag.length;
+    append(source.slice(last, index));
+    last = end;
     const written = `[${slash}${name}${value}]`;
     if (name === 'code') {
       inCode = !slash;
@@ -56,7 +90,7 @@ const normalize = (source: string): string => {
       append(written);
     }
   }
-  append(source.replace(/\r\n?/g, '\n').slice(last));
+  append(source.slice(last));
   return out;
 };
 
