@@ -18,6 +18,21 @@ const editor = document.querySelector('km-editor');
 // The samples of the types of examples/text-types/.
 const SAMPLES = {
   markdown: SAMPLE,
+  // Every element of a screenplay, as Fountain.
+  screenplay: `INT. COFFEE SHOP - DAY
+
+The espresso machine **hisses**. JUNE, 30s, checks her _watch_.
+
+JUNE
+(to herself)
+Five more minutes.
+
+MARCUS (O.S.)
+You said that *an hour* ago.
+
+CUT TO:
+
+EXT. STREET - NIGHT`,
   bbcode: `[b]k-meleon[/b] reads [i]BBCode[/i] too, with [url=https://github.com/jezoock/k-meleon]links[/url].
 [quote]
 A quote.

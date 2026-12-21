@@ -149,7 +149,7 @@ Reading never throws and is linear in the size of the source (a 200 KB Markdown 
 
 ## Later versions
 
-**V2, screenplay.** A schema of six elements (`sceneHeading`, `action`, `character`, `parenthetical`, `dialogue`, `transition`); `behaviors.blockFlow` says where Enter and Tab lead from each one, `behaviors.uppercase` which ones are capitals, input rules turn `INT. ` into a scene heading, `className` hooks the theme (Courier Prime, standard margins). Its value is Fountain, through a codec (KM-21). See `test/fixtures/text-types/screenplay.ts`.
+**V2, screenplay** ([docs/types/screenplay.md](types/screenplay.md)). A schema of six flat blocks (`sceneHeading`, `action`, `character`, `parenthetical`, `dialogue`, `transition`); `behaviors.blockFlow` says where Enter and Tab lead from each one, `behaviors.uppercase` which ones are capitals (`src/engine/behaviors.ts`), input rules turn `INT. ` into a scene heading, the class of the type hooks the theme. Its value is Fountain, through a codec that reads the lines in their context and gives each one to the syntax for its emphasis.
 
 **V2, code.** A type whose document is one `codeBlock` (raw text); `behaviors.indentation` gives Tab/Shift-Tab and auto-indent, `highlight` returns tokens per block that the adapter turns into decorations (no document change); line numbers are a rendering concern.
 

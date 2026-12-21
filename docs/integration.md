@@ -32,7 +32,7 @@ Node.js 22 or later is needed to build, not to use the archive (the Angular exam
 | An application with a bundler, that wants every component, loaded when used                  | `import { defineCustomElements } from 'k-meleon/loader'`                               | Pre-registered, as lazy loaders     | Nothing else                |
 | An application with a bundler, that wants only some components, and a say in what it bundles | `import { defineCustomElement } from 'k-meleon/components/km-editor.js'`               | `plain` only: you register the rest | `@stencil/core` (a peer)    |
 
-- **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain` and `markdown`.
+- **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain`, `markdown` and `screenplay`.
 - **The standalone custom elements** (`k-meleon/components/<tag>.js`) are one module per tag, each with a `defineCustomElement()`; nothing is defined by importing them. The bundler of the application bundles them, so only the components used end up in the build. They import the Stencil runtime (`@stencil/core`) instead of bundling it. They do **not** run the global script, so the built-in types are **not** pre-registered: the application registers what it uses (`plain` is always there), and the bundler includes only those. `defineCustomElement()` of `km-editor` also defines `km-toolbar`, which it renders for its `toolbar` property; the examples define both, which does no harm. `k-meleon/components` (no tag) re-exports the core and the Stencil helpers, and defines nothing.
 - **The core**, `import { registerTextType } from 'k-meleon'`, is the same in both: the registry of text types lives on `globalThis`, so a type registered from `k-meleon` reaches the editors of the lazy build and of the standalone components alike.
 - **Types for TypeScript**: `HTMLKmEditorElement` and `HTMLKmToolbarElement` are global once one of the entry points is imported; `Components`, `JSX` and the detail types (`ValueChangeDetail`, `EditorProperties`, `EditorEventMap`…) are exported by `k-meleon`.
@@ -80,6 +80,8 @@ The components carry only their structure; the look is in one stylesheet, `k-mel
 ```js
 document.documentElement.classList.toggle('km-theme-dark', dark);
 ```
+
+**The screenplay font.** The [screenplay type](types/screenplay.md) is shown in Courier Prime where the page has it, else in Courier New. The package ships it with an optional stylesheet, `k-meleon/fonts/courier-prime.css` (woff2 files beside it, SIL Open Font License in `dist/fonts/OFL.txt`), which the theme does not load: `import 'k-meleon/fonts/courier-prime.css'`, or link `node_modules/k-meleon/dist/fonts/courier-prime.css` (serve the whole `dist/fonts/` folder). `--km-screenplay-font` names another font.
 
 ## Forms
 
@@ -182,7 +184,7 @@ The components are in the light DOM and **inject `<style>` elements into the `<h
 - give the nonce of the page to the components, with `<meta name="csp-nonce" content="<nonce>">` in the `<head>` (before they load) or `setNonce('<nonce>')`, exported by `k-meleon/loader` and `k-meleon/components`, and allow it: `style-src 'self' 'nonce-<nonce>'`. Checked in Chromium: the injected styles carry the nonce, and nothing is blocked;
 - or `style-src 'self' 'unsafe-inline'`.
 
-Nothing else needs a relaxed policy: no `eval`, no inline script, no `style` attribute written as markup (the toolbar positions its menus through the CSSOM, which CSP does not block), and no request to another origin. `script-src 'self'` is enough, plus the origin of the chunks if they are served from elsewhere (the lazy build resolves them from the URL of its entry; `setAssetPath()` changes it).
+Nothing else needs a relaxed policy: no `eval`, no inline script, no `style` attribute written as markup (the toolbar positions its menus through the CSSOM, which CSP does not block), and no request to another origin. The optional screenplay font is served by your application (`font-src 'self'`). `script-src 'self'` is enough, plus the origin of the chunks if they are served from elsewhere (the lazy build resolves them from the URL of its entry; `setAssetPath()` changes it).
 
 ## Mobile and desktop shells
 

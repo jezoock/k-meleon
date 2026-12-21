@@ -93,6 +93,7 @@ describe('website', () => {
 
     // The example types (examples/text-types/): registered, with their toolbar, and their sample while the text is one.
     for (const [type, selector, start] of [
+      ['screenplay', '.km-screenplay__transition', 'INT. COFFEE SHOP - DAY'],
       ['bbcode', 'blockquote', '[b]k-meleon[/b]'],
       ['wiki', 'h2', '== k-meleon =='],
       ['markdown', 'h1', '# k-meleon'],

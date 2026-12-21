@@ -124,7 +124,7 @@ for (const type of ['plain', 'markdown']) {
 | Mod+Shift+Z, Mod+Y | redo               |
 | Mod+A              | select all         |
 
-Mod is Cmd on Apple platforms, Ctrl elsewhere. The text types add their own keys (Markdown: Mod+B, Mod+I, Mod+K for the link…), and may bind `toggle-source` to one (it works in both views).
+Mod is Cmd on Apple platforms, Ctrl elsewhere. The text types add their own keys (Markdown: Mod+B, Mod+I, Mod+K for the link…), and may bind `toggle-source` to one (it works in both views). A type may also use Tab and Shift+Tab to change the current block ([screenplay](../../../docs/types/screenplay.md#keys)): then **Escape, then Tab** (or Shift+Tab) leaves the editor.
 
 ## Forms
 
@@ -159,7 +159,7 @@ The editable element (`.km-editor__content`, in the light DOM) is the control; t
 
 - **Name** (required): the `label` property (`aria-label`); else a `<label>` element associated with the editor (`<label for="<id of the editor>">`, as `aria-labelledby`, or a `<label>` around it, its text without the editor's own, as `aria-label`); a click on the label focuses the editor. The labels are read at each render and when the editor gets the focus, so one added later names it from then on.
 - **States**: `aria-readonly="true"` while `readonly`; `aria-disabled="true"` while disabled, and then no `tabindex` nor `contenteditable`; `aria-required="true"` while `required` (not disabled); `aria-invalid` as described in [Forms](#forms) (`"false"` while required and empty, until the user should see it, then `"true"`); `aria-placeholder` with `placeholder`.
-- **Keys**: those of [Keyboard](#keyboard) (Tab is not used by the editor: it moves the focus out, Shift+Tab backwards). In a `readonly` editor only Mod+A (select the content), the arrows with Shift, and Mod+C act. The commands run from code (`exec()`, `undo()`, `redo()`) are not keys: they work in a read-only editor too.
+- **Keys**: those of [Keyboard](#keyboard). Tab moves the focus out, Shift+Tab backwards, except in a type that uses them (screenplay; Markdown inside a list): in one whose blocks flow with Tab, Escape then Tab moves the focus, and the editable element has an `aria-description` that says so (label key `leaveEditorHint`). In a `readonly` editor only Mod+A (select the content), the arrows with Shift, and Mod+C act. The commands run from code (`exec()`, `undo()`, `redo()`) are not keys: they work in a read-only editor too.
 - **Focus session**: `kmFocus`, `kmBlur` and `kmChange` count the editor and its connected toolbars (`<km-toolbar for=…>`, or the one `toolbar` renders) as one: the focus moving between the editable element, the element itself and a toolbar or its open menu emits nothing; `kmChange` (if the value changed) then `kmBlur` come once, when the focus leaves all of them. A toolbar tells its editor it is connected with an internal event, `kmToolbarAttach` (not part of the API).
 - **Focus**: the editable element is the only tab stop of the editor (`tabindex="0"` while enabled, also when read-only); the focus outline is the browser's, on that element. It has an `id` (`km-editor-<n>-content`), which the `aria-controls` of its toolbar points to.
 

@@ -23,7 +23,7 @@ describe('the Markdown type', () => {
   });
 
   it('is one of the built-in types, loaded on demand', async () => {
-    expect(BUILT_IN_TYPES.map(([name]) => name)).toEqual(['markdown']);
+    expect(BUILT_IN_TYPES.map(([name]) => name)).toContain('markdown');
     const registry = createTextTypeRegistry();
     BUILT_IN_TYPES.forEach(([name, loader]) => registry.register(name, loader));
     expect(await registry.load('markdown')).toBe(markdown);

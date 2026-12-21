@@ -81,3 +81,13 @@ Decided by the owner on 2026-12-15, as recommended.
 1. **`defineTextType(definition)`** (exported by `k-meleon`) checks a whole definition and returns a frozen copy of it (`codec`, `plugins` and `highlight` kept as they are). In TypeScript, a command, mark or block referred to by a literal that the definition does not declare is a compile-time error.
 2. **Validation at registration.** `registerTextType()` applies the same checks to a type that was not made by `defineTextType()`, and the registry checks a loaded type when it loads it (`src/core/validate.ts`). Every problem is collected in one `TextTypeDefinitionError` (`issues`: `textType`, `path`, `message`). This is a change: an object with problems used to register, and failed when an editor used it, or silently did nothing.
 3. **Guide**: [Writing a text type](../guides/custom-text-types.md), with BBCode and a wiki syntax in `examples/text-types/`.
+
+## Amendments (KM-20)
+
+The `screenplay` type is the first to use `behaviors.blockFlow` and `behaviors.uppercase`, which the engine now implements (`src/engine/behaviors.ts`). Nothing in them names a screenplay: any type can use them.
+
+1. **`behaviors.blockFlow`** (by block name: `enter`, `enterEmpty`, `tab`, `shiftTab`, each a textblock name). Enter at the end of a non-empty block starts a block of type `enter`; in an empty block, the block becomes `enterEmpty`; elsewhere, Enter does what it did. Tab and Shift+Tab change every selected block that has a next type; where none has, they are not handled. The bindings of the type's `keymap` and input rules come first. Validation rejects any other key.
+2. **Leaving a type that uses Tab.** A type with a `tab` or `shiftTab` entry lets the keyboard leave with Escape, then Tab: after Escape, the next Tab is not the editor's. The editable element says so in its `aria-description` (label key `leaveEditorHint`). A read-only editor does not take Tab.
+3. **`behaviors.uppercase`** (block names). What the user types or pastes into such a block, and the text of a block turned into one, is **stored** in capitals, character by character (so positions do not move: `ß` is `ẞ`, a character with a longer capital stays). A value read by the type, a change from code and undo or redo keep their case; an input method composition is left alone until it ends. It is applied to the document, not with CSS `text-transform`, so that the value has what the user sees.
+4. **Input rules**: `keep: true` on a `setBlock` rule keeps the matched text (`INT. ` starts a scene heading), and `atEnd: true` applies a rule only where nothing follows the caret. Both are data.
+5. **Paste** into an empty block of a type with a `blockFlow`: blocks read from the clipboard take its place, keeping their types.

@@ -54,8 +54,10 @@ export interface ClipboardSpec {
 }
 
 /**
- * Where Enter and Tab lead from a block (screenplay software): each value is a block name of the schema. Without an
- * entry, the key does what it does by default (Enter splits into the same block, Tab runs its key binding, if any).
+ * Where Enter and Tab lead from a block (screenplay software): each value is a textblock name of the schema. Without an
+ * entry, the key does what it does by default (Enter splits into the same block, or the default block at its end; Tab runs
+ * its key binding, if any, else moves the focus). A type with a `tab` or `shiftTab` entry lets the user leave the editor with
+ * Escape, then Tab (the next Tab is not the editor's).
  */
 export interface BlockFlow {
   /** Enter at the end of a non-empty block: the type of the new block. */
@@ -72,7 +74,11 @@ export interface BlockFlow {
 export interface TextTypeBehaviors {
   /** Enter and Tab transitions, by block name (screenplay elements). */
   blockFlow?: Readonly<Record<string, BlockFlow>>;
-  /** Blocks whose text is typed and stored in capitals (screenplay scene headings, characters, transitions). */
+  /**
+   * Blocks whose text is in capitals (screenplay scene headings, characters, transitions): what the user types or pastes
+   * into one, and the text of a block the user turns into one, is stored in capitals. A value read by the type, and a change
+   * from code, keep their case.
+   */
   uppercase?: readonly string[];
   /** Tab and Shift-Tab indent and outdent lines by `unit`; with `auto`, Enter keeps the indentation (code). */
   indentation?: { unit: string; auto?: boolean };

@@ -54,6 +54,7 @@ const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const WORD = /^[A-Za-z_]\w*$/;
 const ATTR_NAME = /^[A-Za-z][\w-]*$/;
 const ATTR_TYPES = ['string', 'number', 'boolean', 'json'];
+const FLOW_KEYS = ['enter', 'enterEmpty', 'tab', 'shiftTab'];
 /** The groups every schema has. */
 const BUILT_IN_GROUPS = ['block', 'inline'];
 const PLACEHOLDER = /\{([A-Za-z][\w-]*)\}/g;
@@ -406,7 +407,11 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
     const { blockFlow = {}, uppercase = [] } = type.behaviors ?? {};
     for (const [name, flow] of Object.entries(blockFlow)) {
       node(`behaviors.blockFlow.${name}`, 'block', name);
-      for (const [key, target] of Object.entries(flow)) node(`behaviors.blockFlow.${name}.${key}`, 'block', target);
+      for (const [key, target] of Object.entries(flow)) {
+        const at = `behaviors.blockFlow.${name}.${key}`;
+        if (!FLOW_KEYS.includes(key)) report(at, `"${key}" is not a key of a block flow. Use ${quoted(FLOW_KEYS)}.`);
+        else node(at, 'block', target);
+      }
     }
     uppercase.forEach((name, i) => node(`behaviors.uppercase[${i}]`, 'block', name));
   });
@@ -438,6 +443,9 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
     own.forEach((rule, i) => {
       if (rule.trigger !== undefined && rule.trigger !== 'text' && rule.trigger !== 'enter')
         report(`inputRules[${i}].trigger`, `"${String(rule.trigger)}" is not a trigger. Use 'text' or 'enter'.`);
+      for (const key of ['atEnd', 'keep'] as const)
+        if ((rule as Data)[key] !== undefined && typeof (rule as Data)[key] !== 'boolean') report(`inputRules[${i}].${key}`, 'is not a boolean. Use true, or remove it.');
+      if ((rule as Data).keep !== undefined && !('setBlock' in rule)) report(`inputRules[${i}].keep`, 'applies to a setBlock rule only. Remove it.');
       const target = 'setBlock' in rule ? blocks[rule.setBlock] : 'wrap' in rule ? blocks[rule.wrap] : 'mark' in rule ? marks[rule.mark] : undefined;
       for (const attr of Object.keys(rule.attrs ?? {}))
         if (target && !has(target.attrs ?? {}, attr)) report(`inputRules[${i}].attrs.${attr}`, `"${attr}" is not an attribute of what the rule makes. Declare it, or remove it.`);

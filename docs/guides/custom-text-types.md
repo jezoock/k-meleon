@@ -169,7 +169,18 @@ inputRules: [
 ],
 ```
 
-`match` is a regular expression source tested against the text before the caret. Chrome types a no-break space (`\u00a0`) after some characters, so accept both.
+`match` is a regular expression source tested against the text before the caret. Chrome types a no-break space (`\u00a0`) after some characters, so accept both. A `setBlock` rule with `keep: true` keeps the matched text and changes the block only; `atEnd: true` applies a rule only where nothing follows the caret.
+
+## Behaviours
+
+`behaviors` turns on editing behaviours as data ([ADR 0003](../adr/0003-text-type-contract.md#amendments-km-20)): `blockFlow` says where Enter and Tab lead from each block, and `uppercase` names the blocks whose text is stored in capitals. The [screenplay type](../types/screenplay.md) uses both. A type whose Tab changes blocks lets the keyboard leave the editor with Escape, then Tab.
+
+```ts
+behaviors: {
+  blockFlow: { heading: { enter: 'paragraph', tab: 'paragraph' } },
+  uppercase: ['heading'],
+},
+```
 
 ## Prompts (links)
 

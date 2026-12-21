@@ -62,11 +62,11 @@ Dans l'ordre de réalisation.
 
 ## V2 — Script
 
-| ID    | Livrable                                                                                                                                                                                                                                                      | Statut |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| KM-20 | Type Script, dont la valeur est en Fountain : en-tête de scène, action, personnage, parenthèse, dialogue, transition ; éléments forcés (`!`, `@`, `.`, `>`) et emphases ; enchaînement Entrée/Tab ; majuscules automatiques ; Courier Prime ; marges standard |        |
-| KM-21 | Script : Fountain complet (page de titre, notes, double dialogue, sections et résumés, passages ignorés), mise en page d'impression (A4, US Letter), numéros de scène, (SUITE)                                                                                |        |
-| KM-23 | Release V2 (0.2.0)                                                                                                                                                                                                                                            |        |
+| ID    | Livrable                                                                                                                                                                                                                                                      | Statut                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| KM-20 | Type Script, dont la valeur est en Fountain : en-tête de scène, action, personnage, parenthèse, dialogue, transition ; éléments forcés (`!`, `@`, `.`, `>`) et emphases ; enchaînement Entrée/Tab ; majuscules automatiques ; Courier Prime ; marges standard | fait ([#19](https://github.com/jezoock/k-meleon/pull/19)) |
+| KM-21 | Script : Fountain complet (page de titre, notes, double dialogue, sections et résumés, passages ignorés), mise en page d'impression (A4, US Letter), numéros de scène, (SUITE)                                                                                |                                                           |
+| KM-23 | Release V2 (0.2.0)                                                                                                                                                                                                                                            |                                                           |
 
 ## En attente
 

@@ -4,7 +4,7 @@
 
 import { Fragment, Slice } from 'prosemirror-model';
 import type { Schema } from 'prosemirror-model';
-import { Plugin, TextSelection } from 'prosemirror-state';
+import { Plugin, Selection, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { ClipboardContent, KmDocument, TextType } from '../core';
@@ -124,6 +124,20 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
   const plainText = read.find(entry => entry.format === 'text/plain')?.as ?? 'text';
   const readPlainText = (text: string): KmDocument => pasted(type, plainText, text, resolveType) ?? textDocument(type, text);
 
+  /**
+   * Puts a pasted document in. In a type whose blocks flow into one another (screenplay), blocks pasted into an empty one take
+   * its place, so that they keep their types; one block of the default type is its text, which the empty block takes.
+   */
+  const insert = (state: EditorState, document: KmDocument): Transaction => {
+    const { $from, empty } = state.selection;
+    const content = document.content as KmDocument['content'];
+    if (type.behaviors?.blockFlow && empty && $from.depth === 1 && !$from.parent.content.size && (content.length > 1 || content[0]?.type !== defaultBlockOf(type))) {
+      const tr = state.tr.replaceWith($from.before(), $from.after(), toEngineDocument(schema, document).node.content);
+      return tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map($from.after())), -1));
+    }
+    return state.tr.replaceSelection(sliceOf(schema, document));
+  };
+
   return new Plugin({
     props: {
       handleDOMEvents: {
@@ -159,7 +173,7 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
           // None of the formats it reads: the text of what the engine read.
           document = textDocument(type, slice.content.textBetween(0, slice.content.size, '\n'));
         }
-        view.dispatch(view.state.tr.replaceSelection(sliceOf(schema, document)).scrollIntoView().setMeta('uiEvent', 'paste'));
+        view.dispatch(insert(view.state, document).scrollIntoView().setMeta('uiEvent', 'paste'));
         return true;
       },
       // The HTML of a paste, cleaned before the schema reads it (src/engine/paste.ts).
