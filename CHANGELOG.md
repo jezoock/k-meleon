@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- The `screenplay` text type (`k-meleon/types/screenplay`, built in in the lazy build): a screenplay whose value is Fountain, with the Enter and Tab flow of screenwriting software, automatic capitals, an element picker, and Escape then Tab to leave the editor ([docs/types/screenplay.md](docs/types/screenplay.md)).
+- Courier Prime with an optional stylesheet, `k-meleon/fonts/courier-prime.css`.
+- The engine implements `behaviors.blockFlow` and `behaviors.uppercase` of a text type; input rules take `keep` and `atEnd`.
+
 ## [0.1.0] - 2026-12-21
 
 First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit plain text and Markdown, with a source view, conversion between text types and the clipboard. `defineTextType()` lets an application write its own text types, and the website presents them with a live playground.
