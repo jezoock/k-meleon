@@ -44,14 +44,24 @@ These are not read as their syntax: they are text, and they are written back as 
 - **Raw HTML**, blocks and inline (`<div>`, `<span>`, comments): it is literal text, never rendered as HTML. Markdown inside an HTML block is still read.
 - **Reference links and definitions** (`[text][id]`, `[id]: /url`).
 - **Tables** (GFM) and **task lists** (`- [ ]`): a table is paragraphs, a task item an item that starts with `[ ]`.
-- Email autolinks (`<name@example.com>`), and autolinks with a scheme that is not safe (below).
+- Email autolinks (`<name@example.com>`), and autolinks with a scheme that is not safe (below): they are text, with their brackets.
 - Links and images whose text has nested brackets, links inside links, and a destination and title spread over several lines or separated by several spaces.
 
 The differences from CommonMark, with their reasons, are listed in `test/markdown/differences.ts`.
 
 ## Values
 
-The value stays the string that was set until the first edit; after that it is written in the canonical form above. Writing then reading gives the same document (the tests check it on every case of the differential test), and what the syntax cannot say (text that would read as syntax) is escaped.
+The value stays the string that was set until the first edit; after that it is written in the canonical form above. What the syntax cannot say (text that would read as syntax) is escaped, and an ordered list starts at an integer from 0 to 999999999 (anything else is written as the nearest one).
+
+Writing then reading does not always give the same document. It does for the document of any source that is in the canonical form, and the tests check that every case of the differential test is stable once written, but a document is not always written as it is:
+
+- **A mark that Markdown cannot express where it is** is dropped on writing, and its text kept. Emphasis needs a delimiter that can open and close where it is: `**` right after a word character and before punctuation (bold on `(bar)` in `foo(bar)`), around quotes (`"quoted"`), emoji or other punctuation that touches a word, is not read back as bold. The writer first tries more escapes, then writes the text without the mark.
+- **Soft breaks are spaces.** A paragraph that was wrapped over several lines, or text that Markdown does not read as a block (a table, a task list), is one line of text after the first edit.
+- **A loose list is written tight.** The blank lines between items, which are not part of the document, are not kept.
+- **A link inside a link** is not supported: a text holds one link, so in `[foo [bar](/u1)](/u2)` the inner link wins on `bar` and the outer one stays on `foo `.
+- **Spaces** at the ends of a line and runs of whitespace in the text of a paragraph are not kept as they were.
+
+What is kept: link text that starts with a bracket (`[\[x\]](/u)`), a character reference written as text in a URL, a title or an info string (`&amp;` stays `&amp;`), a horizontal rule that starts a list item (`- ***`), and an autolink with a scheme that is not safe (`<irc://x>` stays text, brackets included).
 
 `commonmark` (the reference implementation) is a development dependency of the tests only: `test/markdown/commonmark.spec.ts` reads about 390 examples from the sections of the specification in scope with both k-meleon and commonmark.js and compares the structures. It is never imported from `src/` (ESLint enforces it) nor bundled.
 
@@ -68,7 +78,7 @@ The input rules apply in the rich view, in a paragraph, and follow the type. A c
 | ` ``` ` or `~~~`, optionally with an info string, then Enter or a space | a code block, with its language               |
 | `**bold**`, `__bold__`, `*em*`, `_em_`, `~~strike~~`                    | the mark, when the closing delimiter is typed |
 
-A `*` typed inside a `**` that is still being typed does not close an emphasis. Nothing converts in a code block or in inline code, and `snake_case_names` keep their underscores.
+A `*` typed inside a `**` that is still being typed does not close an emphasis. Nothing converts in a code block or in inline code, and `snake_case_names` keep their underscores: an underscore does not close an emphasis before a word character (`_a|b`, typed in the middle of a word). A no-break space (which Chrome types where a space would collapse) triggers a block rule as a space does.
 
 ## Paste
 
