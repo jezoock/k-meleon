@@ -129,45 +129,88 @@ const spansOf = (text: string, open: string, close: string): [number, number][] 
   return spans;
 };
 
-/** The text without the spans, and without the space doubled where one was. */
-const without = (text: Styled, open: string, close: string): Styled => {
-  const source = toString(text);
-  const spans = spansOf(source, open, close);
+/** Stands for what is not printed, until the spaces around it are settled. */
+const HIDDEN = '\0';
+
+/** The text with each span replaced by one `HIDDEN`. */
+const hide = (text: Styled, open: string, close: string): Styled => {
+  const spans = spansOf(toString(text), open, close);
   if (!spans.length) return text;
   const result = empty();
   let span = 0;
   let unit = 0;
-  let cut = false;
-  text.chars.forEach((char, index) => {
+  for (let index = 0; index < text.chars.length; index++) {
     while (span < spans.length && unit >= spans[span][1]) span++;
     const hidden = span < spans.length && unit >= spans[span][0];
-    unit += char.length;
-    if (hidden) {
-      cut = true;
-      return;
-    }
-    const last = result.chars[result.chars.length - 1];
-    if (cut && char === ' ' && (last === undefined || last === ' ' || last === '\n')) return;
-    cut = false;
-    result.chars.push(char);
-    result.styles.push(text.styles[index]);
-  });
+    if (!hidden) {
+      result.chars.push(text.chars[index]);
+      result.styles.push(text.styles[index]);
+    } else if (unit === spans[span][0]) append(result, HIDDEN, 0);
+    unit += text.chars[index].length;
+  }
   return result;
 };
 
-/** What a block prints: its text without the inline notes and boneyards, a tab as four spaces. */
+/**
+ * The text without what is hidden: no space doubled where something was, and no line that held nothing else (a note on its own
+ * line within a speech).
+ */
+const reveal = (text: Styled): Styled => {
+  if (!text.chars.includes(HIDDEN)) return text;
+  const result = empty();
+  let line = empty();
+  let cut = false;
+  let hid = false;
+  let lines = 0;
+  const end = () => {
+    // What was before the end of a line leaves no space at it.
+    if (cut) while (line.chars[line.chars.length - 1] === ' ') line.styles.length = --line.chars.length;
+    if (!hid || line.chars.some(char => char.trim())) {
+      if (lines++) append(result, '\n', 0);
+      for (let i = 0; i < line.chars.length; i++) {
+        result.chars.push(line.chars[i]);
+        result.styles.push(line.styles[i]);
+      }
+    }
+    line = empty();
+    cut = hid = false;
+  };
+  text.chars.forEach((char, index) => {
+    if (char === HIDDEN) {
+      cut = hid = true;
+      return;
+    }
+    if (char === '\n') {
+      end();
+      return;
+    }
+    const last = line.chars[line.chars.length - 1];
+    if (cut && char === ' ' && (last === undefined || last === ' ')) return;
+    cut = false;
+    line.chars.push(char);
+    line.styles.push(text.styles[index]);
+  });
+  end();
+  return result;
+};
+
+/** What a block prints: its text without the notes and omitted text, a tab as four spaces. */
 const printed = (node: KmElementNode): Styled => {
   const result = empty();
   for (const child of (node.content ?? []) as KmNode[]) {
     if (child.type === 'hardBreak') append(result, '\n', 0);
     else if (child.type === 'text') {
       const { text, marks = [] } = child as KmTextNode;
-      if (marks.some(mark => mark.type === 'inlineNote' || mark.type === 'inlineBoneyard')) continue;
+      if (marks.some(mark => mark.type === 'inlineNote' || mark.type === 'inlineBoneyard')) {
+        append(result, HIDDEN, 0);
+        continue;
+      }
       const style = marks.reduce((all, mark) => all | (STYLES[mark.type] ?? 0), 0);
-      append(result, text.replace(/\r\n?/g, '\n').replace(/\t/g, '    '), style);
+      // A NUL of the text would be taken for something hidden.
+      append(result, text.replace(/\0/g, '').replace(/\r\n?/g, '\n').replace(/\t/g, '    '), style);
     }
   }
-  return without(without(result, '[[', ']]'), '/*', '*/');
+  return reveal(hide(hide(result, '[[', ']]'), '/*', '*/'));
 };
 
 const isBlank = (text: Styled): boolean => !text.chars.some(char => char.trim());
