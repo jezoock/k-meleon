@@ -1416,6 +1416,8 @@ export class KmEditor {
     // The source view is code, not prose: no spell checking, no capitalisation, no autocorrection of what is typed.
     if (this.isSource) Object.assign(attributes, { spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' });
     if (this.placeholder) attributes['aria-placeholder'] = this.placeholder;
+    // Tab is a key of the type (screenplay): how the keyboard leaves the editor.
+    if (engine.usesTab && !this.readonly && !isDisabled) attributes['aria-description'] = this.labelText('leaveEditorHint', 'leaveEditorHint');
     // The text type is loading: the content is shown in the type the editor has until it is there.
     if (this.isLoadingType) attributes['aria-busy'] = 'true';
     if (isDisabled) attributes['aria-disabled'] = 'true';

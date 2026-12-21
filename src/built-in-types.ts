@@ -11,9 +11,9 @@ import type { TextTypeLoader, TextTypeName, TextTypeRegistry } from './core';
 /** The built-in types but `plain` (always registered, by the registry itself): name and loader. */
 export const BUILT_IN_TYPES: readonly (readonly [TextTypeName, TextTypeLoader])[] = [
   ['markdown', () => import('./types/markdown')],
+  ['screenplay', () => import('./types/screenplay')],
   // ['html', () => import('./types/html')],
   // ['rtf', () => import('./types/rtf')],
-  // ['screenplay', () => import('./types/screenplay')],
   // ['code', () => import('./types/code')],
 ];
 

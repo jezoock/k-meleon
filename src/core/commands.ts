@@ -152,8 +152,17 @@ export type InputRule = {
    * break. Backspace right after undoes either.
    */
   trigger?: 'text' | 'enter';
+  /**
+   * The rule applies only where nothing follows the caret in the textblock (`(` in an empty dialogue). Default `false`.
+   */
+  atEnd?: boolean;
 } & (
-  | { /** The textblock becomes this block (`# ` → heading). */ setBlock: string }
+  | {
+      /** The textblock becomes this block (`# ` → heading). */
+      setBlock: string;
+      /** The matched text stays in the block: only its type changes (`INT. ` starts a scene heading). Default `false`. */
+      keep?: boolean;
+    }
   | { /** The textblock is wrapped in this block (`- ` → bullet list). */ wrap: string }
   | {
       /** The text of `group` (default 1) is kept, with this mark (`**bold**`). */

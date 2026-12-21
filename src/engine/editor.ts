@@ -30,6 +30,7 @@ import type {
 import { inputRulesOf } from '../core/input-rules';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
 import { matchedBefore } from '../core/source-view';
+import { FROM_CODE, blockFlowPlugin, capitalsPlugin, usesTab } from './behaviors';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
 import { inputRulesPlugins } from './input-rules';
@@ -353,7 +354,7 @@ export class EditorEngine {
   private replaceDocument(doc: Node, { emit = false, addToHistory = false }: SetContentOptions, value?: string) {
     let state: EditorState;
     if (addToHistory) {
-      state = this.state.apply(closeHistory(this.state.tr.replaceWith(0, this.state.doc.content.size, doc.content)));
+      state = this.state.apply(closeHistory(this.state.tr.replaceWith(0, this.state.doc.content.size, doc.content)).setMeta(FROM_CODE, true));
       state = state.apply(closeHistory(state.tr));
     } else {
       state = this.createState(doc);
@@ -415,11 +416,14 @@ export class EditorEngine {
       history(),
       // Conversions while typing (and Backspace right after one undoes it): the rules of the type and of its syntax, which follow
       // the type, as the engine is made for it. The input rules of plugins are not wired yet.
-      ...inputRulesPlugins(this.schema, inputRulesOf(type)),
+      ...inputRulesPlugins(this.schema, inputRulesOf(type), new Set(type.behaviors?.uppercase)),
+      ...(type.behaviors?.uppercase?.length ? [capitalsPlugin(type.behaviors.uppercase)] : []),
       // The bindings of the type's plugins, of the type, of the core, then ProseMirror's base (Enter, Backspace…).
       ...(type.plugins ?? []).filter(plugin => plugin.keymap).map(plugin => keymap(bindings(plugin.keymap as KeyBindings))),
       keymap(bindings(type.keymap ?? {})),
       keymap(bindings(CORE_KEYMAP)),
+      // Enter and Tab from a block to the next (screenplay elements), where no binding of the type says otherwise.
+      ...(type.behaviors?.blockFlow ? [blockFlowPlugin(this.schema, type.behaviors.blockFlow)] : []),
       // Enter in a list item: a new item (in an empty last item, ProseMirror's Enter then lifts it out of the list).
       keymap({ Enter: chainCommands(...listItemTypes(this.schema).map(item => splitListItem(item))) }),
       // A line break where the type has no binding for it: a new block, as Enter.
@@ -432,10 +436,13 @@ export class EditorEngine {
   /** Applies a transaction of the user: from the view, a key binding or a command. */
   private dispatch = (tr: Transaction) => {
     const previous = this.state;
-    this.state = previous.apply(tr);
+    // With what the plugins add to it (capitals).
+    const { state, transactions } = previous.applyTransaction(tr);
+    this.state = state;
     this.view?.updateState(this.state);
-    if (tr.docChanged) this.mapTrackers(tr);
-    if (tr.docChanged) this.notify(this.state.doc, 'user', true);
+    const changed = transactions.filter(transaction => transaction.docChanged);
+    changed.forEach(transaction => this.mapTrackers(transaction));
+    if (changed.length) this.notify(this.state.doc, 'user', true);
     if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
   };
 
@@ -667,6 +674,11 @@ export class EditorEngine {
   }
 
   // View
+
+  /** Whether Tab is a key of the editor: the keyboard then leaves it with Escape, then Tab. */
+  get usesTab(): boolean {
+    return usesTab(this.textType.behaviors?.blockFlow);
+  }
 
   /** Whether the editor is shown (mounted in an element). */
   get mounted(): boolean {

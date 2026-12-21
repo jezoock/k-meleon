@@ -9,6 +9,7 @@ import { Plugin } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import { canJoin, findWrapping } from 'prosemirror-transform';
 import type { InputRule, JsonValue, MatchGroup } from '../core';
+import { capitalize } from './behaviors';
 
 type Handler = (state: EditorState, match: RegExpExecArray, start: number, end: number) => Transaction | null;
 
@@ -34,6 +35,28 @@ const attributes = (rule: InputRule, match: RegExpExecArray): Attrs | null => {
   }
   return attrs;
 };
+
+/**
+ * `setBlock` with `keep`: the matched text stays (what was typed is put in), the block changes type, and is put in capitals if
+ * it is one of those, in the same transaction, so that Backspace undoes the whole.
+ */
+const retype =
+  (type: NodeType, rule: InputRule, capitals: ReadonlySet<string>): Handler =>
+  (state, match, start, end) => {
+    const attrs = attributes(rule, match);
+    if (!attrs) return null;
+    const $start = state.doc.resolve(start);
+    const parent = $start.node(-1);
+    if (!parent || $start.parent.type === type || !parent.canReplaceWith($start.index(-1), $start.indexAfter(-1), type)) return null;
+    const caret = state.selection.empty ? end : Math.max(start, state.selection.from);
+    const tr = state.tr.insertText(match[0].slice(caret - start), caret, end);
+    tr.setBlockType(start, start, type, attrs);
+    if (capitals.has(type.name)) {
+      const $block = tr.doc.resolve(start);
+      capitalize(tr, capitals, [[$block.start(), $block.end()]]);
+    }
+    return tr;
+  };
 
 const setBlock =
   (type: NodeType, rule: InputRule): Handler =>
@@ -109,9 +132,9 @@ interface Compiled {
   handler: Handler;
 }
 
-const compile = (schema: Schema, rule: InputRule): Compiled | null => {
+const compile = (schema: Schema, rule: InputRule, capitals: ReadonlySet<string>): Compiled | null => {
   let handler: Handler | undefined;
-  if ('setBlock' in rule && schema.nodes[rule.setBlock]) handler = setBlock(schema.nodes[rule.setBlock], rule);
+  if ('setBlock' in rule && schema.nodes[rule.setBlock]) handler = rule.keep ? retype(schema.nodes[rule.setBlock], rule, capitals) : setBlock(schema.nodes[rule.setBlock], rule);
   else if ('wrap' in rule && schema.nodes[rule.wrap]) handler = wrap(schema.nodes[rule.wrap], rule);
   else if ('mark' in rule && schema.marks[rule.mark]) handler = mark(schema.marks[rule.mark], rule);
   else if ('text' in rule) handler = text(rule);
@@ -132,6 +155,8 @@ const applies = (state: EditorState, rule: InputRule, position: number): boolean
   const $pos = state.doc.resolve(position);
   if (!$pos.parent.isTextblock || $pos.parent.type.spec.code) return false;
   if (rule.in && !rule.in.includes($pos.parent.type.name)) return false;
+  // `atEnd`: nothing follows the caret, or the selection that the typed text replaces.
+  if (rule.atEnd && state.selection.$to.parentOffset !== state.selection.$to.parent.content.size) return false;
   const marks = state.storedMarks ?? $pos.marks();
   return !marks.some(candidate => candidate.type.spec.code);
 };
@@ -144,8 +169,8 @@ const conversion = (tr: Transaction): Transaction => closeHistory(tr).setTime(0)
  * Backspace, which undoes the conversion that was just made. A rule whose block or mark the schema does not have, or whose
  * pattern cannot be compiled, is left out.
  */
-export const inputRulesPlugins = (schema: Schema, rules: readonly InputRule[]): Plugin[] => {
-  const compiled = rules.map(rule => compile(schema, rule)).filter((entry): entry is Compiled => !!entry);
+export const inputRulesPlugins = (schema: Schema, rules: readonly InputRule[], capitals: ReadonlySet<string> = new Set()): Plugin[] => {
+  const compiled = rules.map(rule => compile(schema, rule, capitals)).filter((entry): entry is Compiled => !!entry);
   if (!compiled.length) return [];
   const typed = compiled.filter(entry => (entry.rule.trigger ?? 'text') === 'text');
   const onEnter = compiled.filter(entry => entry.rule.trigger === 'enter');
