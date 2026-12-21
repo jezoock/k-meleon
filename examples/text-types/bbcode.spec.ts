@@ -33,6 +33,31 @@ describe('the BBCode example', () => {
     expect(rewrite(bbcode, written)).toBe(written);
   });
 
+  it.each([
+    '\\[b]',
+    '\\[b]not bold\\[/b]',
+    '\\[B]nor this\\[/B]',
+    'a \\[quote] and \\[list] in a line',
+    '\\[code]',
+    '\\[*] a',
+    '[b]\\[i][/b]',
+    '\\\\\\[b] after a backslash',
+    'C:\\new and array[0] [x] [',
+    '[code]\n\\[b]\n[/code]',
+  ])('reads an escaped tag as text and writes it back: %j', source => {
+    expect(rewrite(bbcode, source)).toBe(source);
+  });
+
+  it('escapes the text of a document that would read back as tags, in any case', () => {
+    const texts = ['[b]x[/b]', '[B]x[/b]', 'see [quote] here', '[url=https://a.example]x[/url]', '\\[b]', '\\\\[i]', '[*]item', '[code]', 'end\\'];
+    for (const text of texts) {
+      const document = { type: 'doc' as const, content: [{ type: 'paragraph', content: [{ type: 'text' as const, text }] }] };
+      const written = writeValue(bbcode, document);
+      expect(readValue(bbcode, written), written).toEqual(document);
+    }
+    expect(rewrite(bbcode, '\\[b]x\\[/b]')).toBe('\\[b]x\\[/b]');
+  });
+
   it('keeps the text of an unsafe URL, not the link', () => {
     for (const source of ['[url=javascript:alert(1)]x[/url]', '[url=JavaScript:alert(1)]x[/url]', '[url]data:text/html,x[/url]', '[url=&#106;avascript:x]x[/url]']) {
       expect(linksOf(bbcode, source), source).toEqual([]);
@@ -80,6 +105,9 @@ describe('BBCode on inputs a regex could take quadratic time on', () => {
     'lists': n => '[list]'.repeat(n),
     'items': n => '[list]' + '[*]'.repeat(n),
     'unclosed [url=': n => '[url='.repeat(n),
+    'escaped tags': n => '\\[b]'.repeat(n),
+    'backslashes': n => '\\'.repeat(n) + 'x',
+    'backslashes before tags': n => ('\\'.repeat(20) + '[quote]').repeat(n / 10),
   };
 
   it.each(Object.keys(inputs))('reads and writes %s in linear time', name => {

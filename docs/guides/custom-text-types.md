@@ -262,7 +262,7 @@ The definition of the text type "My Markup" has 9 problems:
 - Tags are read in any case and written in lowercase, block tags on their own lines.
 - `[url]https://…[/url]` is read, and written as `[url=https://…]https://…[/url]`.
 - A link with an unsafe URL keeps its text and loses the link.
-- BBCode has no escape: text that looks like a known tag is read as one.
+- A backslash escapes: `\[b]` is the text `[b]`, and `\\[b]` a backslash before a bold tag. `escapes.text` of the syntax reads it, and writes a `\` or `[` as such where it must; the small `codec.serialize` escapes all the text that looks like a known tag, as the rules alone do not know that the codec reads tags in any case and block tags in the middle of a line. In `[code]` nothing is escaped, so code cannot hold the text `[/code]`.
 
 Keys: `Mod-b`, `Mod-i`, `Mod-u`, `Mod-Shift-x` (strike), `Mod-k` (link), `Mod-Shift-b` (quote), `Mod-Alt-c` (code), `Mod-Shift-8` and `Mod-Shift-7` (lists), `Tab` and `Shift-Tab` (list items).
 
