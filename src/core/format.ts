@@ -70,29 +70,46 @@ export const readValue = (type: TextType, source: string, options: ValueOptions 
   return parseSyntax(type, type.syntax ?? {}, source, options);
 };
 
+/** A node or mark whose fixed render tag a type may not use, and why. */
+export interface RenderTagProblem {
+  kind: 'block' | 'mark' | 'atom';
+  name: string;
+  reason: string;
+}
+
 /**
- * Checks that the schema of a type renders safely: a `RenderSpec` whose tag is fixed must not be an element that runs
- * code, loads a document or takes input (`script`, `iframe`, `form`…). Throws a `SchemaDefinitionError` that names the type
- * and the node when it is not. (A tag filled from attributes is not known yet: the engine falls back to a `div` or a
- * `span` for one that is not on its list of safe elements.)
+ * Every fixed tag of a `RenderSpec` that is not an element name, or is an element that runs code, loads a document or takes
+ * input (`script`, `iframe`, `form`…). A tag filled from attributes is not known yet: the engine falls back to a `div` or
+ * a `span` for one that is not on its list of safe elements.
  */
-export const checkSchema = (type: TextType): void => {
+export const renderTagProblems = (type: TextType): RenderTagProblem[] => {
   const kinds = [
     ['block', type.schema.blocks],
     ['mark', type.schema.marks],
     ['atom', type.schema.atoms],
   ] as const;
+  const problems: RenderTagProblem[] = [];
   for (const [kind, specs] of kinds) {
     for (const [name, spec] of Object.entries(specs ?? {})) {
-      const tag = (spec as { render?: { tag?: string } }).render?.tag;
+      const tag = (spec as { render?: { tag?: string } } | undefined)?.render?.tag;
       if (typeof tag !== 'string' || hasPlaceholder(tag)) continue;
       // A fixed tag is a plain element name: ProseMirror reads `namespace name` (a space) as an element of that namespace.
       if (!isTagName(tag.trim().toLowerCase()) || tag !== tag.trim())
-        throw new SchemaDefinitionError(type.name, `${kind} "${name}"`, `renders as <${tag.trim()}>, which is not an element name (no spaces, namespaces or other characters).`);
-      if (isDangerousTag(tag))
-        throw new SchemaDefinitionError(type.name, `${kind} "${name}"`, `renders as <${tag.trim()}>, an element a text type may not render (scripts, frames, forms and the like).`);
+        problems.push({ kind, name, reason: `renders as <${tag.trim()}>, which is not an element name (no spaces, namespaces or other characters).` });
+      else if (isDangerousTag(tag))
+        problems.push({ kind, name, reason: `renders as <${tag.trim()}>, an element a text type may not render (scripts, frames, forms and the like).` });
     }
   }
+  return problems;
+};
+
+/**
+ * Checks that the schema of a type renders safely (`renderTagProblems()`) and that its input rules hold
+ * (`checkInputRules()`). Throws a `SchemaDefinitionError` that names the type and the node, or the rule, for the first that does not.
+ */
+export const checkSchema = (type: TextType): void => {
+  const [problem] = renderTagProblems(type);
+  if (problem) throw new SchemaDefinitionError(type.name, `${problem.kind} "${problem.name}"`, problem.reason);
   checkInputRules(type);
 };
 

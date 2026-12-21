@@ -107,17 +107,18 @@ export const syntaxInputRules = (syntax: SyntaxDefinition): InputRule[] => {
 /** The input rules of a text type: its own, then its syntax's. */
 export const inputRulesOf = (type: TextType): InputRule[] => [...(type.inputRules ?? []), ...(type.syntax ? syntaxInputRules(type.syntax) : [])];
 
-/**
- * Checks the input rules of a type: each regular expression compiles, and the blocks and the mark they name exist in its schema.
- * Throws a `SchemaDefinitionError` for the first that does not.
- */
-export const checkInputRules = (type: TextType): void => {
-  const rules = inputRulesOf(type);
-  rules.forEach((rule, index) => {
-    const where = `input rule ${index + 1} (${rule.match})`;
-    const fail = (reason: string): never => {
-      throw new SchemaDefinitionError(type.name, where, reason);
-    };
+/** An input rule that does not hold: its place in `inputRulesOf()` (the type's own first), and why. */
+export interface InputRuleProblem {
+  index: number;
+  match: string;
+  reason: string;
+}
+
+/** Every input rule of a type whose regular expression does not compile, or that names a block or mark the schema does not have. */
+export const inputRuleProblems = (type: TextType, rules: readonly InputRule[] = inputRulesOf(type)): InputRuleProblem[] =>
+  rules.flatMap((rule, index) => {
+    const found: InputRuleProblem[] = [];
+    const fail = (reason: string) => found.push({ index, match: rule.match, reason });
     try {
       new RegExp(rule.match, rule.ignoreCase ? 'i' : '');
       if ('notFollowedBy' in rule && rule.notFollowedBy) new RegExp(rule.notFollowedBy, 'u');
@@ -129,5 +130,14 @@ export const checkInputRules = (type: TextType): void => {
     for (const name of names) if (!(name in blocks)) fail(`names the block "${name}", which the schema does not have.`);
     if ('mark' in rule && !(rule.mark in (type.schema.marks ?? {}))) fail(`names the mark "${rule.mark}", which the schema does not have.`);
     for (const name of rule.in ?? []) if (!(name in blocks)) fail(`applies in the block "${name}", which the schema does not have.`);
+    return found;
   });
+
+/**
+ * Checks the input rules of a type: each regular expression compiles, and the blocks and the mark they name exist in its schema.
+ * Throws a `SchemaDefinitionError` for the first that does not.
+ */
+export const checkInputRules = (type: TextType): void => {
+  const [problem] = inputRuleProblems(type);
+  if (problem) throw new SchemaDefinitionError(type.name, `input rule ${problem.index + 1} (${problem.match})`, problem.reason);
 };

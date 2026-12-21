@@ -1,6 +1,7 @@
 import { defineVitestConfig } from '@stencil/vitest/config';
 import { stencilVitestPlugin } from '@stencil/vitest/plugin';
 import { playwright } from '@vitest/browser-playwright';
+import { fileURLToPath } from 'node:url';
 import type { BrowserCommand } from 'vitest/node';
 
 // A command of the browser tests, run in Node: it reads the accessibility tree of Chromium through the Chrome DevTools Protocol,
@@ -77,9 +78,11 @@ export default defineVitestConfig({
         // Unit tests: the components and the core in Stencil's simulated DOM (mock-doc), without a browser. The plugin
         // compiles the components from their sources, as the test files import them (no build needed).
         plugins: [stencilVitestPlugin()],
+        // The example text types (examples/text-types/) import `k-meleon`, as an application's do: here, the sources.
+        resolve: { alias: [{ find: /^k-meleon$/, replacement: fileURLToPath(new URL('./src/index.ts', import.meta.url)) }] },
         test: {
           name: 'unit',
-          include: ['src/**/*.spec.{ts,tsx}', 'test/**/*.spec.ts'],
+          include: ['src/**/*.spec.{ts,tsx}', 'test/**/*.spec.ts', 'examples/text-types/**/*.spec.ts'],
           environment: 'stencil',
           setupFiles: ['./test/setup/unit.ts'],
           // Before each test: the spies (vi.spyOn) get their original back, and the globals of vi.stubGlobal() too.

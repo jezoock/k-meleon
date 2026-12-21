@@ -4,6 +4,7 @@
 
 import type { Attrs, JsonValue, TextType } from '../index';
 import type {
+  AtomRule,
   AttrMapping,
   BlockRule,
   CommentBlockRule,
@@ -23,6 +24,7 @@ import type {
   TemplateMarkRule,
   UnderlineBlockRule,
 } from '../syntax';
+import { SyntaxDefinitionError } from './errors';
 import { SchemaModel } from './model';
 import type { BlockInfo } from './model';
 import { CompiledTemplate, Escapes, escapeRegExp, failer, placeholderNames } from './templates';
@@ -295,19 +297,50 @@ export const compileSyntax = (type: TextType, syntax: SyntaxDefinition): Compile
   return compiled;
 };
 
-const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
-  const name = type.name;
-  const defaultBlock = syntax.defaultBlock ?? 'paragraph';
-  if (!(defaultBlock in type.schema.blocks)) failer(name, 'defaultBlock')(`the schema has no block "${defaultBlock}"`);
-  const model = new SchemaModel(type, defaultBlock);
-  const defaultInfo = model.blocks.get(defaultBlock) as BlockInfo;
-  if (!defaultInfo.textblock) failer(name, 'defaultBlock')(`"${defaultBlock}" is not a textblock (it must hold inline content)`);
+/**
+ * Every problem of a syntax the engine cannot honour, one per part (the default block, each escape context, each rule), in the
+ * order of the definition; `compileSyntax()` throws the first of them. It is the same compilation, going on after a failure.
+ */
+export const syntaxProblems = (type: TextType, syntax: SyntaxDefinition): SyntaxDefinitionError[] => {
+  const problems: SyntaxDefinitionError[] = [];
+  try {
+    compile(type, syntax, error => problems.push(error));
+  } catch (error) {
+    // What the other parts need could not be built.
+    if (!problems.length) problems.push(asSyntaxError(type.name, 'syntax', error));
+  }
+  return problems;
+};
 
-  const escapes = {
-    text: new Escapes(syntax.escapes?.text, failer(name, 'escapes.text')),
-    attribute: new Escapes(syntax.escapes?.attribute, failer(name, 'escapes.attribute')),
-    raw: new Escapes(syntax.escapes?.raw, failer(name, 'escapes.raw')),
+const asSyntaxError = (textType: string, where: string, error: unknown): SyntaxDefinitionError =>
+  error instanceof SyntaxDefinitionError ? error : new SyntaxDefinitionError(textType, where, `the rule is malformed (${(error as Error)?.message ?? error})`);
+
+const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: SyntaxDefinitionError) => void): CompiledSyntax => {
+  const name = type.name;
+  // Runs one part of the compilation: its failure is reported when the caller collects them, else thrown.
+  const attempt = <T>(where: string, part: () => T, fallback: T): T => {
+    if (!report) return part();
+    try {
+      return part();
+    } catch (error) {
+      report(asSyntaxError(name, where, error));
+      return fallback;
+    }
   };
+  const defaultBlock = syntax.defaultBlock ?? 'paragraph';
+  const model = new SchemaModel(type, defaultBlock);
+  attempt(
+    'defaultBlock',
+    () => {
+      if (!(defaultBlock in type.schema.blocks)) failer(name, 'defaultBlock')(`the schema has no block "${defaultBlock}"`);
+      if (!(model.blocks.get(defaultBlock) as BlockInfo).textblock) failer(name, 'defaultBlock')(`"${defaultBlock}" is not a textblock (it must hold inline content)`);
+    },
+    undefined,
+  );
+
+  const escapesOf = (context: 'text' | 'attribute' | 'raw') =>
+    attempt(`escapes.${context}`, () => new Escapes(syntax.escapes?.[context], failer(name, `escapes.${context}`)), new Escapes(undefined, failer(name, `escapes.${context}`)));
+  const escapes = { text: escapesOf('text'), attribute: escapesOf('attribute'), raw: escapesOf('raw') };
   const ws = syntax.whitespace ?? {};
   const whitespace = {
     collapse: !!ws.collapse,
@@ -316,7 +349,11 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     newline: ws.newline ?? '\n',
     trimLines: !!ws.trimLines,
   } as const;
-  const separator = compileSeparator(syntax.blockSeparator, '\n', failer(name, 'blockSeparator'), whitespace.ignoreNewlines);
+  const separator = attempt(
+    'blockSeparator',
+    () => compileSeparator(syntax.blockSeparator, '\n', failer(name, 'blockSeparator'), whitespace.ignoreNewlines),
+    compileSeparator(undefined, '\n', failer(name, 'blockSeparator')),
+  );
 
   const hasTag = [...(syntax.blocks ?? []), ...(syntax.marks ?? []), ...(syntax.atoms ?? [])].some(rule => rule.kind === 'tag');
   const mode = hasTag ? 'markup' : 'text';
@@ -343,10 +380,16 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     return new CompiledTemplate(value, { patterns: options.patterns, escapes: escapes.attribute, reserved: options.reserved, fail });
   };
 
-  const wrapper = syntax.document && {
-    open: template(syntax.document.open, 'document.open', []),
-    close: template(syntax.document.close, 'document.close', []),
-  };
+  const wrapper =
+    syntax.document &&
+    attempt(
+      'document',
+      () => ({
+        open: template((syntax.document as { open: string }).open, 'document.open', []),
+        close: template((syntax.document as { close: string }).close, 'document.close', []),
+      }),
+      undefined,
+    );
 
   const blockAttrs = (block: string, where: string): string[] => {
     const info = model.blocks.get(block);
@@ -363,7 +406,11 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     if (mode === 'markup') failer(name, where)(`a ${kind} rule cannot be read in a syntax that has tag rules (markup): use tag rules, or no tag rule`);
   };
 
-  const blocks: CompiledBlockRule[] = (syntax.blocks ?? []).map((rule: BlockRule, index) => {
+  // Each rule on its own: one that fails is left out, and the others are checked all the same.
+  const rulesOf = <R extends { kind: string }, C>(list: string, rules: readonly R[] | undefined, one: (rule: R, index: number) => C): C[] =>
+    (rules ?? []).flatMap((rule, index) => attempt<C[]>(`${list}[${index}] (${rule?.kind} rule)`, () => [one(rule, index)], []));
+
+  const compileBlockRule = (rule: BlockRule, index: number): CompiledBlockRule => {
     const where = `blocks[${index}] (${rule.kind} rule of "${rule.block}")`;
     const fail = failer(name, where);
     const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {}, readOnly: !!rule.readOnly };
@@ -533,8 +580,11 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
           content,
         };
       }
+      default:
+        return fail(`"${(rule as { kind: string }).kind}" is not a kind of block rule`);
     }
-  });
+  };
+  const blocks: CompiledBlockRule[] = rulesOf('blocks', syntax.blocks, compileBlockRule);
 
   const markAttrs = (mark: string, where: string): string[] => {
     const info = model.marks.get(mark);
@@ -542,7 +592,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
     return Object.keys((info as { attrs: object }).attrs);
   };
 
-  const marks: CompiledMarkRule[] = (syntax.marks ?? []).map((rule: MarkRule, index) => {
+  const compileMarkRule = (rule: MarkRule, index: number): CompiledMarkRule => {
     const where = `marks[${index}] (${rule.kind} rule of "${rule.mark}")`;
     const fail = failer(name, where);
     const known = markAttrs(rule.mark, where);
@@ -578,10 +628,13 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
         });
         return { ...base, kind: 'tag', rule, mark: rule.mark, tag: rule.tag, names, attrMap };
       }
+      default:
+        return fail(`"${(rule as { kind: string }).kind}" is not a kind of mark rule`);
     }
-  });
+  };
+  const marks: CompiledMarkRule[] = rulesOf('marks', syntax.marks, compileMarkRule);
 
-  const atoms: CompiledAtomRule[] = (syntax.atoms ?? []).map((rule, index) => {
+  const compileAtomRule = (rule: AtomRule, index: number): CompiledAtomRule => {
     const where = `atoms[${index}] (${rule.kind} rule of "${rule.atom}")`;
     const fail = failer(name, where);
     const info = model.atoms.get(rule.atom);
@@ -600,6 +653,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
       });
       return { ...base, kind: 'template', rule, atom: rule.atom, forms } satisfies CompiledTemplateAtomRule;
     }
+    if (rule.kind !== 'tag') return fail(`"${(rule as { kind: string }).kind}" is not a kind of atom rule`);
     const attrMap = compileAttrMap((rule as TagAtomRule).attrMap);
     checkMapped(attrMap, known, where);
     if (rule.text && !known.includes(rule.text)) fail(`its text attribute "${rule.text}" is not an attribute of the atom`);
@@ -614,7 +668,8 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
       text: rule.text,
       void: !!rule.void,
     } satisfies CompiledTagAtomRule;
-  });
+  };
+  const atoms: CompiledAtomRule[] = rulesOf('atoms', syntax.atoms, compileAtomRule);
 
   const emphasis = new Map<string, EmphasisChar>();
   const rawDelimiters = new Map<string, CompiledDelimiterRule>();
@@ -634,7 +689,13 @@ const compile = (type: TextType, syntax: SyntaxDefinition): CompiledSyntax => {
   }
   for (const entry of emphasis.values()) (entry as { sorted: readonly number[] }).sorted = [...entry.lengths.keys()].sort((a, b) => b - a);
   for (const char of rawDelimiters.keys()) {
-    if (emphasis.has(char)) failer(name, 'marks')(`the character "${char}" is both a raw delimiter and an emphasis delimiter`);
+    attempt(
+      'marks',
+      () => {
+        if (emphasis.has(char)) failer(name, 'marks')(`the character "${char}" is both a raw delimiter and an emphasis delimiter`);
+      },
+      undefined,
+    );
   }
 
   const sortedAtoms = bySpec([...atoms]);

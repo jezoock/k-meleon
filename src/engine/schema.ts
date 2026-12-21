@@ -4,7 +4,8 @@
 
 import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
-import type { AttrSpec, Attrs, BlockSpec, JsonValue, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
+import type { AttrSpec, Attrs, BlockSpec, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
+import { attrValueProblem } from '../core/attrs';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
@@ -137,12 +138,10 @@ const compileAttrs = (attrs: AttrSpecs): Record<string, AttributeSpec> | undefin
     Object.entries(attrs).map(([name, spec]) => {
       const compiled: AttributeSpec = {};
       if ('default' in spec) compiled.default = spec.default;
+      // Whatever creates a node or a mark (a document, a command, a paste) meets this: a URL that is not safe cannot be one.
       compiled.validate = (value: unknown) => {
-        if (value === null && spec.default === null) return;
-        if (spec.type !== 'json' && typeof value !== spec.type) throw new RangeError(`attribute "${name}" must be a ${spec.type}`);
-        if (spec.values && !spec.values.includes(value as JsonValue)) throw new RangeError(`attribute "${name}" has a value it does not allow`);
-        // Whatever creates a node or a mark (a document, a command, a paste) meets this: a URL that is not safe cannot be one.
-        if (spec.format === 'url' && !isSafeUrl(value)) throw new RangeError(`attribute "${name}" must be a safe URL (relative, #fragment, http, https, mailto or tel)`);
+        const problem = attrValueProblem(spec, value);
+        if (problem) throw new RangeError(`attribute "${name}" ${problem}`);
       };
       return [name, compiled];
     }),
