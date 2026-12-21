@@ -1,0 +1,52 @@
+@use './tokens' as *;
+
+// The `screenplay` type: the page of a screenplay. A monospace font, and the margins of the trade in `ch`: an action line is 60
+// characters, a character cue starts at 22, a parenthetical at 16 and is 25 wide, dialogue starts at 10 and is 35 wide, a
+// transition is at the right. The margins are percentages of the line, so that they shrink with a narrow editor. The font:
+// `--km-screenplay-font` (Courier Prime where the page has it, `k-meleon/fonts/courier-prime.css`). Not the source view.
+
+.km-editor--screenplay:not(.km-editor--source) .km-editor__content {
+  max-inline-size: 60ch;
+  margin-inline: auto;
+  font-family: var(--km-screenplay-font, 'Courier Prime', 'Courier New', courier, monospace);
+
+  // One blank line between elements, as in the value; none within a character's dialogue.
+  > p {
+    margin: 1lh 0 0;
+
+    &:first-child {
+      margin-block-start: 0;
+    }
+  }
+
+  > .km-screenplay__scene-heading:not(:first-child) {
+    margin-block-start: 2lh;
+  }
+
+  > .km-screenplay__character {
+    margin-inline-start: calc(100% * 22 / 60);
+  }
+
+  > .km-screenplay__parenthetical {
+    margin-block-start: 0;
+    margin-inline: calc(100% * 16 / 60) calc(100% * 19 / 60);
+  }
+
+  > .km-screenplay__dialogue {
+    margin-block-start: 0;
+    margin-inline: calc(100% * 10 / 60) calc(100% * 15 / 60);
+  }
+
+  > .km-screenplay__transition {
+    text-align: end;
+  }
+
+  // A parenthetical or a dialogue that follows no character is written as action: it is set apart.
+  > :not(.km-screenplay__character, .km-screenplay__parenthetical, .km-screenplay__dialogue) + :is(.km-screenplay__parenthetical, .km-screenplay__dialogue) {
+    margin-block-start: 1lh;
+  }
+
+  strong {
+    font-weight: 700;
+  }
+}

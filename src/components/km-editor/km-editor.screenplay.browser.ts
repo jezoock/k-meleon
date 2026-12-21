@@ -1,0 +1,222 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+
+// The screenplay type in a browser (KM-20): the Enter and Tab flow, the capitals while typing and pasting, the input rules,
+// the element picker and the shortcuts, the source view, the keyboard way out, and a narrow page.
+
+type Editor = HTMLKmEditorElement;
+
+const content = (editor: Element) => editor.querySelector<HTMLElement>('.km-editor__content') as HTMLElement;
+
+const screenplayEditor = async (value = '', attributes = ''): Promise<Editor> => {
+  await mount(`<km-editor type="screenplay" label="Script" ${attributes}></km-editor><button type="button">After</button>`);
+  const editor = document.querySelector('km-editor') as Editor;
+  await vi.waitFor(() => expect(editor.classList.contains('km-editor--screenplay')).toBe(true));
+  if (value) editor.value = value;
+  await nextFrame();
+  await editor.setFocus({ at: 'end' });
+  await nextFrame();
+  return editor;
+};
+
+/** The blocks shown, `element: text`. */
+const blocks = (editor: Element) =>
+  Array.from(content(editor).children, block => `${block.className.replace(/.*km-screenplay__([\w-]+).*/, '$1')}: ${(block as HTMLElement).innerText.replace(/\n$/, '')}`);
+
+const type = (keys: string) => userEvent.keyboard(keys);
+
+const paste = (editor: Element, data: Record<string, string>) => {
+  const clipboardData = new DataTransfer();
+  Object.entries(data).forEach(([format, value]) => clipboardData.setData(format, value));
+  content(editor).dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+};
+
+beforeAll(async () => {
+  // The theme: the margins of the page.
+  const stylesheet = document.createElement('link');
+  stylesheet.rel = 'stylesheet';
+  stylesheet.href = '/dist/css/k-meleon.css';
+  await new Promise((resolve, reject) => {
+    stylesheet.onload = resolve;
+    stylesheet.onerror = reject;
+    document.head.appendChild(stylesheet);
+  });
+});
+
+describe('the screenplay type in a browser', () => {
+  it('writes a scene with Enter and Tab', async () => {
+    const editor = await screenplayEditor();
+    await type('int. house - day{Enter}June waits.{Enter}');
+    await type('{Enter}june{Enter}(beat){Enter}');
+    expect(blocks(editor)).toEqual(['scene-heading: INT. HOUSE - DAY', 'action: June waits.', 'character: JUNE', 'parenthetical: (beat)', 'dialogue: ']);
+    await type('Well.{Enter}{Tab}{Tab}cut to:{Enter}');
+    expect(blocks(editor).slice(4)).toEqual(['dialogue: Well.', 'transition: CUT TO:', 'scene-heading: ']);
+    expect(editor.value).toBe('INT. HOUSE - DAY\n\nJune waits.\n\nJUNE\n(beat)\nWell.\n\nCUT TO:');
+  });
+
+  it('changes the element with Tab and Shift+Tab', async () => {
+    const editor = await screenplayEditor();
+    await type('x{Tab}');
+    expect(blocks(editor)).toEqual(['character: X']);
+    await type('{Tab}');
+    expect(blocks(editor)).toEqual(['transition: X']);
+    await type('{Tab}');
+    expect(blocks(editor)).toEqual(['action: X']);
+    await type('{Shift>}{Tab}{/Shift}');
+    expect(blocks(editor)).toEqual(['transition: X']);
+    expect(document.activeElement).toBe(content(editor));
+  });
+
+  it('turns an empty action into a character on Enter, and any other empty block back into action', async () => {
+    const editor = await screenplayEditor();
+    await type('{Enter}');
+    expect(blocks(editor)).toEqual(['character: ']);
+    await type('{Enter}');
+    expect(blocks(editor)).toEqual(['action: ']);
+  });
+
+  it('makes a parenthetical of an empty dialogue on (, a heading of INT. and a transition of TO:', async () => {
+    const editor = await screenplayEditor();
+    await type('{Enter}bob{Enter}(low){Enter}Hi (there).');
+    expect(blocks(editor)).toEqual(['character: BOB', 'parenthetical: (low)', 'dialogue: Hi (there).']);
+    await type('{Enter}ext. park{Enter}SMASH CUT TO:');
+    expect(blocks(editor).slice(3)).toEqual(['scene-heading: EXT. PARK', 'transition: SMASH CUT TO:']);
+  });
+
+  it('keeps capitals in what is typed in the middle, pasted, and in a block turned into one of them; undo goes back', async () => {
+    const editor = await screenplayEditor('plain words');
+    await userEvent.keyboard('{Control>}3{/Control}');
+    expect(blocks(editor)).toEqual(['character: PLAIN WORDS']);
+    await type('{ArrowLeft>10/}');
+    // The engine reads the caret the browser moved.
+    await nextFrame();
+    await type('x');
+    expect(blocks(editor)).toEqual(['character: PXLAIN WORDS']);
+    paste(editor, { 'text/plain': ' and straße ' });
+    expect(blocks(editor)[0]).toContain('AND STRAẞE');
+    expect(editor.value).toBe(editor.value.toUpperCase());
+    await type('{Control>}z{/Control}{Control>}z{/Control}{Control>}z{/Control}');
+    expect(blocks(editor)).toEqual(['action: plain words']);
+  });
+
+  it('keeps the case of a value set from code', async () => {
+    const editor = await screenplayEditor('@McCLANE\nHi.');
+    expect(blocks(editor)).toEqual(['character: McCLANE', 'dialogue: Hi.']);
+    expect(editor.value).toBe('@McCLANE\nHi.');
+  });
+
+  it('pastes a Fountain scene into an empty editor with its elements', async () => {
+    const editor = await screenplayEditor();
+    const scene = 'INT. HOUSE\n\nBOB\nHi *you*.';
+    paste(editor, { 'text/plain': scene, 'text/html': '<p>INT. HOUSE</p><p>BOB</p><p>Hi <em>you</em>.</p>' });
+    expect(blocks(editor)).toEqual(['scene-heading: INT. HOUSE', 'character: BOB', 'dialogue: Hi you.']);
+    expect(editor.value).toBe(scene);
+    await type(' Bye.');
+    expect(editor.value).toBe(`${scene} Bye.`);
+  });
+
+  it('breaks a line in action and dialogue with Shift+Enter', async () => {
+    const editor = await screenplayEditor();
+    await type('one{Shift>}{Enter}{/Shift}two');
+    expect(editor.value).toBe('one\ntwo');
+    expect(content(editor).children.length).toBe(1);
+  });
+
+  it('shows the current element in the picker, and changes it from there and with the shortcuts', async () => {
+    await mount('<km-toolbar for="s"></km-toolbar><km-editor id="s" type="screenplay" label="Script"></km-editor>');
+    const editor = document.querySelector('km-editor') as Editor;
+    await vi.waitFor(() => expect(editor.classList.contains('km-editor--screenplay')).toBe(true));
+    const toolbar = document.querySelector('km-toolbar') as HTMLElement;
+    await editor.setFocus({ at: 'end' });
+    await type('words');
+    const picker = await vi.waitFor(() => page.getByRole('button', { name: /Action/ }).element() as HTMLElement);
+    await userEvent.click(picker);
+    const items = Array.from(toolbar.querySelectorAll('[role="menuitemradio"]'));
+    expect(items.map(item => item.textContent?.replace(/Ctrl\+\d/, '').trim())).toEqual(['Scene heading', 'Action', 'Character', 'Parenthetical', 'Dialogue', 'Transition']);
+    expect(items.map(item => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false', 'false', 'false']);
+    await userEvent.click(items[4] as HTMLElement);
+    await vi.waitFor(() => expect(blocks(editor)).toEqual(['dialogue: words']));
+    await editor.setFocus({ at: 'end' });
+    for (const [key, element] of [
+      ['1', 'scene-heading: WORDS'],
+      ['2', 'action: WORDS'],
+      ['3', 'character: WORDS'],
+      ['4', 'parenthetical: WORDS'],
+      ['5', 'dialogue: WORDS'],
+      ['6', 'transition: WORDS'],
+    ]) {
+      await type(`{Control>}${key}{/Control}`);
+      expect(blocks(editor)).toEqual([element]);
+    }
+    await type('{Control>}a{/Control}{Control>}b{/Control}{Control>}i{/Control}{Control>}u{/Control}');
+    expect(editor.value).toBe('> ***_WORDS_***');
+    expect(content(editor).querySelector('strong')).not.toBeNull();
+    expect(content(editor).querySelector('em')).not.toBeNull();
+    expect(content(editor).querySelector('u')).not.toBeNull();
+  });
+
+  it('round trips through the source view', async () => {
+    const editor = await screenplayEditor('INT. A\n\nBOB\nHi.');
+    await editor.exec('toggle-source');
+    await nextFrame();
+    expect(content(editor).innerText.trimEnd()).toBe('INT. A\n\nBOB\nHi.');
+    await editor.setFocus({ at: 'end' });
+    await type('{Enter}{Enter}fade out.{Enter}{Enter}> the end');
+    await editor.exec('toggle-source');
+    await nextFrame();
+    expect(blocks(editor)).toEqual(['scene-heading: INT. A', 'character: BOB', 'dialogue: Hi.', 'action: fade out.', 'transition: the end']);
+    expect(editor.value).toBe('INT. A\n\nBOB\nHi.\n\nfade out.\n\n> the end');
+  });
+
+  it('leaves the editor with Escape, then Tab', async () => {
+    const editor = await screenplayEditor();
+    expect((await accessibleNode('.km-editor__content'))?.description).toBe('Press Escape, then Tab to leave the editor.');
+    await type('x{Escape}{Tab}');
+    expect(document.activeElement?.textContent).toBe('After');
+    expect(blocks(editor)).toEqual(['action: x']);
+    await editor.setFocus({ at: 'end' });
+    // Another key after Escape: Tab is the editor's again.
+    await type('{Escape}y{Tab}');
+    expect(blocks(editor)).toEqual(['character: XY']);
+    expect(document.activeElement).toBe(content(editor));
+  });
+
+  it('leaves Tab to the browser when read-only', async () => {
+    const editor = await screenplayEditor('x', 'readonly');
+    await type('{Tab}');
+    expect(document.activeElement?.textContent).toBe('After');
+    expect(editor.value).toBe('x');
+  });
+
+  it('lays out the elements with their margins, on a narrow page too, without horizontal scroll', async () => {
+    const value = `INT. A VERY LONG LOCATION NAME THAT WRAPS - DAY\n\n${'A long action line. '.repeat(8)}\n\nBOB\n(quietly)\n${'Words '.repeat(20)}\n\nCUT TO:`;
+    const editor = await screenplayEditor(value);
+    const layout = () => {
+      const page = content(editor).getBoundingClientRect();
+      return Array.from(content(editor).children, block => {
+        const box = block.getBoundingClientRect();
+        return [Math.round(((box.left - page.left) / page.width) * 60), Math.round((box.width / page.width) * 60)];
+      });
+    };
+    const expected = [
+      [0, 60],
+      [0, 60],
+      [22, 38],
+      [16, 25],
+      [10, 35],
+      [0, 60],
+    ];
+    expect(layout()).toEqual(expected);
+    expect(getComputedStyle(content(editor).lastElementChild as Element).textAlign).toBe('end');
+    await page.viewport(320, 640);
+    try {
+      await nextFrame();
+      expect(layout()).toEqual(expected);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+      expect(content(editor).scrollWidth).toBeLessThanOrEqual(content(editor).clientWidth);
+    } finally {
+      await page.viewport(1280, 800);
+    }
+  });
+});

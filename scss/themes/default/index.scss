@@ -6,6 +6,7 @@
 @use './modes';
 @use './editor';
 @use './content';
+@use './screenplay';
 @use './toolbar';
 
 // The tokens the theme reads, so that it works on a page that does not load the theme of dot-stash. With :where() they have no
