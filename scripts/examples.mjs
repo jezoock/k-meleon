@@ -2,11 +2,13 @@
 // (the archive a release will be), installs that archive in each example (examples/<name>/package.json depends on
 // `file:../.pack/k-meleon.tgz`), and builds the example.
 //
-//   node scripts/examples.mjs [--skip-build] [--skip-pack] [--only html,react,...]
+//   node scripts/examples.mjs [--skip-build] [--skip-pack] [--only html,react,...] [--site]
 //
 // --skip-build  does not run `npm run build` (the dist/ of the last build is packed)
 // --skip-pack   keeps examples/.pack/k-meleon.tgz as it is (it must exist)
 // --only        the examples to install and build, by folder name
+// --site        builds the examples for the website (scripts/build-site.mjs): with a relative base path, so that they work under
+//               any URL (https://<user>.github.io/k-meleon/examples/<name>/), into dist-site/ (dist/ is left as it is)
 //
 // The lockfiles of the examples are not committed (.gitignore): the archive has a new integrity hash with every build, so a
 // lockfile would be wrong at once, and Angular's alone is thousands of lines. The examples are installed without one
@@ -24,6 +26,15 @@ const archive = join(packDir, 'k-meleon.tgz');
 
 const args = process.argv.slice(2);
 const flag = name => args.includes(name);
+// What `--site` adds to `npm run build`, by example: the base path and the output folder (`out` is where the files end up).
+// Examples without an entry have no build, or already use relative paths (html).
+const siteBuilds = {
+  vite: { args: ['--base=./', '--outDir', 'dist-site'] },
+  react: { args: ['--base=./', '--outDir', 'dist-site'] },
+  vue: { args: ['--base=./', '--outDir', 'dist-site'] },
+  angular: { args: ['--base-href', './', '--output-path', 'dist-site'] },
+};
+const site = flag('--site');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : null;
 
 const run = (command, commandArgs, cwd) => {
@@ -78,7 +89,10 @@ for (const name of names) {
     run('npm', ['install', '--no-package-lock', '--no-audit', '--no-fund', '--prefer-offline'], dir);
   });
   const { scripts = {} } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  if (scripts.build) timed(`${name}: build`, () => run('npm', ['run', 'build'], dir));
+  if (scripts.build) {
+    const extra = site && siteBuilds[name] ? ['--', ...siteBuilds[name].args] : [];
+    timed(`${name}: build`, () => run('npm', ['run', 'build', ...extra], dir));
+  }
 }
 
 console.log('\nTimings (seconds):');

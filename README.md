@@ -1,5 +1,7 @@
 # k-meleon
 
+[Website and playground](https://jezoock.github.io/k-meleon/)
+
 An advanced text editor, built as web components with [Stencil](https://stenciljs.com) and the [dot-stash](https://github.com/jezoock/dot-stash) UI library, to embed in any web application, mobile or desktop.
 
 - **Plain text first**: the editor handles plain text; every other kind of text is a plugin, a _text type_.
@@ -9,6 +11,10 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 ## Status
 
 Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), and, with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard. The screenplay comes next. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+
+## Website
+
+[jezoock.github.io/k-meleon](https://jezoock.github.io/k-meleon/) presents the project, with a live playground and the built [examples](examples/README.md). `npm run build:site` builds it into `site/dist/` (sources in `site/`, `scripts/build-site.mjs`), and `npm run test:site` opens it in Chromium; [`pages.yml`](.github/workflows/pages.yml) builds and tests it on pull requests and deploys it on pushes to `main`. Once, for the repository: Settings > Pages > Source: **GitHub Actions**.
 
 ## Integration
 

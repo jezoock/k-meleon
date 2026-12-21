@@ -6,7 +6,18 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   {
-    ignores: ['dist/', 'www/', 'loader/', '.stencil/', 'src/components.d.ts', 'examples/**/dist/', 'examples/**/.angular/', 'examples/.pack/'],
+    ignores: [
+      'dist/',
+      'www/',
+      'loader/',
+      '.stencil/',
+      'src/components.d.ts',
+      'examples/**/dist/',
+      'examples/**/dist-site/',
+      'site/dist/',
+      'examples/**/.angular/',
+      'examples/.pack/',
+    ],
   },
   eslint.configs.recommended,
   tseslint.configs.recommended,
@@ -21,9 +32,9 @@ export default defineConfig(
     },
   },
   {
-    // The examples (examples/): browser code, JavaScript included (examples/html). Each one has its own package.json and
+    // The examples (examples/) and the website (site/, and the page callbacks of its smoke test): browser code, JavaScript included (examples/html). Each one has its own package.json and
     // tsconfig.json, and is type-checked by its own build (`npm run examples`); the root `npm run typecheck` leaves them out.
-    files: ['examples/**/*.{js,ts,tsx}'],
+    files: ['examples/**/*.{js,ts,tsx}', 'site/**/*.js', 'scripts/test-site.mjs'],
     languageOptions: {
       globals: globals.browser,
     },

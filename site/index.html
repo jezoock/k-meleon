@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>k-meleon: an embeddable text editor, built as web components</title>
+    <meta
+      name="description"
+      content="k-meleon is a text editor you embed in any web application: plain text first, Markdown and other text types as plugins, a toolbar, a mobile layout, form association, light and dark themes."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="css/default.css" />
+    <link rel="stylesheet" href="css/k-meleon.css" />
+    <link rel="stylesheet" href="assets/site.css" />
+    <script src="assets/site.js"></script>
+    <script type="module" src="k-meleon/k-meleon.esm.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="./">k-<span>meleon</span></a>
+        <nav class="site-nav" aria-label="Main">
+          <ul>
+            <li><a href="#features">Features</a></li>
+            <li><a href="#types">Text types</a></li>
+            <li><a href="#integrate">Integrate</a></li>
+            <li><a href="playground/">Playground</a></li>
+            <li><a href="#links">Docs</a></li>
+            <li><a href="https://github.com/jezoock/k-meleon">GitHub</a></li>
+          </ul>
+        </nav>
+        <button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section aria-labelledby="top">
+        <div class="wrap hero">
+          <div>
+            <p class="eyebrow">Web components, built with Stencil</p>
+            <h1 id="top">A text editor you can embed anywhere</h1>
+            <p class="lead">
+              k-meleon is <code>&lt;km-editor&gt;</code> and <code>&lt;km-toolbar&gt;</code>: custom elements for any web application, mobile or desktop. It edits plain text first,
+              and every other kind of text is a plugin, a <em>text type</em>.
+            </p>
+            <p><span class="status">Early: no release is published yet (0.1.0 is planned), install from the repository.</span></p>
+            <div class="actions">
+              <a class="button primary" href="playground/">Open the playground</a>
+              <a class="button" href="https://github.com/jezoock/k-meleon">View on GitHub</a>
+            </div>
+          </div>
+          <div>
+            <label for="hero-editor" class="field">Try it, in Markdown</label>
+            <km-editor
+              id="hero-editor"
+              type="markdown"
+              toolbar
+              value="# Hello k-meleon&#10;&#10;Select some text, then use the **toolbar** or the keys (Ctrl or Cmd + B)."
+            ></km-editor>
+            <p class="hint">Real component, same build as the <a href="playground/">playground</a>.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" aria-labelledby="features-title">
+        <div class="wrap">
+          <h2 id="features-title">What it does</h2>
+          <ul class="grid">
+            <li class="card">
+              <h3>Embed anywhere</h3>
+              <p>Plain HTML with a script tag, any bundler, React 19, Vue 3, Angular, and mobile or desktop shells. No framework wrapper is needed.</p>
+            </li>
+            <li class="card">
+              <h3>Plain text first</h3>
+              <p>The editor handles plain text, one paragraph per line. Every other kind of text is a plugin: a text type, described as data.</p>
+            </li>
+            <li class="card">
+              <h3>Markdown</h3>
+              <p>CommonMark and strikethrough, with input rules while typing and a paste that reads Google Docs and Word.</p>
+            </li>
+            <li class="card">
+              <h3>A toolbar</h3>
+              <p>Buttons come from the text type. <code>&lt;km-toolbar&gt;</code> works inside the editor or next to it, and a link dialog is built in.</p>
+            </li>
+            <li class="card">
+              <h3>Made for phones</h3>
+              <p>A mobile layout with 44 px touch targets, and a toolbar that docks above the on-screen keyboard.</p>
+            </li>
+            <li class="card">
+              <h3>A real form field</h3>
+              <p>Form-associated: <code>name</code>, <code>required</code>, <code>readonly</code>, <code>disabled</code>, validation and form reset, as a <code>textarea</code>.</p>
+            </li>
+            <li class="card">
+              <h3>Light and dark</h3>
+              <p>One stylesheet built on the dot-stash design tokens. Dark follows <code>prefers-color-scheme</code>, or a class forces a mode.</p>
+            </li>
+            <li class="card">
+              <h3>Accessible</h3>
+              <p>A <code>textbox</code> role with its ARIA states, labels, keyboard use, and contrast checked in tests (WCAG 2.2 AA).</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="types" aria-labelledby="types-title">
+        <div class="wrap">
+          <h2 id="types-title">Text types</h2>
+          <p class="lead">
+            A text type describes its syntax with rules (delimiters such as <code>**bold**</code>, tags such as <code>&lt;b&gt;</code>, line prefixes such as <code># </code>),
+            which the editor reads and writes. You can write your own.
+          </p>
+          <ol class="roadmap">
+            <li class="now">
+              <strong>V1: plain text and Markdown</strong>
+              <span class="tag">Available</span>
+            </li>
+            <li>
+              <strong>V2: screenplay</strong>
+              <span class="tag">Next, in Fountain</span>
+            </li>
+            <li>
+              <strong>V3: block builder</strong>
+              <span class="tag">Later</span>
+            </li>
+            <li>
+              <strong>V4: autocompletion</strong>
+              <span class="tag">Later, from linked data</span>
+            </li>
+            <li>
+              <strong>HTML, RTF and code</strong>
+              <span class="tag">On hold</span>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="integrate" aria-labelledby="integrate-title">
+        <div class="wrap">
+          <h2 id="integrate-title">Integrate it</h2>
+          <p class="lead">
+            Not published to npm yet: clone the repository and run <code>npm ci &amp;&amp; npm run build</code>. The
+            <a href="https://github.com/jezoock/k-meleon/blob/main/docs/integration.md">integration guide</a> covers each target, with server-side rendering, a Content Security
+            Policy and mobile shells.
+          </p>
+          <div class="tabs">
+            <div>
+              <h3>Script tag</h3>
+              <p>No build step. Serve the <code>dist/</code> folder. This is what the <a href="playground/">playground</a> does.</p>
+              <pre tabindex="0"><code>&lt;link rel="stylesheet" href="dist/css/k-meleon.css" /&gt;
+&lt;script type="module" src="dist/k-meleon/k-meleon.esm.js"&gt;&lt;/script&gt;
+
+&lt;km-editor type="markdown" toolbar value="Hello"&gt;&lt;/km-editor&gt;</code></pre>
+            </div>
+            <div>
+              <h3>Bundler</h3>
+              <p>Import the components you use, and register the text types you need.</p>
+              <pre tabindex="0"><code>import { defineCustomElement } from 'k-meleon/components/km-editor.js';
+
+defineCustomElement();
+// or everything, loaded when used:
+// import { defineCustomElements } from 'k-meleon/loader';</code></pre>
+            </div>
+            <div>
+              <h3>React 19</h3>
+              <p>A prop is set as a property; <code>on</code> plus the exact event name listens.</p>
+              <pre tabindex="0"><code>&lt;km-editor
+  value={text}
+  onkmInput={e =&gt; setText(e.detail.value)}
+/&gt;</code></pre>
+            </div>
+            <div>
+              <h3>Vue 3</h3>
+              <p>Declare the <code>km-</code> tags as custom elements, then bind.</p>
+              <pre tabindex="0"><code>&lt;km-editor
+  :value="text"
+  @kmInput="text = $event.detail.value"
+/&gt;</code></pre>
+            </div>
+            <div>
+              <h3>Angular</h3>
+              <p>A standalone component with <code>CUSTOM_ELEMENTS_SCHEMA</code>.</p>
+              <pre tabindex="0"><code>&lt;km-editor
+  [value]="text()"
+  (kmInput)="onInput($event)"
+&gt;&lt;/km-editor&gt;</code></pre>
+            </div>
+            <div>
+              <h3>Events and methods</h3>
+              <p><code>kmInput</code>, <code>kmChange</code>, <code>kmTypeChange</code>, <code>kmError</code> and more.</p>
+              <pre tabindex="0"><code>editor.addEventListener('kmInput', e =&gt; log(e.detail.value));
+await editor.setValue('First line');
+await editor.exec('select-all');</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="examples" aria-labelledby="examples-title">
+        <div class="wrap">
+          <h2 id="examples-title">Live examples</h2>
+          <p class="lead">
+            The same small page in each way of using k-meleon: an editor with its toolbar, a bound value, a form submit and a dark mode toggle. They are built from the
+            <a href="https://github.com/jezoock/k-meleon/tree/main/examples">examples</a> of the repository, from the package archive, as an application would.
+          </p>
+          <ul class="links">
+            <li><a href="playground/">The playground</a>: the script tag, with every state and event.</li>
+            <li><a href="examples/html/">Plain HTML</a>: no build step.</li>
+            <li><a href="examples/vite/">Vite</a>: vanilla TypeScript, one element per tag.</li>
+            <li><a href="examples/react/">React 19</a></li>
+            <li><a href="examples/vue/">Vue 3</a></li>
+            <li><a href="examples/angular/">Angular</a></li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="links" aria-labelledby="links-title">
+        <div class="wrap">
+          <h2 id="links-title">Read more</h2>
+          <ul class="links">
+            <li><a href="https://github.com/jezoock/k-meleon">The repository</a></li>
+            <li><a href="https://github.com/jezoock/k-meleon#readme">The README</a>: usage, forms, theming.</li>
+            <li><a href="https://github.com/jezoock/k-meleon/tree/main/docs">docs/</a>: architecture, decisions, text types.</li>
+            <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/integration.md">Integration guide</a></li>
+            <li><a href="https://github.com/jezoock/k-meleon/tree/main/examples">examples/</a>: the source of the examples.</li>
+            <li><a href="https://github.com/jezoock/dot-stash">dot-stash</a>: the UI library k-meleon is built on.</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          k-meleon is open source, under the <a href="https://github.com/jezoock/k-meleon/blob/main/LICENSE">MIT licence</a>. This page is built from <code>site/</code> by
+          <code>npm run build:site</code>.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
