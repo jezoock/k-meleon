@@ -19,7 +19,7 @@ interface DefaultRendering {
 }
 
 /** The blocks of the standard vocabulary that keep their type when they are pasted into another block (ProseMirror's `defining`). */
-const DEFINING_BLOCKS: ReadonlySet<string> = new Set(['heading', 'blockquote', 'listItem']);
+const DEFINING_BLOCKS: ReadonlySet<string> = new Set(['heading', 'blockquote', 'bulletList', 'orderedList', 'listItem']);
 
 const headingTags = [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}`, attrs: { level } }));
 
@@ -235,7 +235,7 @@ const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
   const marks = spec.code ? '' : allowedMarks(spec.marks);
   if (marks !== undefined) node.marks = marks;
   if (spec.code) Object.assign(node, { code: true, defining: true });
-  // A heading, a quote or a list item pasted at the start of a paragraph stays one (it does not merge into the paragraph).
+  // A heading, a quote, a list or a list item pasted at the start of a paragraph stays one (it does not merge into the paragraph).
   else if (DEFINING_BLOCKS.has(name)) node.defining = true;
   return node;
 };
