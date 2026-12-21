@@ -2,7 +2,7 @@
 // The contracts between the editor, the text types and the plugins (types only), the registry of text types, `defineTextType()` and two constants.
 
 /** The version of the core API: raised when the contracts between the editor and the text types change. */
-export const VERSION = '0.0.0';
+export const VERSION = '0.1.0';
 
 export { CORE_COMMAND_IDS } from './commands';
 export { ConversionError } from './conversion';

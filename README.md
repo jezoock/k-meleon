@@ -31,7 +31,19 @@ The editor is layered: a framework-agnostic core (`src/core/`, the contracts bet
 
 ## Install
 
-Not published to npm yet: install from the repository.
+The package is not published to a registry. A project installs it from a release, by the address of its archive, or takes it from a built clone of the repository.
+
+### From a release
+
+Each release (a tag `v<version>`, see [Releasing](docs/integration.md#releasing)) has the package attached, built: the archive of `npm pack`, `k-meleon-<version>.tgz`. A project installs it by its address, which stays the same for that version:
+
+```sh
+npm install https://github.com/jezoock/k-meleon/releases/download/v0.1.0/k-meleon-0.1.0.tgz
+```
+
+npm writes the address in the `dependencies` of the project and the checksum of the archive in its lockfile. The project then imports the package as in [Integration](docs/integration.md).
+
+### From a clone
 
 ```sh
 git clone https://github.com/jezoock/k-meleon.git
@@ -231,6 +243,8 @@ The text and placeholder of the editor have a contrast of at least 4.5:1 with th
 | `npm run examples`                  | Builds and packs k-meleon (`npm pack`), then installs the archive in each example (`examples/`) and builds it  |
 | `npm run test:examples`             | Opens the built examples in Chromium under device emulation (a phone, a desktop; Playwright's device list)     |
 | `npm run check:build`               | Checks that `k-meleon/types/<name>` resolves and imports in Node ESM (after a build)                           |
+| `npm run check:package`             | Installs the archive of `npm pack` by its address in a new project and checks it (after a build; the release)  |
+| `npm run release:notes`             | Prints the notes of the release: the section of CHANGELOG.md for the version (`-- --tag v<version>` checks it) |
 | `npm start`                         | Dev server (watch and serve `www/`)                                                                            |
 | `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                             |
 | `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM) and the theme's (Node)                                            |

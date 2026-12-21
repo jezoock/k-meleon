@@ -4,22 +4,22 @@ How to install k-meleon in an application and use `<km-editor>` and `<km-toolbar
 
 ## Install
 
-k-meleon is not published to a registry. Like dot-stash, it will be installed from a release: each release has the package attached, built, as the archive of `npm pack`, `k-meleon-<version>.tgz`. An application installs it by the address of that file on the release page:
+k-meleon is not published to a registry. Like dot-stash, it is installed from a release: each release has the package attached, built, as the archive of `npm pack`, `k-meleon-<version>.tgz`. An application installs it by the address of that file on the release page, here version 0.1.0:
 
 ```sh
-npm install <address of k-meleon-<version>.tgz on the release page>
+npm install https://github.com/jezoock/k-meleon/releases/download/v0.1.0/k-meleon-0.1.0.tgz
 npm install @stencil/core        # only for k-meleon/components, see "Choosing an entry point"
 ```
 
 npm writes the address in the `dependencies` of the application and the checksum of the archive in its lockfile; nothing is built on install. To change the version, install the address of another release. The archive depends on `dot-stash` (the theme engine and the icons), which npm installs from its own release the same way. While a repository is private, GitHub serves the files of its releases to an authenticated request of the API only, which npm cannot make: download the archive first (`gh release download v<version> --repo jezoock/k-meleon --pattern 'k-meleon-*.tgz' --dir vendor`) and install the file (`npm install ./vendor/k-meleon-<version>.tgz`).
 
-The first release has not been made yet. Until then, build the archive from a clone, which is what `npm run examples` does for the examples:
+To install a version that has no release, or to try a change, build the archive from a clone, which is what `npm run examples` does for the examples:
 
 ```sh
 git clone https://github.com/jezoock/k-meleon.git && cd k-meleon
 npm ci && npm run build
-npm pack                          # writes k-meleon-0.0.0.tgz
-npm install ../k-meleon/k-meleon-0.0.0.tgz   # in your application
+npm pack                          # writes k-meleon-<version>.tgz
+npm install ../k-meleon/k-meleon-<version>.tgz   # in your application
 ```
 
 Node.js 22 or later is needed to build, not to use the archive (the Angular example needs Node.js 22.22.3 or later, as Angular does). Requirements of the browser are in [Mobile and desktop shells](#mobile-and-desktop-shells).
@@ -206,3 +206,14 @@ These numbers come from reading the components and the platform tables, not from
 - **CSP**: Tauri and Electron apps usually set a policy; see [Content Security Policy](#content-security-policy) for the styles.
 - **The virtual keyboard** covers the lower part of the page on a phone: with Capacitor, the Keyboard plugin's resize mode decides whether the page shrinks or is pushed; check that the editor and its toolbar stay visible (`dock="keyboard"` keeps the toolbar above the keyboard when the page does not resize). Text input on iOS and Android is native: the editor edits an editable element, and the composition (IME) and the clipboard follow the WebView's.
 - **Desktop**: a pointer is `fine`, so an `auto` toolbar is the desktop one unless the window is narrower than 480 px; `layout="mobile"` or `layout="desktop"` forces one.
+
+## Releasing
+
+A release is a tag `v<version>` and the archive attached to its GitHub release. Nothing is published to a registry; the workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) does the rest:
+
+1. Bump the version to `<version>`: `version` in `package.json` and in `package-lock.json` (`npm version <version> --no-git-tag-version`, which changes nothing else), and `VERSION` in `src/core/index.ts`.
+2. Move the changelog: the entries of `## [Unreleased]` become `## [<version>] - <date>`, with a short summary at the top, above a new empty `## [Unreleased]`; add the link references at the end of `CHANGELOG.md`.
+3. Merge the change to `main`.
+4. The owner pushes the tag: `git tag v<version> && git push origin v<version>`.
+
+The workflow checks that the tag is `v<version>` for the version of `package.json`, and that `CHANGELOG.md` has its section (`npm run release:notes -- --tag v<version>` prints the notes). It builds and tests the package, packs it, checks the archive installed by its address (`npm run check:package`), and attaches `k-meleon-<version>.tgz` to the release `k-meleon <version>`, with the notes of the section. A version with a `-` (`0.2.0-beta.1`) is a pre-release.
