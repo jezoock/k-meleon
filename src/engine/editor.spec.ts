@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { KmDocument, SelectionInfo, TextType } from '../core';
-import { NotSupportedError } from '../core/format';
 import { markdown } from '../../test/fixtures/text-types';
 import { plain } from '../types/plain';
 import { EditorEngine } from './editor';
@@ -326,9 +325,9 @@ describe('EditorEngine (state, without a view)', () => {
       expect(engine.getValue()).toBe('#  T*itle\n\n**bold**');
     });
 
-    it('throws NotSupportedError for the source view only (KM-14): it cannot run, the commands of the type can', () => {
+    it('leaves the source view to the host of the engine: without one `toggle-source` cannot run, the commands of the type can', () => {
       const { engine } = create('a', richLines);
-      expect(() => engine.exec('toggle-source')).toThrow(NotSupportedError);
+      expect(engine.exec('toggle-source')).toBe(false);
       expect(engine.canExec('toggle-source')).toBe(false);
       expect(engine.canExec('bold')).toBe(true);
       expect(engine.canExec('heading-1')).toBe(true);

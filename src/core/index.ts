@@ -5,6 +5,7 @@
 export const VERSION = '0.0.0';
 
 export { CORE_COMMAND_IDS } from './commands';
+export { ConversionError } from './conversion';
 export { TEXT_TYPE_NAME, createTextTypeRegistry, resolveTextType } from './registry';
 export { inputRulesOf, syntaxInputRules } from './input-rules';
 export { SAFE_URL_SCHEMES, isSafeUrl } from './url';
@@ -32,7 +33,10 @@ export type { Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTex
 export type {
   CommandState,
   ContentLoss,
+  ConversionLossDetail,
+  ConversionPromptDetail,
   ConversionReport,
+  ConvertOptions,
   EditorApi,
   EditorErrorCode,
   EditorErrorDetail,

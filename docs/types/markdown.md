@@ -87,6 +87,14 @@ A `*` typed inside a `**` that is still being typed does not close an emphasis. 
 - **In a code block**, the text is inserted as it is.
 - **A URL pasted over selected text** makes the selection a link, when the URL is safe.
 
+## Copy
+
+Copy and cut write `text/plain`, the Markdown source of the selection, and `text/html`, the rendering of the rich view cleaned to the safe elements and attributes (no class, style or script; `data-pm-slice`, the `language-*` class of a code block, `start` of an ordered list and the `href`, `title`, `src` and `alt` of links and images stay). Pasting that into another Markdown editor keeps the marks, the links, the headings, the lists and the code with its language; into `plain`, it is the Markdown source; Markdown source pasted as plain text into a Markdown editor is read as Markdown. In the source view, copy and paste are plain text only.
+
+## Source view
+
+`mode="source"` (or the `toggle-source` button of the toolbar) shows the Markdown source as plain text, in monospace, to edit it as typed: no input rule converts there, and `value` is the text as typed, not the canonical form (`__a__` stays `__a__`). Going back to the rich view reads it with the rules above (a source that is not valid Markdown is text, never an error), as one undo step, and the caret stays after the same words (the `**` of a bold run is skipped, not counted). `value` stays the text as typed until the next edit in the rich view, which writes the canonical form. See [the readme of km-editor](../../src/components/km-editor/readme.md#source-view).
+
 ## Links and the link button
 
 The toolbar has a link button (`link`) and a button that removes a link (`unlink`), and `Mod-k` runs `link`. The `link` command **sets** the `link` mark with the arguments it is given (`href`, `title`), replacing the link that is there, and from a caret inside a link it acts on the whole link; `unlink` removes it. A caret between two adjacent links acts on the one after the caret; a selection that covers only part of a link edits or unlinks that part only (`extend` applies to a caret). A caret outside a link, with nothing selected, has no text to make a link of: the command is unavailable. From the interface, without arguments, the command asks for them in a dialog (the `prompt` of the command, see [the readme of km-editor](../../src/components/km-editor/readme.md#prompts)), which shows the `href` and `title` of the link under the selection, checks the URL (`isSafeUrl()`), offers **Remove link**, and can be replaced by the host (`kmPrompt`). From code, `exec('link', { href: 'https://example.com', title: 'Example' })` runs it directly, and without `href` returns `false`. Pasting a URL over selected text, or typing `[text](url)`, make a link too.

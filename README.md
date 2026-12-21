@@ -107,6 +107,18 @@ editor.addEventListener('kmInput', onInput as EventListener);
 
 It follows the text type, the selection, `readonly` and `disabled`; a click runs the command and leaves the focus in the editor. Icons are those of dot-stash (the stylesheet of the page needs no change: the toolbar writes the icons it uses). `layout="auto"` (default) becomes a one-row, 44 px touch toolbar on a touch screen or when it is narrow; `layout="mobile"` and `layout="desktop"` force one. `dock="keyboard"` fixes it above the on-screen keyboard while the editor has the focus on a touch screen. The toolbar of `plain` has undo and redo; Markdown's has the link, which opens a dialog (`Mod-k` too, with or without a toolbar). See [the readme of km-toolbar](src/components/km-toolbar/readme.md) and [Prompts](src/components/km-editor/readme.md#prompts).
 
+### Source view and conversion
+
+`mode="source"` (or the `toggle-source` command, which the toolbar of Markdown has as a button) shows the value as plain text, to edit it as typed; going back reads it, as one undo step. `plain` has no source view: its text is its source.
+
+```js
+editor.mode = 'source'; // kmModeChange
+const report = await editor.convertTo('plain', { dryRun: true }); // what would be lost, nothing changes
+await editor.convertTo('plain', { confirm: true }); // asks the user first when something is lost
+```
+
+`convertTo(type)` maps the content into another type and resolves a `ConversionReport` (the losses with their counts and what they became); `{ dryRun: true }` only reports, `{ confirm: true }` asks the user (or the host, through `kmPrompt`) when the conversion loses content, and an unknown type rejects with a `ConversionError`. The editor has no "Convert to…" menu: the host builds it. See [Source view](src/components/km-editor/readme.md#source-view), [Converting](src/components/km-editor/readme.md#converting) and [Clipboard](src/components/km-editor/readme.md#clipboard) (copy writes `text/plain` and a clean, safe `text/html`; paste between types reads each type's source).
+
 ### Text types
 
 A text type says what a kind of text allows and how it is written. `type` names one; the editor finds it in the registry of the page, where the application registers it, as an object or as a loader that runs the first time an editor uses it. `plain` is always there.
@@ -129,7 +141,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 - **Names** are kebab-case (`markdown`, `block-builder`). Registering a name again replaces it for the editors that use it from then on (an editor keeps the type object it has until its `type` is set again); `plain` cannot be replaced. A loader gives the type itself, or a module with the type as its default export or as an export named after it (`markdown`, `blockBuilder`), and the type must have the name it was registered under.
 - **The registry is the page's**: it lives on `globalThis`, so `registerTextType()` from `k-meleon` reaches the editors of the lazy build and of the standalone components alike, whichever bundle each comes from.
 - **Loading**: while a type loads, the editor shows its `value` as the type it has reads it (`plain` at the start; class `--loading`, `aria-busy="true"` on the editable element) and `value` is unchanged; when the type arrives, the value is read in its syntax and `kmTypeChange` is emitted. A name nobody registered emits `kmError` (`type-unknown`), a loader that fails emits `kmError` (`type-load-failed`, `detail.cause` has the error): the editor stays on the type it has (`plain` at the start), with its value, and emits no `kmTypeChange`. So `type` names the type asked for, and the class `km-editor--<name>` the type in use. A failure is not remembered, but setting `type` to the value it already has does nothing (Stencil does not run the watcher): to try again, set `type` to another value first, or register the type and set it again. Register a type before the editors that use it load.
-- **Changing `type`** on a live editor reads the current `value` in the syntax of the new type (it does not convert the content: that is `convertTo()`, which comes later). It is a new state, not an edit: the undo history starts again, the caret goes to the start (positions do not map from one syntax to another; the focus stays in the editor), and the editor emits `kmTypeChange` (`detail.type`, `detail.previousType`), but no `kmInput` and no `kmChange`. The form value and the validity follow, and `value` stays the string it was until the user edits it.
+- **Changing `type`** on a live editor reads the current `value` in the syntax of the new type (it does not convert the content: that is `convertTo()`, see [Source view and conversion](#source-view-and-conversion)). It is a new state, not an edit: the undo history starts again, the caret goes to the start (positions do not map from one syntax to another; the focus stays in the editor), and the editor emits `kmTypeChange` (`detail.type`, `detail.previousType`), but no `kmInput` and no `kmChange`. The form value and the validity follow, and `value` stays the string it was until the user edits it.
 
 **One entry point per text type**: `k-meleon/types/<name>` (`k-meleon/types/plain`) gives the type as its default export and as a named export (`plain`), and imports only the core. Importing it registers nothing: the application calls `registerTextType()`, so a bundler includes only the types it registers. They are built by `npm run build` into `dist/text-types/`.
 

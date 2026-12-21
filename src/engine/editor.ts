@@ -18,6 +18,7 @@ import type {
   ContentLoss,
   EditOperation,
   EditorContext,
+  EditorMode,
   KeyBindings,
   KmDocument,
   PromptField,
@@ -27,7 +28,8 @@ import type {
   TextType,
 } from '../core';
 import { inputRulesOf } from '../core/input-rules';
-import { NotSupportedError, defaultBlockOf, readValue, writeValue } from '../core/format';
+import { defaultBlockOf, readValue, writeValue } from '../core/format';
+import { matchedBefore } from '../core/source-view';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
 import { inputRulesPlugins } from './input-rules';
@@ -82,6 +84,10 @@ export interface EditorEngineOptions {
   textType: TextType;
   /** The initial value, in the type's format. Default `''`. */
   value?: string;
+  /** The initial content, as a document of the schema of the type, instead of `value`: the value is then written when read. */
+  document?: KmDocument;
+  /** The view this engine is, for the `mode` of the contexts of commands. Default `rich`. */
+  mode?: EditorMode;
   /** Called after each change of the content. */
   onChange?(change: ContentChange): void;
   /** Called when the selection moved, or the marks at the caret changed (by the user or a command, not by a change from code). */
@@ -93,6 +99,10 @@ export interface EditorEngineOptions {
   onPrompt?(request: PromptRequest): void;
   /** Called when content is dropped, because the schema of the type does not allow it. */
   onContentDropped?(losses: ContentLoss[]): void;
+  /** Called by the `toggle-source` command (`exec()`, or a key bound to it): the host of the engine swaps the views. `false`: it could not. */
+  onToggleSource?(): boolean;
+  /** Whether the `toggle-source` command can run now (`canExec()`). Without it, it cannot. */
+  canToggleSource?(): boolean;
   /** Finds a text type by name: for documents of another type in a value (embedded) or on the clipboard. */
   resolveType?(name: string): TextType | undefined;
   /** The `<km-editor>` element: the `host` of the contexts commands get. */
@@ -118,6 +128,45 @@ const compile = (type: TextType): CompiledType => {
     compiled.set(type, result);
   }
   return result;
+};
+
+/** The ProseMirror schema of a text type, compiled once per type object (the schema of every engine of the type). */
+export const schemaOf = (type: TextType): Schema => compile(type).schema;
+
+/**
+ * The text of a document and, for each character, the position right after it, with the line end that separates two
+ * textblocks (the caret at the start of a block is after it): the text the rich view shows, as `Node.textBetween()` gives it.
+ */
+const textIndex = (doc: Node): { text: string; positions: number[] } => {
+  let text = '';
+  const positions: number[] = [];
+  let first = true;
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return !node.isLeaf;
+    if (!first) {
+      text += '\n';
+      positions.push(pos + 1);
+    }
+    first = false;
+    node.forEach((child, offset) => {
+      const start = pos + 1 + offset;
+      if (child.isText) {
+        const value = child.text as string;
+        for (let index = 0; index < value.length; index++) {
+          text += value[index];
+          positions.push(start + index + 1);
+        }
+      } else {
+        const leaf = (child.type.spec.leafText as ((node: Node) => string) | undefined)?.(child) ?? '';
+        for (const character of leaf) {
+          text += character;
+          positions.push(start + child.nodeSize);
+        }
+      }
+    });
+    return false;
+  });
+  return { text, positions };
 };
 
 /** How many commands a command function may run inside one another (a command running itself ends there: `false`). */
@@ -181,6 +230,9 @@ export class EditorEngine {
   private readonly onSelectionChange: EditorEngineOptions['onSelectionChange'];
   private readonly onContentDropped: EditorEngineOptions['onContentDropped'];
   private readonly onPrompt: EditorEngineOptions['onPrompt'];
+  private readonly onToggleSource: EditorEngineOptions['onToggleSource'];
+  private readonly canToggleSource: EditorEngineOptions['canToggleSource'];
+  private readonly mode: EditorMode;
   private readonly resolveType: EditorEngineOptions['resolveType'];
   private readonly host: HTMLElement | undefined;
   /** The string the content was set to, while the document is the one it gave (ADR 0002: kept until the first edit). */
@@ -206,11 +258,19 @@ export class EditorEngine {
     this.onSelectionChange = options.onSelectionChange;
     this.onContentDropped = options.onContentDropped;
     this.onPrompt = options.onPrompt;
+    this.onToggleSource = options.onToggleSource;
+    this.canToggleSource = options.canToggleSource;
+    this.mode = options.mode ?? 'rich';
     this.resolveType = options.resolveType;
     this.host = options.host;
-    const value = options.value ?? '';
-    this.state = this.createState(this.parse(value));
-    this.source = { doc: this.state.doc, value };
+    if (options.document) {
+      // A document, not a string: its value is written when read.
+      this.state = this.createState(this.convert(options.document));
+    } else {
+      const value = options.value ?? '';
+      this.state = this.createState(this.parse(value));
+      this.source = { doc: this.state.doc, value };
+    }
   }
 
   // Content
@@ -251,6 +311,25 @@ export class EditorEngine {
     if (losses.length) this.onContentDropped?.(losses);
     this.replaceDocument(node, options);
     return losses;
+  }
+
+  /** A value of this type as a document, without touching the content (the source view's `getDocument()`). Reading never throws. */
+  parseValue(value: string): KmDocument {
+    return fromEngineDocument(toEngineDocument(this.schema, readValue(this.textType, value, { resolveType: this.resolveType })).node);
+  }
+
+  /** A document as a value of this type, without touching the content (the source view's `setDocument()`); what the schema does not allow is dropped. */
+  writeDocument(document: KmDocument): string {
+    const { node, losses } = toEngineDocument(this.schema, document);
+    if (losses.length) this.onContentDropped?.(losses);
+    return this.valueOf(node);
+  }
+
+  /** A document of the schema of the type: what it does not allow is dropped, and reported. */
+  private convert(document: KmDocument): Node {
+    const { node, losses } = toEngineDocument(this.schema, document);
+    if (losses.length) this.onContentDropped?.(losses);
+    return node;
   }
 
   /** The value of a document of this editor (one it had: the detail of a change), written when read. */
@@ -312,21 +391,21 @@ export class EditorEngine {
         Object.entries(map).map(([chord, binding]) => {
           const { command, args } = typeof binding === 'string' ? { command: binding, args: undefined } : binding;
           const run: Command = (_state, dispatch) => {
-            try {
-              if (dispatch && this.onPrompt) {
-                // A command that asks for arguments: the prompt of the host, which runs it with the values.
-                const request = this.promptRequest(command, args);
-                if (request) {
-                  this.onPrompt(request);
-                  return true;
-                }
-              }
-              return dispatch ? this.exec(command, args) : this.canExec(command, args);
-            } catch (error) {
-              // A key bound to what is not supported yet does what it would do without the binding.
-              if (error instanceof NotSupportedError) return false;
-              throw error;
+            // The source view: the views are swapped once the key is handled (the view this key went through goes away).
+            if (command === 'toggle-source') {
+              if (!this.canToggleSource?.()) return false;
+              if (dispatch) queueMicrotask(() => this.exec(command));
+              return true;
             }
+            if (dispatch && this.onPrompt) {
+              // A command that asks for arguments: the prompt of the host, which runs it with the values.
+              const request = this.promptRequest(command, args);
+              if (request) {
+                this.onPrompt(request);
+                return true;
+              }
+            }
+            return dispatch ? this.exec(command, args) : this.canExec(command, args);
           };
           return [toEngineChord(chord), run];
         }),
@@ -392,12 +471,12 @@ export class EditorEngine {
 
   /**
    * Runs a command, as the user would: one transaction, one undo step. `false`, changing nothing, when it cannot run (its
-   * `isEnabled` does not hold, an operation does not apply, its function returns `false`), or is unknown. Throws
-   * `NotSupportedError` for what is not implemented yet (`toggle-source`); an error of a command function is thrown too.
+   * `isEnabled` does not hold, an operation does not apply, its function returns `false`), or is unknown. `toggle-source` is the
+   * host's to do (`onToggleSource`); an error of a command function is thrown.
    */
   exec(command: CommandId, args?: CommandArgs): boolean {
     if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state, this.dispatch);
-    if (command === 'toggle-source') throw new NotSupportedError(`The command "${command}" is not supported yet.`);
+    if (command === 'toggle-source') return !!this.canToggleSource?.() && !!this.onToggleSource?.();
     const tr = this.state.tr;
     if (!this.perform(command, args, tr, 0, false)) return false;
     this.dispatchStep(tr);
@@ -411,6 +490,7 @@ export class EditorEngine {
    */
   canExec(command: CommandId, args?: CommandArgs): boolean {
     try {
+      if (command === 'toggle-source') return !!this.canToggleSource?.();
       if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state);
       return this.perform(command, args, this.state.tr, 0, true);
     } catch {
@@ -554,7 +634,7 @@ export class EditorEngine {
       // Without an element (an editor of tests, in Node), `undefined`.
       host: this.host as HTMLElement,
       textType: this.textType.name,
-      mode: 'rich',
+      mode: this.mode,
       get readOnly() {
         return readOnly();
       },
@@ -663,6 +743,49 @@ export class EditorEngine {
   /** The selection, and the marks and the block at the caret. */
   get selectionInfo(): SelectionInfo {
     return selectionOf(this.state);
+  }
+
+  // The caret from one view to the other
+
+  /** The text before the anchor and before the head of the selection, as the rich view shows it (blocks separated by a line end). */
+  textBeforeSelection(): { anchor: string; head: string } {
+    const { doc, selection } = this.state;
+    return { anchor: doc.textBetween(0, selection.anchor, '\n'), head: doc.textBetween(0, selection.head, '\n') };
+  }
+
+  /**
+   * Puts the selection where the source offsets (`anchor`, `head`, in the string `source` this document was read from) are in the
+   * text: the characters of the text found before an offset are those of the document before the caret. A change of the
+   * selection only: no event, no history.
+   */
+  selectBySource(source: string, offsets: { anchor: number; head: number }): void {
+    const { doc } = this.state;
+    const { text, positions } = textIndex(doc);
+    const start = Selection.atStart(doc).from;
+    const at = (offset: number) => {
+      const found = matchedBefore(source, offset, text);
+      return found === 0 ? start : positions[found - 1];
+    };
+    this.setSelectionQuietly(TextSelection.between(doc.resolve(at(offsets.anchor)), doc.resolve(at(offsets.head))));
+  }
+
+  /** The selection as offsets in the text of a source view (one raw block): the anchor and the head. */
+  sourceOffsets(): { anchor: number; head: number } {
+    const { anchor, head } = this.state.selection;
+    return { anchor: Math.max(0, anchor - 1), head: Math.max(0, head - 1) };
+  }
+
+  /** Puts the selection at offsets of the text of a source view (one raw block). */
+  selectSourceOffsets(offsets: { anchor: number; head: number }): void {
+    const { doc } = this.state;
+    const limit = doc.content.size - 1;
+    const at = (offset: number) => 1 + Math.min(Math.max(0, offset), Math.max(0, limit - 1));
+    this.setSelectionQuietly(TextSelection.between(doc.resolve(at(offsets.anchor)), doc.resolve(at(offsets.head))));
+  }
+
+  private setSelectionQuietly(selection: Selection) {
+    this.state = this.state.apply(this.state.tr.setSelection(selection));
+    this.view?.updateState(this.state);
   }
 
   /** Applies edit operations as one transaction (one undo step), as the user; `false`, changing nothing, when one does not apply. */

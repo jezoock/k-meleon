@@ -5,8 +5,10 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
-import { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
-export { CommandArgs, CommandId, CommandState, EditorErrorDetail, EditorLabels, KmDocument, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { EditorEngine } from "./engine";
+export { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { EditorEngine } from "./engine";
 export namespace Components {
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
@@ -28,11 +30,15 @@ export namespace Components {
          */
         "checkValidity": () => Promise<boolean>;
         /**
+          * Converts the content to another text type and makes it the active type: the document is mapped into the schema of the target (an unknown block becomes the default block of the target with its text, an unknown mark is dropped, an unknown atom becomes its text, an attribute the target does not declare is dropped) and `value` becomes the converted document written in the syntax of the target. Resolves with the `ConversionReport`: `losses` lists each loss with its kind, name, count and what it became, `lossless` and `applied` are set. A conversion to the active type changes nothing (`applied: false`).  - **`dryRun`**: reports and changes nothing, emits nothing. - **`confirm`**: when the conversion would lose content, the user is asked first, with the losses listed: the built-in dialog   of the prompts, or `kmPrompt` (`PromptDetail.conversion`, `command: 'convert'`), which the host cancels to show its own.   Cancelling converts nothing (`applied: false`). A lossless conversion does not ask. - **Events**: `kmTypeChange` (with the `report`), then `kmInput` (and `kmChange` as for any change) when the value changed,   unless `emit` is `false`: unlike `setValue()`, the host did not write the new value. No event for a dry run. - **History**: it starts again, as for a change of `type`; the caret goes to the start; in the source view, the source shows the   converted value (or the editor goes back to the rich view when the target has no source view). - **Errors**: a type that is not registered or fails to load rejects with a `ConversionError` (`code` `type-unknown` or   `type-load-failed`); nothing changes. Setting `type` reports the same failures with `kmError` instead, as it cannot reject.
+         */
+        "convertTo": (type: TextTypeName, options?: ConvertOptions) => Promise<ConversionReport>;
+        /**
           * The user cannot edit nor focus the editor (`aria-disabled`, the `--disabled` class), and its value is not submitted. A disabled `<fieldset>` around it disables it too, without changing this prop.
          */
         "disabled": boolean;
         /**
-          * Runs a command: one of the core (`undo`, `redo`, `select-all`) or of the text type, as the user would (it emits `kmInput`), as one undo step. `false`, changing nothing, when it cannot run now, or is unknown. Rejects with the error of a command function, and for a command this version does not support yet (`toggle-source`).
+          * Runs a command: one of the core (`undo`, `redo`, `select-all`, `toggle-source`) or of the text type, as the user would (it emits `kmInput`), as one undo step. `false`, changing nothing, when it cannot run now, or is unknown (`toggle-source` of a type without a source view). Rejects with the error of a command function. In the source view only the core commands run: the source has its own undo history, and `select-all`.
          */
         "exec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         /**
@@ -60,6 +66,11 @@ export namespace Components {
           * @default {}
          */
         "labels": EditorLabels | string;
+        /**
+          * The view: `rich` (default) shows the rendered text, `source` shows the value of the text type as plain text, in monospace (`km-editor--source`), which the user edits as it is typed: `value` is that text, with no normalisation, and `kmInput` fires on each edit. The source view has its own undo history; going back to `rich` reads the source (reading never fails) and applies it as one undo step of the rich history, with the caret kept where it can be (the text before it is looked for in the source; at the start when it is not found). `value` stays the typed source until the next edit in the rich view. The same as the `toggle-source` command (`exec('toggle-source')`, the toolbar button). A type without a source view (`plain`: its rich view is its source) keeps `rich`: the property goes back to it, as for an unknown value. An editor whose type is still loading waits for it. Setting `type` while in the source view keeps it (the text is read in the new syntax, the history starts again), unless the new type has no source view. `readonly`, `disabled` and `setValue()` apply to the source text as to the rich one.
+          * @default 'rich'
+         */
+        "mode": EditorMode;
         /**
           * The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing).
          */
@@ -191,6 +202,7 @@ declare global {
         "kmBlur": void;
         "kmError": EditorErrorDetail;
         "kmPrompt": PromptDetail;
+        "kmModeChange": ModeChangeDetail;
         "kmTypeChange": TypeChangeDetail;
     }
     /**
@@ -267,6 +279,11 @@ declare namespace LocalJSX {
          */
         "labels"?: EditorLabels | string;
         /**
+          * The view: `rich` (default) shows the rendered text, `source` shows the value of the text type as plain text, in monospace (`km-editor--source`), which the user edits as it is typed: `value` is that text, with no normalisation, and `kmInput` fires on each edit. The source view has its own undo history; going back to `rich` reads the source (reading never fails) and applies it as one undo step of the rich history, with the caret kept where it can be (the text before it is looked for in the source; at the start when it is not found). `value` stays the typed source until the next edit in the rich view. The same as the `toggle-source` command (`exec('toggle-source')`, the toolbar button). A type without a source view (`plain`: its rich view is its source) keeps `rich`: the property goes back to it, as for an unknown value. An editor whose type is still loading waits for it. Setting `type` while in the source view keeps it (the text is read in the new syntax, the history starts again), unless the new type has no source view. `readonly`, `disabled` and `setValue()` apply to the source text as to the rich one.
+          * @default 'rich'
+         */
+        "mode"?: EditorMode;
+        /**
           * The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing).
          */
         "name"?: string;
@@ -290,6 +307,10 @@ declare namespace LocalJSX {
           * After each change of the content by the user (typing, pasting, a command, undo): `detail.value` is the new value.
          */
         "onKmInput"?: (event: KmEditorCustomEvent<ValueChangeDetail>) => void;
+        /**
+          * The editor switched between its rich view and its source view (`mode`, the `toggle-source` command): `detail.mode` is the new one, `detail.previousMode` the one before. Also when a type that was loading makes the `mode` asked for possible, and when a change of `type` to a type without a source view takes the editor back to `rich`. Not for the view the editor starts with.
+         */
+        "onKmModeChange"?: (event: KmEditorCustomEvent<ModeChangeDetail>) => void;
         /**
           * A command asks the user for arguments (the `link` of Markdown asks for the URL), from a button of the toolbar, a key binding (`Mod-k`) or `runCommand()`. `detail` (`PromptDetail`) has the command, its fields with their current values, and `apply()`, `remove()` and `cancel()`. Cancelable: without `preventDefault()` the editor shows its own dialog; with it, the host application shows its own (a native sheet of a mobile shell) and answers through `detail`, once.
          */
@@ -391,6 +412,7 @@ declare namespace LocalJSX {
     interface KmEditorAttributes {
         "value": string;
         "type": TextTypeName;
+        "mode": EditorMode;
         "name": string;
         "placeholder": string;
         "readonly": boolean;

@@ -52,7 +52,8 @@ describe('km-editor, not in a document', () => {
     await editor.setDocument({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }, { type: 'paragraph' }] });
     expect(editor.value).toBe('x\n');
     expect(await editor.exec('unknown')).toBe(false);
-    await expect(editor.exec('toggle-source')).rejects.toThrow(/not supported yet/);
+    // The source view is for a type that has one: the plain text is its own source.
+    expect(await editor.exec('toggle-source')).toBe(false);
   });
 });
 
