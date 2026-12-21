@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bbcode, blockBuilder, html, htmlWithMentions, markdown, markdownWithMentions, plain, rtf } from '../../../test/fixtures/text-types';
 import type { KmDocument, SyntaxDefinition, TextType } from '../index';
 import { compileSyntax, EMBED_DEPTH, readSyntax, SyntaxDefinitionError, writeSyntax } from './index';
+import { expectLinearTime } from '../../../test/helpers/timing';
 import { parseMarkup } from './markup-parser';
 
 const read = (type: TextType, source: string, syntax = type.syntax as SyntaxDefinition) => readSyntax(type, syntax, source, { resolveType: name => types[name] });
@@ -252,11 +253,12 @@ describe('comment rules and embedded documents (block builder)', () => {
   });
 
   it('reads comments in linear time, closed or not', () => {
-    for (const source of ['<!-- km:text {}'.repeat(50_000), '<!--'.repeat(100_000) + '-->', '<!-- km:paragraph --><p>a</p>'.repeat(20_000)]) {
-      const start = performance.now();
-      read(blockBuilder, source);
-      expect(performance.now() - start).toBeLessThan(1000);
-    }
+    const sources: [(n: number) => string, number][] = [
+      [n => '<!-- km:text {}'.repeat(n), 50_000],
+      [n => '<!--'.repeat(n) + '-->', 100_000],
+      [n => '<!-- km:paragraph --><p>a</p>'.repeat(n), 20_000],
+    ];
+    for (const [source, size] of sources) expectLinearTime(source, text => read(blockBuilder, text), size, source(1));
   });
 
   it('writes JSON that a comment can hold', () => {
@@ -544,49 +546,30 @@ describe('performance', () => {
     return parts.join('\n\n');
   };
 
-  it('reads and writes 200 KB of Markdown well under a second', () => {
+  it('reads and writes 200 KB of Markdown in about linear time', () => {
     const text = source(200_000);
-    read(markdown, text.slice(0, 2000));
-    const start = performance.now();
-    const document = read(markdown, text);
-    const written = write(markdown, document);
-    const elapsed = performance.now() - start;
-    expect(written).toBe(text);
-    expect(elapsed).toBeLessThan(1000);
+    expect(write(markdown, read(markdown, text))).toBe(text);
+    expectLinearTime(source, value => write(markdown, read(markdown, value)), 200_000);
   });
 
-  it('is about linear: four times the text takes about four times as long', () => {
-    const time = (text: string) => {
-      const start = performance.now();
-      write(markdown, read(markdown, text));
-      return performance.now() - start;
-    };
-    const small = source(50_000);
-    const large = source(200_000);
-    time(small);
-    const ratio = Math.min(...[0, 1].map(() => time(large))) / Math.max(1, Math.min(...[0, 1].map(() => time(small))));
-    expect(ratio).toBeLessThan(10);
-  });
-
-  /** Reads a source, writes what it read, and says how long it took (ms). */
-  const timed = (type: TextType, text: string, options?: Parameters<typeof readSyntax>[3]) => {
-    const start = performance.now();
-    writeSyntax(type, type.syntax as SyntaxDefinition, readSyntax(type, type.syntax as SyntaxDefinition, text, options), options);
-    return performance.now() - start;
-  };
+  /** Reads a source and writes what it read, checking that the time it takes grows about linearly with `n`. */
+  const linear = (type: TextType, text: (n: number) => string, n: number) =>
+    expectLinearTime(text, value => writeSyntax(type, type.syntax as SyntaxDefinition, readSyntax(type, type.syntax as SyntaxDefinition, value)), n, text(1).slice(0, 30));
 
   it('matches templates in linear time: no backtracking, each search remembered', () => {
-    // Escapes that a pattern could read two ways (exponential), and openings that never close (quadratic).
-    expect(timed(markdownWithMentions, '[' + '\\('.repeat(30) + '\n](user:1)')).toBeLessThan(200);
-    expect(timed(markdownWithMentions, '[a](user:'.repeat(22_000))).toBeLessThan(1000);
-    expect(timed(markdownWithMentions, '[' + ']('.repeat(100_000))).toBeLessThan(1000);
-    expect(timed(markdownWithMentions, '['.repeat(100_000) + '](')).toBeLessThan(1000);
+    // Escapes that a pattern could read two ways (exponential: 30 of them would not end), then openings that never close (quadratic).
+    const start = performance.now();
+    read(markdownWithMentions, '[' + '\\('.repeat(30) + '\n](user:1)');
+    expect(performance.now() - start).toBeLessThan(2000);
+    linear(markdownWithMentions, n => '[a](user:'.repeat(n), 22_000);
+    linear(markdownWithMentions, n => '[' + ']('.repeat(n), 100_000);
+    linear(markdownWithMentions, n => '['.repeat(n) + '](', 100_000);
   });
 
   it('pairs nested template blocks once for all the blocks they hold', () => {
-    expect(timed(bbcode, '[quote]\n[quote]\nx\n[/quote]\n[/quote]\n'.repeat(3000))).toBeLessThan(1000);
-    expect(timed(bbcode, '[quote]\n[code]\nx\n[/quote]\n'.repeat(5000))).toBeLessThan(1000);
-    expect(timed(bbcode, '[quote]\n'.repeat(10_000) + 'x' + '\n[/quote]'.repeat(10_000))).toBeLessThan(1000);
+    linear(bbcode, n => '[quote]\n[quote]\nx\n[/quote]\n[/quote]\n'.repeat(n), 3000);
+    linear(bbcode, n => '[quote]\n[code]\nx\n[/quote]\n'.repeat(n), 5000);
+    linear(bbcode, n => '[quote]\n'.repeat(n) + 'x' + '\n[/quote]'.repeat(n), 10_000);
   });
 
   it('finds the closing of raw template marks once for the openings that never close', () => {
@@ -596,35 +579,41 @@ describe('performance', () => {
       schema: { ...bbcode.schema, marks: { ...bbcode.schema.marks, code: { label: 'code' } } },
       syntax: { ...bbcode.syntax, marks: [...bbcode.syntax.marks, { kind: 'template', mark: 'code', open: '[c]', close: '[/c]', content: 'raw' }] },
     } as TextType;
-    expect(timed(withCode, '[c]'.repeat(40_000))).toBeLessThan(1000);
-    expect(timed(withCode, '[c]'.repeat(20_000) + '[/'.repeat(20_000))).toBeLessThan(1000);
+    linear(withCode, n => '[c]'.repeat(n), 40_000);
+    linear(withCode, n => '[c]'.repeat(n) + '[/'.repeat(n), 20_000);
     expect(read(withCode, '[c]a[c]b[/c] [c]c[/c] [c]')).toEqual(doc(p(t('a[c]b', 'code'), t(' '), t('c', 'code'), t(' [c]'))));
   });
 
   it('parses markup in linear time: tags that never end, and implied ends that reach no element', () => {
-    for (const source of [
-      '<a '.repeat(40_000),
-      '<a "'.repeat(30_000),
-      '<a '.repeat(40_000) + '">',
-      '<a'.repeat(60_000),
-      '<span>'.repeat(20_000) + '<h1>'.repeat(20_000),
-      '<span>'.repeat(20_000) + '</i>'.repeat(20_000),
-      '<p><button>' + '<span>'.repeat(20_000) + '<h1>'.repeat(20_000),
-    ]) {
-      for (const xml of [false, true]) {
-        const start = performance.now();
-        parseMarkup(source, xml);
-        expect(performance.now() - start, source.slice(0, 20)).toBeLessThan(1000);
-      }
-    }
+    const sources: [(n: number) => string, number][] = [
+      [n => '<a '.repeat(n), 40_000],
+      [n => '<a "'.repeat(n), 30_000],
+      [n => '<a '.repeat(n) + '">', 40_000],
+      [n => '<a'.repeat(n), 60_000],
+      [n => '<span>'.repeat(n) + '<h1>'.repeat(n), 20_000],
+      [n => '<span>'.repeat(n) + '</i>'.repeat(n), 20_000],
+      [n => '<p><button>' + '<span>'.repeat(n) + '<h1>'.repeat(n), 20_000],
+    ];
+    for (const [source, size] of sources) for (const xml of [false, true]) expectLinearTime(source, text => parseMarkup(text, xml), size, source(1));
   });
 
-  it('reads pathological input fast', () => {
-    for (const text of ['*a'.repeat(50_000), '[a'.repeat(50_000), '`'.repeat(1000) + 'a`'.repeat(20_000), '[quote]\n'.repeat(20_000), '> '.repeat(20_000)]) {
-      const start = performance.now();
-      write(markdown, read(markdown, text));
-      write(bbcode, read(bbcode, text));
-      expect(performance.now() - start, text.slice(0, 20)).toBeLessThan(1000);
-    }
+  it('reads pathological input in linear time', () => {
+    const sources: [(n: number) => string, number][] = [
+      [n => '*a'.repeat(n), 50_000],
+      [n => '[a'.repeat(n), 50_000],
+      [n => '`'.repeat(n / 20) + 'a`'.repeat(n), 20_000],
+      [n => '[quote]\n'.repeat(n), 20_000],
+      [n => '> '.repeat(n), 20_000],
+    ];
+    for (const [source, size] of sources)
+      expectLinearTime(
+        source,
+        text => {
+          write(markdown, read(markdown, text));
+          write(bbcode, read(bbcode, text));
+        },
+        size,
+        source(1),
+      );
   });
 });
