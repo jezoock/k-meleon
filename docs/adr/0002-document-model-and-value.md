@@ -19,6 +19,16 @@
 - **The default type is `plain`** (the roadmap's "plain text first"): an editor without `type` shows Markdown symbols as text.
 - **Methods are asynchronous** (a Stencil rule), and wait for the type to be loaded. `setFocus()` replaces `focus()`, a reserved element member.
 
+## Refinements (KM-14)
+
+How the source view and `convertTo()` were built, where the decision left room.
+
+- **The source view is a second engine**, not a `<textarea>`: an internal text type of one code block (no marks, no syntax) on the same editing engine, so composition, placeholder, `readonly`/`disabled`, the form value, focus events and `kmInput`/`kmChange` need no second implementation. Its value is the text as typed, never normalised; its history is its own; going back parses the source (never throws) and applies it with `setValue()` and `addToHistory`, one undo step, only when the text differs from what the rich view would write (a toggle alone changes nothing). The caret is carried by matching the text before it (the markup that is not text is skipped).
+- **`TextType.sourceView`** (default `true`): `false` says the rich view is its source. `plain` sets it: `toggle-source` is unavailable (`canExec()` is `false`, `exec()` resolves `false`) and `mode="source"` goes back to `rich`.
+- **A change of `type` in the source view** stays in it when the new type has one (the text read in the new syntax, a new history), else goes back to the rich view with `kmModeChange`.
+- **`convertTo(type, options)`**: `{ dryRun }` reports and changes nothing; applying changes `type` and `value`, emits `kmTypeChange` (with the report), then `kmInput` (and `kmChange` by the usual focus rules) when the value changed, unless `{ emit: false }`; the history restarts and the caret goes to the start (a document of another schema cannot be undone into). A target that is unknown or fails to load rejects with a `ConversionError` and touches nothing (a call has a caller to answer; `kmError` is for what the editor does on its own, as setting `type`). Attributes the target does not declare are losses too (`kind: 'attr'`).
+- **`{ confirm: true }`** asks first when the report is not lossless: the dialog of KM-17's prompts (`kmPrompt` with `command: 'convert'` and `detail.conversion`), which the host replaces with `preventDefault()`; Cancel converts nothing. There is no toolbar control to pick a target type: that is the host's menu.
+
 ## Consequences
 
 - A value survives a round trip in content, not byte for byte: `__a__` reads as bold and is written `**a**` (see the decided questions).
