@@ -1,14 +1,17 @@
-// The clipboard of a text type (`ClipboardSpec`): what copy writes as plain text, and which format paste reads, and as
-// what. A paste that the type does not read as HTML inserts text only, whatever the clipboard holds.
+// The clipboard of a text type (`ClipboardSpec`): what copy and cut write, by format (`write`: plain text as the type says, HTML
+// from the rich view through the safety of the schema, src/engine/copy.ts), and which format paste reads, and as what. A paste
+// that the type does not read as HTML inserts text only, whatever the clipboard holds.
 
 import { Fragment, Slice } from 'prosemirror-model';
 import type { Schema } from 'prosemirror-model';
 import { Plugin, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
 import type { ClipboardContent, KmDocument, TextType } from '../core';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
 import { SyntaxDefinitionError } from '../core/syntax/errors';
 import { isSafeUrl } from '../core/url';
+import { clipboardSerializer } from './copy';
 import { toEngineDocument } from './document';
 import { cleanPastedHtml } from './paste';
 
@@ -17,6 +20,9 @@ const DEFAULT_READ: readonly { format: string; as: ClipboardContent }[] = [
   { format: 'text/html', as: 'html' },
   { format: 'text/plain', as: 'text' },
 ];
+
+/** What copy writes when the type says nothing: its plain text and the HTML of its rich view. */
+const DEFAULT_WRITE: Readonly<Record<string, ClipboardContent>> = { 'text/plain': 'text', 'text/html': 'html' };
 
 /** A slice of the content of a document, open as deep as it goes on both sides, so that it joins the text around it. */
 const sliceOf = (schema: Schema, document: KmDocument): Slice => Slice.maxOpen(toEngineDocument(schema, document).node.content);
@@ -83,13 +89,48 @@ const linkSelection = (state: EditorState, url: string): Transaction | undefined
 export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: ResolveType): Plugin => {
   const read = type.clipboard?.read ?? DEFAULT_READ;
   const readsHtml = read.some(entry => entry.as === 'html');
-  const writeText = type.clipboard?.write?.['text/plain'] ?? 'text';
+  // The formats copy and cut write: those the type lists (and plain text, which every copy has), else the default.
+  const write: Readonly<Record<string, ClipboardContent>> = { 'text/plain': 'text', ...(type.clipboard?.write ?? DEFAULT_WRITE) };
+  const writeText = write['text/plain'];
+  /** The selection as the syntax of a type writes it (`source`: this type, else the name of another one), `undefined` when it cannot. */
+  const written = (content: ClipboardContent, slice: Slice): string | undefined => {
+    const document: KmDocument = { type: 'doc', content: fragmentJSON(slice.content) };
+    const other = content === 'source' ? type : content === 'text' || content === 'html' ? undefined : resolveType?.(content);
+    return other && withoutBrokenSyntax(() => writeValue(other, document, { resolveType }));
+  };
+  const textOf = (slice: Slice) => slice.content.textBetween(0, slice.content.size, '\n');
+
+  /**
+   * Copy and cut, as ProseMirror does them, with the formats of the type: its HTML is not written unless the type asks for it
+   * (the source view, `plain`, copy plain text only). `false` where the engine does what it does by default (no selection, no
+   * clipboard data, a cut that cannot edit).
+   */
+  const copyOrCut = (view: EditorView, event: ClipboardEvent, cut: boolean): boolean => {
+    const data = event.clipboardData;
+    if (!data || view.state.selection.empty || (cut && !view.editable)) return false;
+    const { dom, text, slice } = view.serializeForClipboard(view.state.selection.content());
+    event.preventDefault();
+    data.clearData();
+    for (const [format, content] of Object.entries(write)) {
+      if (format === 'text/plain') continue;
+      const value = content === 'html' ? dom.innerHTML : content === 'text' ? textOf(slice) : written(content, slice);
+      if (value !== undefined) data.setData(format, value);
+    }
+    data.setData('text/plain', text);
+    if (cut) view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta('uiEvent', 'cut'));
+    return true;
+  };
   // How plain text is read: as the type says for text/plain, else as text.
   const plainText = read.find(entry => entry.format === 'text/plain')?.as ?? 'text';
   const readPlainText = (text: string): KmDocument => pasted(type, plainText, text, resolveType) ?? textDocument(type, text);
 
   return new Plugin({
     props: {
+      handleDOMEvents: {
+        copy: (view, event) => copyOrCut(view, event as ClipboardEvent, false),
+        cut: (view, event) => copyOrCut(view, event as ClipboardEvent, true),
+      },
+      clipboardSerializer: clipboardSerializer(schema),
       handlePaste(view, event, slice) {
         const data = event.clipboardData;
         const { selection } = view.state;
@@ -131,10 +172,7 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
       },
       // Copy and cut: the plain text of the selection, as the type writes it.
       clipboardTextSerializer(slice) {
-        const document: KmDocument = { type: 'doc', content: fragmentJSON(slice.content) };
-        const other = writeText === 'source' ? type : writeText === 'text' || writeText === 'html' ? undefined : resolveType?.(writeText);
-        const written = other && withoutBrokenSyntax(() => writeValue(other, document, { resolveType }));
-        return written ?? slice.content.textBetween(0, slice.content.size, '\n');
+        return written(writeText, slice) ?? textOf(slice);
       },
     },
   });

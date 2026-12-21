@@ -17,6 +17,8 @@ export const plain = {
     { command: 'redo', icon: 'redo' },
   ],
   clipboard: { write: { 'text/plain': 'source' }, read: [{ format: 'text/plain', as: 'source' }] },
+  // Its rich view is its source (one paragraph per line, no marks): there is nothing more to show in a source view.
+  sourceView: false,
 } satisfies TextType;
 
 export default plain;

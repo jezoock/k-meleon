@@ -46,6 +46,17 @@ export const STANDARD_LABELS: LabelTable = {
   apply: 'Apply',
   cancel: 'Cancel',
   removeLink: 'Remove link',
+  // The confirmation of a conversion: `{type}` is the name of the target type. And the names of what a loss is, or became.
+  convertTo: 'Convert to {type}',
+  convertLoss: 'Converting to {type} loses content:',
+  convert: 'Convert',
+  text: 'Text',
+  level: 'Level',
+  language: 'Language',
+  start: 'Start number',
+  alt: 'Alternative text',
+  href: 'Link address',
+  src: 'Image address',
   required: 'This field is required.',
   urlInvalid: 'This URL is not allowed: use http, https, mailto, tel, or a relative address.',
 };

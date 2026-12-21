@@ -123,6 +123,12 @@ export interface TextTypeBase {
   inputRules?: readonly InputRule[];
   toolbar?: readonly ToolbarItem[];
   clipboard?: ClipboardSpec;
+  /**
+   * Whether the editor can show the source of the type (`mode="source"`, the `toggle-source` command). Default `true`: the source
+   * view edits `value` as plain text. `false` for a type whose rich view already is its source (`plain`): the command is
+   * unavailable and the editor stays in the rich view (docs/adr/0002-document-model-and-value.md).
+   */
+  sourceView?: boolean;
   behaviors?: TextTypeBehaviors;
   highlight?: Highlighter;
   /** Classes on `<km-editor>` while the type is active: the styling hook of the type. Default `km-editor--<name>`. */

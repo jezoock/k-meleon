@@ -3,9 +3,14 @@ import type {
   CommandArgs,
   CommandId,
   CommandState,
+  ContentLoss,
+  ConversionReport,
+  ConvertOptions,
   EditorErrorDetail,
   EditorLabels,
+  EditorMode,
   KmDocument,
+  ModeChangeDetail,
   PromptDetail,
   SelectionChangeDetail,
   SelectionInfo,
@@ -16,12 +21,14 @@ import type {
   TypeChangeDetail,
   ValueChangeDetail,
 } from '../../core';
+import { ConversionError } from '../../core/conversion';
 import { checkSchema, checkSyntax } from '../../core/format';
+import { SOURCE_TYPE, hasSourceView, offsetAfterText } from '../../core/source-view';
 import { getDefaultRegistry } from '../../default-registry';
-import { EditorEngine, buildToolbarSpec } from '../../engine';
+import { EditorEngine, buildToolbarSpec, convertDocument } from '../../engine';
 import type { ContentChange, ContentSnapshot, PromptRequest, SelectionTracker } from '../../engine';
 import { plain } from '../../types/plain';
-import { STANDARD_LABELS, resolveText } from '../km-toolbar/labels';
+import { STANDARD_LABELS, humanize, resolveText } from '../km-toolbar/labels';
 import {
   checkValidity,
   getLabelIds,
@@ -48,6 +55,19 @@ const CONTENT_SELECTOR = '.km-editor__content';
 
 /** The internal signal the connected toolbars listen to: the content changed, whoever changed it (not part of the API). */
 const REFRESH_SIGNAL = 'kmToolbarRefresh';
+
+/** The source view of a type: the internal type of the source view, with the keys the type binds to `toggle-source` (to leave it). */
+const sourceTypes = new WeakMap<TextType, TextType>();
+
+const sourceTypeOf = (type: TextType): TextType => {
+  let source = sourceTypes.get(type);
+  if (!source) {
+    const chords = buildToolbarSpec(type).shortcuts['toggle-source'] ?? [];
+    source = chords.length ? { ...SOURCE_TYPE, keymap: Object.fromEntries(chords.map(chord => [chord, 'toggle-source'])) } : SOURCE_TYPE;
+    sourceTypes.set(type, source);
+  }
+  return source;
+};
 
 /** A prompt the built-in dialog shows: what the command asks, what the user typed, and what is wrong with it. */
 interface OpenPrompt {
@@ -91,7 +111,12 @@ export class KmEditor {
 
   /** The value set before the editor exists. */
   private pendingValue = '';
+  /** The engine the user sees: the one of the rich view, or the one of the source view while it is open. */
   private engine: EditorEngine | undefined;
+  /** The engine of the active text type: shown in the rich view, kept (with its history) out of the document while the source view is open. */
+  private richEngine: EditorEngine | undefined;
+  /** The engine of the source view (the internal text type of one raw block), while it is open. */
+  private sourceEngine: EditorEngine | undefined;
   /** The element the engine's editable element is mounted in (`.km-editor__surface`). */
   private surface: HTMLElement | undefined;
 
@@ -121,7 +146,20 @@ export class KmEditor {
    * in the syntax of the new type, starts the undo history again, and emits `kmTypeChange` (no `kmInput`, no `kmChange`); the
    * caret goes to the start. It does not convert the content (`convertTo()` does).
    */
-  @Prop() type: TextTypeName = 'plain';
+  @Prop({ reflect: true, mutable: true }) type: TextTypeName = 'plain';
+
+  /**
+   * The view: `rich` (default) shows the rendered text, `source` shows the value of the text type as plain text, in monospace
+   * (`km-editor--source`), which the user edits as it is typed: `value` is that text, with no normalisation, and `kmInput` fires
+   * on each edit. The source view has its own undo history; going back to `rich` reads the source (reading never fails) and
+   * applies it as one undo step of the rich history, with the caret kept where it can be (the text before it is looked for in the
+   * source; at the start when it is not found). `value` stays the typed source until the next edit in the rich view. The same as
+   * the `toggle-source` command (`exec('toggle-source')`, the toolbar button). A type without a source view (`plain`: its rich
+   * view is its source) keeps `rich`: the property goes back to it, as for an unknown value. An editor whose type is still loading
+   * waits for it. Setting `type` while in the source view keeps it (the text is read in the new syntax, the history starts again),
+   * unless the new type has no source view. `readonly`, `disabled` and `setValue()` apply to the source text as to the rich one.
+   */
+  @Prop({ reflect: true, mutable: true }) mode: EditorMode = 'rich';
 
   /** The name of the field in the form data: the form data gets `value` under it (an editor without a name submits nothing). */
   @Prop({ reflect: true }) name: string;
@@ -192,13 +230,15 @@ export class KmEditor {
   @State() isValidityShown = false;
   /** Whether the document is empty (one empty block). */
   @State() isEmpty = true;
+  /** Whether the source view is shown (`mode` says what is asked for, this what is there). */
+  @State() isSource = false;
 
   /** The value a form reset gives back: the one set before the first edit by the user (as the default value of a `textarea`). */
   private defaultValue = '';
   /** Whether the user changed the content since the load or the last reset. */
   private userEdited = false;
   /** The focus the editable element has now: the content when it got it, and whether the value may have changed since. */
-  private focusSession: { snapshot: ContentSnapshot; changed: boolean } | undefined;
+  private focusSession: { snapshot: ContentSnapshot; changed: boolean; carried?: boolean } | undefined;
   /** Whether the value is being put back by a form reset or a restore: it is not a new default value. */
   private restoring = false;
   /** The attributes last given to the editable element, as text. */
@@ -218,8 +258,12 @@ export class KmEditor {
   private switching = false;
   /** The prompt the built-in dialog shows, if any. */
   @State() openPrompt: OpenPrompt | undefined;
-  /** The prompt, built-in or the host's, that has not been answered: what `apply()`, `remove()` and `cancel()` act on. */
-  private activePrompt: { id: number; request: PromptRequest; settled: boolean; selection: SelectionTracker } | undefined;
+  /**
+   * The prompt, built-in or the host's, that has not been answered: what `apply()`, `remove()` and `cancel()` act on. A command's
+   * has a request and the selection it applies to; the confirmation of a conversion has `resolve`, which gets `true` when the user
+   * confirms and `false` when the prompt ends any other way.
+   */
+  private activePrompt: { id: number; request?: PromptRequest; settled: boolean; selection?: SelectionTracker; resolve?: (confirmed: boolean) => void } | undefined;
   private promptCount = 0;
   /** The number of the prompt that has not been placed and focused yet. */
   private promptToPlace: number | undefined;
@@ -252,6 +296,13 @@ export class KmEditor {
   @Event({ bubbles: true, composed: true, cancelable: true }) kmPrompt: EventEmitter<PromptDetail>;
 
   /**
+   * The editor switched between its rich view and its source view (`mode`, the `toggle-source` command): `detail.mode` is the new
+   * one, `detail.previousMode` the one before. Also when a type that was loading makes the `mode` asked for possible, and when
+   * a change of `type` to a type without a source view takes the editor back to `rich`. Not for the view the editor starts with.
+   */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmModeChange: EventEmitter<ModeChangeDetail>;
+
+  /**
    * The active text type changed: `detail.type` is the new one, `detail.previousType` the one before. After a change of
    * `type` once the new type is loaded; also when a type that was loading becomes active. Not when a type is unknown or fails to load
    * (`kmError`: the editor keeps its type). Not for the type the editor starts with, when it is there at once.
@@ -262,6 +313,8 @@ export class KmEditor {
 
   componentWillLoad() {
     this.ensureEngine();
+    // The view asked for with the attribute: not a change, the editor starts in it (a type still loading is waited for).
+    this.syncMode(true);
     this.isEmpty = this.engine.isEmpty;
     this.updateFormState();
   }
@@ -316,22 +369,25 @@ export class KmEditor {
       this.defaultValue = this.pendingValue;
       // The type is looked at first: one that is there already (`plain`, a registered object, a loaded one) is the one the value is read in.
       if (!this.typeStarted) this.requestType(this.type);
-      this.engine = this.createEngine(this.pendingValue);
+      this.richEngine = this.createEngine({ value: this.pendingValue });
+      this.engine = this.richEngine;
     }
     return this.engine;
   }
 
-  /** An engine for the active type, with the value read in its syntax. */
-  private createEngine(value: string): EditorEngine {
+  /** An engine for the active type, with the content read in its syntax (a value) or given as a document of its schema. */
+  private createEngine(content: { value: string } | { document: KmDocument }): EditorEngine {
     const textType = this.activeType;
     return new EditorEngine({
       textType,
-      value,
+      ...content,
       resolveType: name => getDefaultRegistry().get(name),
       host: this.hostContainer,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onPrompt: request => this.showPrompt(request),
+      onToggleSource: () => this.toggleSource(),
+      canToggleSource: () => this.canToggleSource(),
       onContentDropped: losses =>
         this.kmError.emit({
           code: 'content-dropped',
@@ -343,6 +399,11 @@ export class KmEditor {
   }
 
   private changeHandler = (change: ContentChange) => {
+    // The editor swapping its engines puts content in one (the source applied to the rich view): not a change of the value.
+    if (this.switching) {
+      this.isEmpty = this.engine.isEmpty;
+      return;
+    }
     if (change.origin === 'user') {
       this.userEdited = true;
       // Changed by the user: its validity shows (as :user-invalid).
@@ -381,6 +442,11 @@ export class KmEditor {
     this.requestType(name);
   }
 
+  @Watch('mode')
+  modeWatcher() {
+    this.syncMode();
+  }
+
   /**
    * Makes the type of `type` the active one: at once when it is there (`plain`, an object, a type loaded before), else when
    * it has loaded, the editor going on meanwhile. A name nobody registered, or a type that fails to load, emits `kmError` and
@@ -399,6 +465,7 @@ export class KmEditor {
     } else if (!registry.has(target)) {
       // The editor stays as it is: on the type it has, which is `plain` when it starts.
       this.kmError.emit({ code: 'type-unknown', message: `The text type "${target}" is not registered: the editor keeps "${this.activeType.name}".`, type: target });
+      this.syncMode(true);
     } else {
       this.isLoadingType = true;
       registry.load(target).then(
@@ -417,6 +484,7 @@ export class KmEditor {
             type: target,
             cause: error,
           });
+          this.syncMode();
         },
       );
     }
@@ -424,12 +492,15 @@ export class KmEditor {
 
   /**
    * Switches the editor to a text type: the current value is read in its syntax, in a new engine (its schema, history and key
-   * maps are the type's). It is a new state, not an edit by the user: no `kmInput`, no `kmChange`, the value as a form field
-   * follows. Before the editor has an engine, it only decides the type the first one is made with.
+   * maps are the type's), or, for a conversion, the converted document is put in it. It is a new state, not an edit by the
+   * user: no `kmInput`, no `kmChange` (but for a conversion that changes the value), the value as a form field follows. In the
+   * source view the text stays, in a new source engine (the history starts again, the caret goes to the start), unless the new
+   * type has no source view: the editor then goes back to the rich view. Before the editor has an engine, it only decides the
+   * type the first one is made with.
    */
-  private activateType(type: TextType) {
+  private activateType(type: TextType, conversion?: { document: KmDocument; report: ConversionReport; emit: boolean }) {
     const previous = this.activeType;
-    if (type === previous) return;
+    if (type === previous && !conversion) return;
     try {
       checkSchema(type);
       checkSyntax(type);
@@ -443,8 +514,8 @@ export class KmEditor {
       });
       return;
     }
-    const old = this.engine;
-    if (!old) {
+    const active = this.engine;
+    if (!active) {
       this.activeType = type;
       return;
     }
@@ -452,16 +523,20 @@ export class KmEditor {
     const hadFocus = !!this.focusSession;
     // The focus may be in a toolbar of the editor, which a change of type does not take it from.
     const contentFocused = !!this.content && this.content.ownerDocument.activeElement === this.content;
-    const wasMounted = old.mounted;
-    // The value as it is now (the string it was set to, until the user edited it), read again in the syntax of the new type.
-    const value = old.getValue();
+    const wasMounted = active.mounted;
+    const wasSource = !!this.sourceEngine;
+    // The value as it is now (the string it was set to, until the user edited it; in the source view, the text as typed), read again in the syntax of the new type.
+    const before = active.getValue();
     // Removing the focused element makes the browser fire its focus events: they are not the user leaving the editor.
     this.switching = true;
     try {
       this.focusSession = undefined;
-      old.unmount();
+      active.unmount();
       this.activeType = type;
-      this.engine = this.createEngine(value);
+      const rich = this.createEngine(conversion ? { document: conversion.document } : { value: before });
+      this.richEngine = rich;
+      this.sourceEngine = wasSource && hasSourceView(type) ? this.createSourceEngine(rich.getValue()) : undefined;
+      this.engine = this.sourceEngine ?? rich;
       if (wasMounted) this.mount();
       if (hadFocus) {
         if (contentFocused) this.engine.focus();
@@ -472,7 +547,133 @@ export class KmEditor {
     }
     this.isEmpty = this.engine.isEmpty;
     this.updateFormState();
-    this.kmTypeChange.emit({ type: type.name, previousType: previous.name });
+    this.kmTypeChange.emit({ type: type.name, previousType: previous.name, ...(conversion ? { report: conversion.report } : {}) });
+    // The new type has no source view: the editor is back in the rich view.
+    if (wasSource && !this.sourceEngine) this.modeChanged('source', false);
+    if (conversion) {
+      // The value the conversion wrote, which the host did not (as `setValue()` with `emit`): `kmInput` when it differs from the old one.
+      const after = this.engine;
+      const changed = after.getValue() !== before;
+      this.changeHandler({
+        origin: 'api',
+        emit: changed && conversion.emit,
+        get value() {
+          return after.getValue();
+        },
+      });
+    }
+    this.syncMode();
+  }
+
+  //#endregion
+
+  //#region SOURCE VIEW
+
+  /** Whether the source view can be shown, or left: the active type has one, or it is open already. */
+  private canToggleSource(): boolean {
+    return !!this.engine && (!!this.sourceEngine || hasSourceView(this.activeType));
+  }
+
+  /** The `toggle-source` command: `false` when the type has no source view. */
+  private toggleSource(): boolean {
+    if (!this.canToggleSource()) return false;
+    this.mode = this.sourceEngine ? 'rich' : 'source';
+    this.syncMode();
+    return true;
+  }
+
+  /** The engine of the source view, with the text as its value (the exact string: the value of the rich view). */
+  private createSourceEngine(text: string): EditorEngine {
+    return new EditorEngine({
+      textType: sourceTypeOf(this.activeType),
+      value: text,
+      mode: 'source',
+      host: this.hostContainer,
+      onChange: this.changeHandler,
+      onSelectionChange: this.selectionHandler,
+      onToggleSource: () => this.toggleSource(),
+      canToggleSource: () => this.canToggleSource(),
+    });
+  }
+
+  /**
+   * Makes the view the one `mode` asks for. A source view the type cannot have is not entered: `mode` goes back to `rich`, unless the
+   * type is still loading (the one that arrives may have one). `initial` for the view the editor starts with: no `kmModeChange`.
+   */
+  private syncMode(initial = false) {
+    if (!this.richEngine) return;
+    if (this.mode !== 'source' && this.mode !== 'rich') this.mode = 'rich';
+    if (this.mode === 'source' && !this.sourceEngine) {
+      if (hasSourceView(this.activeType)) this.enterSource(initial);
+      else if (!this.isLoadingType) this.mode = 'rich';
+    } else if (this.mode === 'rich' && this.sourceEngine) {
+      this.leaveSource();
+    }
+  }
+
+  /** Shows the source of the value as typed text, the caret where the same text is. */
+  private enterSource(initial: boolean) {
+    const rich = this.richEngine as EditorEngine;
+    this.closePrompt(false);
+    const text = rich.getValue();
+    const before = rich.textBeforeSelection();
+    const source = this.createSourceEngine(text);
+    source.selectSourceOffsets({ anchor: offsetAfterText(text, before.anchor), head: offsetAfterText(text, before.head) });
+    this.sourceEngine = source;
+    this.showEngine(source);
+    this.modeChanged('rich', initial);
+  }
+
+  /**
+   * Back to the rich view: the typed source is read in the syntax of the type and put in the rich document as one undo step
+   * (the history of the source view goes with the view), `value` staying the typed text until the next edit; nothing is applied
+   * when the source is the value the rich view has. The caret goes where the same text is.
+   */
+  private leaveSource() {
+    const source = this.sourceEngine as EditorEngine;
+    const rich = this.richEngine as EditorEngine;
+    this.closePrompt(false);
+    const text = source.getValue();
+    const offsets = source.sourceOffsets();
+    this.sourceEngine = undefined;
+    this.showEngine(rich, () => {
+      if (text !== rich.getValue()) rich.setValue(text, { addToHistory: true });
+      rich.selectBySource(text, offsets);
+    });
+    this.modeChanged('source', false);
+  }
+
+  /**
+   * Shows another engine in place of the shown one, the focus going with it: the editable element is replaced, which the browser
+   * tells with focus events that are not the user leaving. The focus session goes on (`kmChange` for what was typed before or after).
+   * `prepare` runs once the engine is the shown one, before it is mounted.
+   */
+  private showEngine(next: EditorEngine, prepare?: () => void) {
+    const old = this.engine as EditorEngine;
+    const contentFocused = !!this.content && this.content.ownerDocument.activeElement === this.content;
+    const wasMounted = old.mounted;
+    this.switching = true;
+    try {
+      old.unmount();
+      this.engine = next;
+      prepare?.();
+      if (wasMounted) this.mount();
+      if (contentFocused) next.focus();
+      if (this.focusSession) this.focusSession = { snapshot: next.snapshot(), changed: this.focusSession.changed, carried: this.focusSession.changed || this.focusSession.carried };
+    } finally {
+      this.switching = false;
+    }
+  }
+
+  /** The view changed: the state, the class and the attribute follow, the form value is the same text, the toolbars refresh, and the host hears of it. */
+  private modeChanged(previousMode: EditorMode, silent: boolean) {
+    const mode: EditorMode = this.sourceEngine ? 'source' : 'rich';
+    this.isSource = mode === 'source';
+    this.mode = mode;
+    this.isEmpty = this.engine.isEmpty;
+    this.updateFormState();
+    this.hostContainer.dispatchEvent(new CustomEvent(REFRESH_SIGNAL));
+    if (!silent) this.kmModeChange.emit({ mode, previousMode });
   }
 
   //#endregion
@@ -497,7 +698,9 @@ export class KmEditor {
   /** The content as a JSON document (a copy). */
   @Method()
   async getDocument(): Promise<KmDocument> {
-    return this.ensureEngine().getDocument();
+    const engine = this.ensureEngine();
+    // In the source view, the document is the typed source, read in the syntax of the type.
+    return this.sourceEngine ? (this.richEngine as EditorEngine).parseValue(engine.getValue()) : engine.getDocument();
   }
 
   /**
@@ -506,13 +709,17 @@ export class KmEditor {
    */
   @Method()
   async setDocument(document: KmDocument, options?: SetContentOptions): Promise<void> {
-    this.ensureEngine().setDocument(document, options);
+    const engine = this.ensureEngine();
+    // In the source view, the document is shown as its source: the text is the document written in the syntax of the type.
+    if (this.sourceEngine) engine.setValue((this.richEngine as EditorEngine).writeDocument(document), options);
+    else engine.setDocument(document, options);
   }
 
   /**
-   * Runs a command: one of the core (`undo`, `redo`, `select-all`) or of the text type, as the user would (it emits
-   * `kmInput`), as one undo step. `false`, changing nothing, when it cannot run now, or is unknown. Rejects with the error
-   * of a command function, and for a command this version does not support yet (`toggle-source`).
+   * Runs a command: one of the core (`undo`, `redo`, `select-all`, `toggle-source`) or of the text type, as the user would (it
+   * emits `kmInput`), as one undo step. `false`, changing nothing, when it cannot run now, or is unknown (`toggle-source` of a type
+   * without a source view). Rejects with the error of a command function. In the source view only the core commands run: the
+   * source has its own undo history, and `select-all`.
    */
   @Method()
   async exec(command: CommandId, args?: CommandArgs): Promise<boolean> {
@@ -553,7 +760,10 @@ export class KmEditor {
    */
   @Method()
   async getCommandStates(commands: readonly CommandId[]): Promise<Record<CommandId, CommandState>> {
-    return this.ensureEngine().commandStates(commands);
+    const states = this.ensureEngine().commandStates(commands);
+    // The source view is the editor's: it can be left, and it is on while the source is shown (a pressed toolbar button).
+    if (commands.includes('toggle-source')) states['toggle-source'] = { enabled: this.canToggleSource(), active: !!this.sourceEngine, toggle: true };
+    return states;
   }
 
   /** The toolbar of the active text type, as data: its items, commands, labels and key bindings (what `<km-toolbar>` draws). */
@@ -593,6 +803,80 @@ export class KmEditor {
   @Method()
   async setFocus(options?: { at?: 'start' | 'end' }): Promise<void> {
     if (!this.isDisabled) this.ensureEngine().focus(options?.at);
+  }
+
+  /**
+   * Converts the content to another text type and makes it the active type: the document is mapped into the schema of the target
+   * (an unknown block becomes the default block of the target with its text, an unknown mark is dropped, an unknown atom becomes
+   * its text, an attribute the target does not declare is dropped) and `value` becomes the converted document written in the
+   * syntax of the target. Resolves with the `ConversionReport`: `losses` lists each loss with its kind, name, count and what it
+   * became, `lossless` and `applied` are set. A conversion to the active type changes nothing (`applied: false`).
+   *
+   * - **`dryRun`**: reports and changes nothing, emits nothing.
+   * - **`confirm`**: when the conversion would lose content, the user is asked first, with the losses listed: the built-in dialog
+   *   of the prompts, or `kmPrompt` (`PromptDetail.conversion`, `command: 'convert'`), which the host cancels to show its own.
+   *   Cancelling converts nothing (`applied: false`). A lossless conversion does not ask.
+   * - **Events**: `kmTypeChange` (with the `report`), then `kmInput` (and `kmChange` as for any change) when the value changed,
+   *   unless `emit` is `false`: unlike `setValue()`, the host did not write the new value. No event for a dry run.
+   * - **History**: it starts again, as for a change of `type`; the caret goes to the start; in the source view, the source shows the
+   *   converted value (or the editor goes back to the rich view when the target has no source view).
+   * - **Errors**: a type that is not registered or fails to load rejects with a `ConversionError` (`code` `type-unknown` or
+   *   `type-load-failed`); nothing changes. Setting `type` reports the same failures with `kmError` instead, as it cannot reject.
+   */
+  @Method()
+  async convertTo(type: TextTypeName, options: ConvertOptions = {}): Promise<ConversionReport> {
+    this.ensureEngine();
+    const target = await this.resolveTarget(type);
+    const conversion = this.convertCurrent(target);
+    // A dry run, or a conversion to where the editor is: nothing to apply, nothing to ask.
+    if (target === this.activeType || options.dryRun) return conversion.report;
+    if (options.confirm && !conversion.report.lossless && !(await this.confirmConversion(conversion.report, target))) return conversion.report;
+    // The content may have changed while the user was asked (or the type loaded): converted again, from what is there now.
+    const fresh = this.convertCurrent(target);
+    if (target === this.activeType) return fresh.report;
+    const report: ConversionReport = { ...fresh.report, applied: true };
+    this.activateType(target, { document: fresh.document, report, emit: options.emit !== false });
+    // The type the editor shows: its attribute follows.
+    this.type = target.name;
+    return report;
+  }
+
+  /** The text type of a name, loaded and checked; a `ConversionError` when it cannot be. */
+  private async resolveTarget(name: TextTypeName): Promise<TextType> {
+    const target = name || 'plain';
+    const registry = getDefaultRegistry();
+    let type = registry.get(target);
+    if (!type) {
+      if (!registry.has(target)) throw new ConversionError('type-unknown', `The text type "${target}" is not registered: the content stays "${this.activeType.name}".`, target);
+      try {
+        type = await registry.load(target);
+      } catch (error) {
+        throw new ConversionError(
+          'type-load-failed',
+          `The text type "${target}" could not be loaded${error instanceof Error ? `: ${error.message}` : ''}. The content stays "${this.activeType.name}".`,
+          target,
+          error,
+        );
+      }
+    }
+    try {
+      checkSchema(type);
+      checkSyntax(type);
+    } catch (error) {
+      throw new ConversionError('type-load-failed', `The text type "${target}" could not be loaded: ${(error as Error).message} The content stays "${this.activeType.name}".`, target, error);
+    }
+    return type;
+  }
+
+  /** The content as the target type would hold it, and the report of what it costs (nothing is applied). */
+  private convertCurrent(target: TextType): { document: KmDocument; report: ConversionReport } {
+    const engine = this.ensureEngine();
+    const source = this.activeType;
+    // In the source view, what is converted is the typed text, read in the syntax of the type.
+    const document = this.sourceEngine ? (this.richEngine as EditorEngine).parseValue(engine.getValue()) : engine.getDocument();
+    const same = target === source;
+    const { document: converted, losses } = same ? { document, losses: [] as ContentLoss[] } : convertDocument(source, target, document);
+    return { document: converted, report: { from: source.name, to: target.name, lossless: losses.length === 0, losses, applied: false } };
   }
 
   //#endregion
@@ -670,9 +954,66 @@ export class KmEditor {
 
   //#region PROMPT
 
-  /** The text of a label key: the `labels` of the editor, the text type's, then the English standard ones. */
-  private labelText(key: string | undefined, fallback: string): string {
-    return resolveText([key], [resolveLabels(this.labels), this.activeType.labels, STANDARD_LABELS], fallback);
+  /** The text of a label key: the `labels` of the editor, the text type's (and `others`), then the English standard ones. */
+  private labelText(key: string | undefined, fallback: string, others: readonly (TextType['labels'] | undefined)[] = []): string {
+    return resolveText([key], [resolveLabels(this.labels), this.activeType.labels, ...others, STANDARD_LABELS], fallback);
+  }
+
+  /** A loss of a conversion as a person reads it: `Heading → Paragraph`, `Bold`, `Image → Text`, `Code block · Language`. */
+  private lossText(loss: ContentLoss, target: TextType): string {
+    const label = (key: string) => this.labelText(key, humanize(key), [target.labels]);
+    const [name, attribute] = loss.name.split('.');
+    const what = attribute ? `${label(name)} · ${label(attribute)}` : label(name);
+    return loss.fallback ? `${what} → ${label(loss.fallback)}` : what;
+  }
+
+  /**
+   * Asks the user to confirm a conversion that loses content, with the losses listed: `kmPrompt` first (`command: 'convert'`, the
+   * `conversion` detail, `apply()` converts, `cancel()` does not), which the host cancels to show its own; else the built-in dialog.
+   * Resolves with `true` when the user confirms, `false` when the prompt ends any other way (cancelled, Escape, a press outside, the
+   * focus leaving, no dialog to show).
+   */
+  private confirmConversion(report: ConversionReport, target: TextType): Promise<boolean> {
+    return new Promise<boolean>(resolve => {
+      this.closePrompt(false);
+      const engine = this.ensureEngine();
+      const id = ++this.promptCount;
+      const active = { id, settled: false, resolve };
+      this.activePrompt = active;
+      const answered = () => !active.settled && this.activePrompt === active;
+      const named = (text: string) => text.replace('{type}', target.label);
+      const detail: PromptDetail = {
+        command: 'convert',
+        label: named(this.labelText('convertTo', 'Convert to {type}')),
+        fields: [],
+        editing: false,
+        conversion: {
+          report,
+          message: named(this.labelText('convertLoss', 'Converting to {type} loses content:')),
+          losses: report.losses.map(loss => ({ ...loss, text: this.lossText(loss, target) })),
+        },
+        apply: () => {
+          if (!answered()) return false;
+          resolve(true);
+          this.closePrompt(true);
+          return true;
+        },
+        cancel: () => {
+          if (answered()) this.closePrompt(true);
+        },
+      };
+      const event = this.kmPrompt.emit(detail) as CustomEvent<PromptDetail> | undefined;
+      // The host shows its own: the prompt stays active until it answers.
+      if (event?.defaultPrevented) return;
+      if (!engine.mounted || this.isDisabled) {
+        // Nowhere to show a dialog, or nobody to answer it: nothing is converted.
+        this.closePrompt(false);
+        return;
+      }
+      this.promptToPlace = id;
+      this.openPrompt = { detail, values: {}, errors: {}, id };
+      this.listenToPrompt();
+    });
   }
 
   /**
@@ -728,6 +1069,11 @@ export class KmEditor {
     }
     this.promptToPlace = id;
     this.openPrompt = { detail, values: Object.fromEntries(detail.fields.map(field => [field.name, field.value])), errors: {}, id };
+    this.listenToPrompt();
+  }
+
+  /** While the built-in dialog is open: a press outside closes it, and it follows the viewport (the keyboard, a resize). */
+  private listenToPrompt() {
     document.addEventListener('pointerdown', this.promptOutsidePointerDown, true);
     window.visualViewport?.addEventListener('resize', this.placePrompt);
     window.visualViewport?.addEventListener('scroll', this.placePrompt);
@@ -736,7 +1082,7 @@ export class KmEditor {
 
   /** Runs the command of a prompt on the selection it was opened on, and ends it; `false` when that text is gone or the command cannot run. */
   private finishPrompt(active: NonNullable<KmEditor['activePrompt']>, command: CommandId, args?: CommandArgs): boolean {
-    const done = this.engine.execAt(active.selection, command, args);
+    const done = !!active.selection && this.engine.execAt(active.selection, command, args);
     // Applied, or nothing left to apply to: either way the prompt is over, and the focus is the editor's again.
     this.closePrompt(true);
     return done;
@@ -747,7 +1093,9 @@ export class KmEditor {
     const active = this.activePrompt;
     if (!active) return;
     active.settled = true;
-    this.engine?.releaseSelection(active.selection);
+    if (active.selection) this.engine?.releaseSelection(active.selection);
+    // The confirmation of a conversion that was not confirmed (it was, when `apply()` resolved it first): nothing is converted.
+    active.resolve?.(false);
     this.activePrompt = undefined;
     this.openPrompt = undefined;
     this.promptToPlace = undefined;
@@ -797,9 +1145,14 @@ export class KmEditor {
     if (this.promptToPlace === undefined || !this.promptDialog || this.promptToPlace !== this.openPrompt?.id) return;
     this.promptToPlace = undefined;
     this.placePrompt();
+    // A form: its first field. A confirmation has none: Cancel, the safe answer, has the focus.
     const first = this.promptDialog.querySelector<HTMLInputElement>('input');
-    first?.focus({ preventScroll: true });
-    first?.select();
+    if (first) {
+      first.focus({ preventScroll: true });
+      first.select();
+    } else {
+      this.promptDialog.querySelector<HTMLButtonElement>('.km-prompt__button--cancel')?.focus({ preventScroll: true });
+    }
   }
 
   private promptKeyDown = (event: KeyboardEvent) => {
@@ -844,6 +1197,18 @@ export class KmEditor {
         onSubmit={this.promptSubmit}
         onKeyDown={this.promptKeyDown}
       >
+        {detail.conversion && (
+          <div class="km-prompt__conversion">
+            <p class="km-prompt__message">{detail.conversion.message}</p>
+            <ul class="km-prompt__losses">
+              {detail.conversion.losses.map(loss => (
+                <li class="km-prompt__loss" key={`${loss.kind}:${loss.name}:${loss.fallback ?? ''}`}>
+                  <span class="km-prompt__count">{loss.count}</span> {loss.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {detail.fields.map(field => {
           const error = errors[field.name];
           return (
@@ -892,7 +1257,7 @@ export class KmEditor {
             {this.labelText('cancel', 'Cancel')}
           </button>
           <button type="submit" class="km-prompt__button km-prompt__button--apply">
-            {this.labelText('apply', 'Apply')}
+            {detail.conversion ? this.labelText('convert', 'Convert') : this.labelText('apply', 'Apply')}
           </button>
         </div>
       </form>
@@ -1041,6 +1406,8 @@ export class KmEditor {
     else if (labelIds) attributes['aria-labelledby'] = labelIds;
     else if (labelText) attributes['aria-label'] = labelText;
 
+    // The source view is code, not prose: no spell checking, no capitalisation, no autocorrection of what is typed.
+    if (this.isSource) Object.assign(attributes, { spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' });
     if (this.placeholder) attributes['aria-placeholder'] = this.placeholder;
     // The text type is loading: the content is shown in the type the editor has until it is there.
     if (this.isLoadingType) attributes['aria-busy'] = 'true';
@@ -1077,6 +1444,7 @@ export class KmEditor {
           '--invalid': this.isValidityShown && this.isValueMissing,
           '--empty': this.isEmpty,
           '--loading': this.isLoadingType,
+          'km-editor--source': this.isSource,
         }}
         // The element takes the focus (a script's `focus()`, a click on its padding) and gives it to the editable element.
         tabindex={isDisabled ? undefined : '-1'}

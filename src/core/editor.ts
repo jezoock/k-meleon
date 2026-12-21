@@ -23,7 +23,10 @@ export interface EditorLabels {
   /**
    * The text of a label key; the English default of the text type (or of the standard vocabulary) for what is missing. The texts of
    * the prompt of a command (the link dialog) are keys too: `url`, `title`, `apply`, `cancel`, `removeLink`, `required`,
-   * `urlInvalid`; the name of the dialog is the label of the command (`link`).
+   * `urlInvalid`; the name of the dialog is the label of the command (`link`). The confirmation of a conversion has `convertTo`
+   * (its name, `{type}` stands for the name of the target type), `convertLoss` (the sentence above the list of losses, `{type}` as
+   * well) and `convert` (its action); each loss is named by the key of the block, mark or atom (`heading`, `bold`, `image`), and
+   * `text`, `level`, `language`, `start`, `alt`, `href`, `src` for what it became or the attribute that was dropped.
    */
   [key: LabelKey]: string | undefined;
 }
@@ -34,6 +37,10 @@ export interface EditorProperties {
   value: string;
   /** The name of the active text type. Default `plain`. */
   type: TextTypeName;
+  /**
+   * The view: the rendered text (`rich`, default) or its source (`source`): the value of the active type edited as plain text
+   * (docs/adr/0002-document-model-and-value.md). A type without a source view (`plain`) stays `rich`.
+   */
   mode: EditorMode;
   /** The name of the field in a form: the form data gets `value` under it. */
   name?: string;
@@ -82,6 +89,20 @@ export interface ContentLoss {
   count: number;
   /** What it became, if anything: a block name (`paragraph` for a heading), or `text` (an entity kept as its label). */
   fallback?: string;
+}
+
+/** Options of `convertTo()`. */
+export interface ConvertOptions {
+  /** Only report what would be lost: nothing changes, nothing is emitted. Default `false`. */
+  dryRun?: boolean;
+  /**
+   * Ask the user first when the conversion would lose content (`ConversionReport.lossless` is `false`): the dialog of the editor
+   * lists the losses, or the host answers `kmPrompt` (`PromptDetail.conversion`). Cancelling converts nothing (`applied` is `false`).
+   * A lossless conversion does not ask. Default `false`: it converts without asking.
+   */
+  confirm?: boolean;
+  /** Emit `kmInput` (and `kmChange`) when the conversion changes the value. Default `true`: the host did not write the new value. */
+  emit?: boolean;
 }
 
 /** What `convertTo()` did, or would do. */
@@ -160,9 +181,10 @@ export interface EditorMethods {
   setFocus(options?: { at?: 'start' | 'end' }): Promise<void>;
   /**
    * Converts the content to another text type (loading it if needed) and makes it the active type. With `dryRun`, only
-   * reports what would be lost. Setting `type` instead reads the current value in the new type's syntax.
+   * reports what would be lost. Setting `type` instead reads the current value in the new type's syntax. Rejects with a
+   * `ConversionError` when the type is not registered or fails to load: nothing changes.
    */
-  convertTo(type: TextTypeName, options?: { dryRun?: boolean }): Promise<ConversionReport>;
+  convertTo(type: TextTypeName, options?: ConvertOptions): Promise<ConversionReport>;
 }
 
 /** The whole API of `<km-editor>`. */
@@ -185,6 +207,20 @@ export interface TypeChangeDetail {
   report?: ConversionReport;
 }
 
+/** A loss of a conversion as a person reads it (`PromptDetail.conversion`). */
+export interface ConversionLossDetail extends ContentLoss {
+  /** What it is, in the language of the editor: `Heading → Paragraph`, `Bold`, `Image → Text`, `Link · Title`. */
+  text: string;
+}
+
+/** What a conversion asks the user to confirm (`PromptDetail.conversion`). */
+export interface ConversionPromptDetail {
+  report: ConversionReport;
+  /** The sentence above the list: what the conversion does to the content. */
+  message: string;
+  losses: readonly ConversionLossDetail[];
+}
+
 /** A field of a prompt, as the host application gets it (`PromptDetail`). */
 export interface PromptFieldDetail {
   /** The name of the argument the value is given under (`href`). */
@@ -203,13 +239,18 @@ export interface PromptFieldDetail {
  * shell) and answers through `apply()`, `remove()` or `cancel()`, once.
  */
 export interface PromptDetail {
-  /** The command that asked. */
+  /** The command that asked; `convert` for the confirmation of a conversion (`convertTo(type, { confirm: true })`), which is no command. */
   command: CommandId;
   /** The text of the label of the command (`Link`): the name of the prompt. */
   label: string;
   fields: readonly PromptFieldDetail[];
   /** Whether the fields were read from the document: the selection is in what the command edits (a link). */
   editing: boolean;
+  /**
+   * Only for the confirmation of a conversion: what it would lose. `apply()` (with no values) converts, `cancel()` converts nothing;
+   * the dialog has no fields.
+   */
+  conversion?: ConversionPromptDetail;
   /** The text of the action that undoes it (`Remove link`), where `remove()` is there. */
   removeLabel?: string;
   /**
@@ -224,7 +265,7 @@ export interface PromptDetail {
   cancel(): void;
 }
 
-/** `kmModeChange`. */
+/** `kmModeChange`: the editor switched between its rich view and its source view. */
 export interface ModeChangeDetail {
   mode: EditorMode;
   previousMode: EditorMode;
@@ -249,7 +290,7 @@ export interface EditorErrorDetail {
  * - `kmSelectionChange`: the selection moved, or the marks at the caret changed (not for a change from code).
  * - `kmFocus`, `kmBlur`: the editable area got or lost focus.
  * - `kmPrompt`: a command asks the user for arguments; cancelable (see `PromptDetail`).
- * - `kmTypeChange`, `kmModeChange`: the text type or the view changed.
+ * - `kmTypeChange`, `kmModeChange`: the text type or the view changed (`kmTypeChange` has the `report` of a conversion).
  * - `kmError`: see `EditorErrorDetail`.
  */
 export interface EditorEventMap {

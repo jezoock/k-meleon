@@ -10,14 +10,6 @@ import { SchemaDefinitionError, hasPlaceholder, isDangerousTag, isTagName } from
 import { sanitizeDocument } from './sanitize';
 import { checkInputRules } from './input-rules';
 
-/** A feature that this version of k-meleon does not implement yet (the source view, `toggle-source`, before KM-14). */
-export class NotSupportedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'NotSupportedError';
-  }
-}
-
 /**
  * The default block of a text type: the `defaultBlock` of its syntax (`paragraph` by default), or, for a type without a
  * syntax (a codec), the first block of its schema.

@@ -35,7 +35,17 @@ const blockRenderings: Record<string, DefaultRendering> = {
   listItem: { toDOM: () => ['li', 0], parse: [{ tag: 'li' }] },
   codeBlock: {
     toDOM: attrs => ['pre', ['code', attrs.language ? { class: `language-${attrs.language}` } : {}, 0]],
-    parse: [{ tag: 'pre', preserveWhitespace: 'full' }],
+    // The language comes back from `<pre><code class="language-js">`, as the copy writes it.
+    parse: [
+      {
+        tag: 'pre',
+        preserveWhitespace: 'full',
+        getAttrs: dom => {
+          const language = /(?:^|\s)language-([\w+#.-]+)/.exec((dom as HTMLElement).querySelector?.('code')?.getAttribute('class') ?? '')?.[1];
+          return language ? { language } : null;
+        },
+      },
+    ],
   },
   horizontalRule: { toDOM: () => ['hr'], parse: [{ tag: 'hr' }] },
 };
