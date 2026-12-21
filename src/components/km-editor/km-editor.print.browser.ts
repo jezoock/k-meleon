@@ -116,6 +116,42 @@ describe('printing a screenplay', () => {
     expect(sheets()).toBe(before);
   });
 
+  it.each([
+    ['a press', () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))],
+    ['a key', () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', bubbles: true }))],
+  ])('takes the pages out at %s after print() returned, where afterprint does not fire', async (_name, act) => {
+    const editor = await editorOf('screenplay', 'INT. A');
+    print();
+    const before = sheets();
+    await editor.print();
+    expect(containers().length).toBe(1);
+    act();
+    expect(containers()).toEqual([]);
+    expect(sheets()).toBe(before);
+  });
+
+  it('has one job in the page for two editors', async () => {
+    await mount('<km-editor id="a" type="screenplay" label="A" value="INT. A"></km-editor><km-editor id="b" type="screenplay" label="B" value="INT. B"></km-editor>');
+    const [first, second] = Array.from(document.querySelectorAll('km-editor'));
+    await vi.waitFor(() => expect(second.classList.contains('km-editor--screenplay')).toBe(true));
+    print();
+    const before = sheets();
+    await first.print();
+    await second.print();
+    expect(containers().map(container => container.textContent)).toEqual(['INT. B']);
+    expect(sheets()).toBe(before + 1);
+  });
+
+  it('prints nothing for an editor removed while its pages are made', async () => {
+    const editor = await editorOf('screenplay', 'INT. A');
+    const spy = print();
+    const result = editor.print();
+    editor.remove();
+    expect(await result).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+    expect(containers()).toEqual([]);
+  });
+
   it('gives the pages to a host, with the labels of the application, and prints what the source view holds', async () => {
     const editor = await editorOf('screenplay', `BOB\n${'Words.\n'.repeat(80)}`);
     editor.labels = { more: '(À SUIVRE)', continued: '(SUITE)' };

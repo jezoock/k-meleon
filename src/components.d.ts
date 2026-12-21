@@ -80,7 +80,7 @@ export namespace Components {
          */
         "placeholder": string;
         /**
-          * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed.
+          * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed, or when the editor left the document or another `print()` replaced this one before the dialog opened.
          */
         "print": (options?: PrintOptions) => Promise<boolean>;
         /**

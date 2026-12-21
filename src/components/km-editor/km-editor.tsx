@@ -908,16 +908,17 @@ export class KmEditor {
   /**
    * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print
    * dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the
-   * content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed.
+   * content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed, or when the
+   * editor left the document or another `print()` replaced this one before the dialog opened.
    */
   @Method()
   async print(options: PrintOptions = {}): Promise<boolean> {
     const preview = await this.printLayout(options);
-    if (!preview) return false;
+    // Removed while the pages were made: no job for an editor that is gone.
+    if (!preview || !this.hostContainer.isConnected) return false;
     const document = this.hostContainer.ownerDocument;
     const font = document.defaultView?.getComputedStyle(this.hostContainer).getPropertyValue('--km-screenplay-font') ?? '';
-    await this.printJob.print(document, preview.fragment, preview.css, { '--km-screenplay-font': font.trim() });
-    return true;
+    return this.printJob.print(document, preview.fragment, preview.css, { '--km-screenplay-font': font.trim() });
   }
 
   /**
