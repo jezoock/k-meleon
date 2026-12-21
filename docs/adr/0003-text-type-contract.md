@@ -91,3 +91,14 @@ The `screenplay` type is the first to use `behaviors.blockFlow` and `behaviors.u
 3. **`behaviors.uppercase`** (block names). What the user types or pastes into such a block, and the text of a block turned into one, is **stored** in capitals, character by character (so positions do not move: `ß` is `ẞ`, a character with a longer capital stays). A value read by the type, a change from code and undo or redo keep their case; an input method composition is left alone until it ends. It is applied to the document, not with CSS `text-transform`, so that the value has what the user sees.
 4. **Input rules**: `keep: true` on a `setBlock` rule keeps the matched text (`INT. ` starts a scene heading), and `atEnd: true` applies a rule only where nothing follows the caret. Both are data.
 5. **Paste** into an empty block of a type with a `blockFlow`: blocks read from the clipboard take its place, keeping their types.
+
+## Amendments (KM-21)
+
+Printing is a capability of a text type, not something `<km-editor>` knows about screenplays.
+
+1. **`TextType.print?(document, options, context)`** returns a `PrintLayout` (`src/core/print.ts`): the paper, a class for the container, the stylesheet of the pages (with its `@page` rule) and the pages as data (lines of runs of text with classes, two margin texts per line, a running head). It is a pure function of the document: no DOM, so that it runs in tests and on a server. `options` are `PrintOptions` (`paper`, plus what the type defines); `context.label(key)` gives the labels of the application, for text the type prints.
+2. **`<km-editor>`** makes the elements from the layout (`textContent` and classes only, no HTML from the value) and exposes `print(options)` (`false` for a type without a printer) and `printLayout(options)` (`null`). `print()` adds the pages to the body and the stylesheet to `document.adoptedStyleSheets`, both of which a Content Security Policy without `'unsafe-inline'` allows, calls `window.print()`, and removes them on `afterprint`, at the next job or when the editor leaves the document.
+3. **Commands.** A type that prints offers commands that call `print()` on `context.host`; the toolbar needs nothing new.
+4. **`PromptField.from`** may name a block (`{ block, attr }`) as well as a mark, so that a prompt can show the attribute of the current block (the scene number).
+5. **`behaviors.blockFlow`** and Enter: with a text selection, the selection is deleted and the flow applies at the caret; at the start of a block with text, an empty block of the same type goes before it. (Before, both split the block, which could put action between a character and its dialogue.)
+6. **Input rules**: a `setBlock` rule may make a leaf block (a page break), when the match is all there is in its block; an empty default block follows it, with the caret.
