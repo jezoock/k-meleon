@@ -71,6 +71,9 @@ for (const file of ['dist/css/k-meleon.css', 'node_modules/dot-stash/dist/css/de
   cpSync(join(root, file), join(out, 'css', file.split('/').pop()));
 }
 
+// Courier Prime, the optional font of the screenplay type, which the playground loads.
+cpSync(join(root, 'dist/fonts'), join(out, 'css/fonts'), { recursive: true });
+
 // The examples: the built ones as they are; the plain HTML one has no build, so it gets the files of the package it loads from
 // node_modules/k-meleon/ (a folder that static hosts may skip) under vendor/k-meleon/ instead.
 const examples = [];

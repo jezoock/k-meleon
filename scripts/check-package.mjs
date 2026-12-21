@@ -67,7 +67,7 @@ const serve = file =>
   });
 
 /** The entry points the package exports (package.json "exports", without the types and the stylesheets). */
-const ENTRY_POINTS = ['k-meleon', 'k-meleon/loader', 'k-meleon/types/markdown', 'k-meleon/types/plain'];
+const ENTRY_POINTS = ['k-meleon', 'k-meleon/loader', 'k-meleon/types/markdown', 'k-meleon/types/plain', 'k-meleon/types/screenplay'];
 
 /** The checks of the installed package, run by Node in the project: the entry points, the components, the stylesheet. */
 const ENTRY_POINTS_CHECK = `
@@ -86,7 +86,7 @@ check(typeof require('k-meleon').registerTextType === 'function', 'require of k-
 const loader = await import('k-meleon/loader');
 check(typeof loader.defineCustomElements === 'function', 'import of k-meleon/loader: no defineCustomElements');
 check(typeof require('k-meleon/loader').defineCustomElements === 'function', 'require of k-meleon/loader: no defineCustomElements');
-for (const name of ['markdown', 'plain']) {
+for (const name of ['markdown', 'plain', 'screenplay']) {
   const type = await import('k-meleon/types/' + name);
   check(Object.keys(type).length > 0, 'import of k-meleon/types/' + name + ': no export');
 }
@@ -107,7 +107,13 @@ for (const tag of tags) {
   check(fs.existsSync(module) && /defineCustomElement/.test(fs.readFileSync(module, 'utf8')), file + ': missing, or no defineCustomElement');
   check(fs.existsSync(module.replace(/\\.js$/, '.d.ts')), file + ': no declaration file next to it');
 }
-for (const file of ['k-meleon/dist/css/k-meleon.css', 'k-meleon/dist/text-types/markdown.js', 'k-meleon/scss/themes/default/index.scss']) {
+for (const file of [
+  'k-meleon/dist/css/k-meleon.css',
+  'k-meleon/dist/text-types/markdown.js',
+  'k-meleon/scss/themes/default/index.scss',
+  'k-meleon/fonts/courier-prime.css',
+  'k-meleon/fonts/OFL.txt',
+]) {
   const resolved = fileURLToPath(import.meta.resolve(file));
   check(fs.existsSync(resolved) && fs.statSync(resolved).size > 0, file + ': missing or empty');
 }
