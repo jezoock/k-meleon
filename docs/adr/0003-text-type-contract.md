@@ -78,7 +78,7 @@ Decided by the owner on 2026-12-15, as recommended.
 
 ## Amendments (KM-15)
 
-1. **`defineTextType(definition)`** (exported by `k-meleon`) checks a whole definition and returns a frozen copy of it (`codec`, `plugins` and `highlight` kept as they are). In TypeScript, a command, mark or block referred to by a literal that the definition does not declare is a compile-time error.
+1. **`defineTextType(definition)`** (exported by `k-meleon`) checks a whole definition and returns a frozen copy of it (arrays and plain objects, those of `codec`, `plugins` and `highlight` included since KM-24; functions and instances of classes are kept as they are). In TypeScript, a command, mark or block referred to by a literal that the definition does not declare is a compile-time error.
 2. **Validation at registration.** `registerTextType()` applies the same checks to a type that was not made by `defineTextType()`, and the registry checks a loaded type when it loads it (`src/core/validate.ts`). Every problem is collected in one `TextTypeDefinitionError` (`issues`: `textType`, `path`, `message`). This is a change: an object with problems used to register, and failed when an editor used it, or silently did nothing.
 3. **Guide**: [Writing a text type](../guides/custom-text-types.md), with BBCode and a wiki syntax in `examples/text-types/`.
 

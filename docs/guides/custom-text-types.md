@@ -35,7 +35,7 @@ registerTextType(notes);
 <km-editor type="notes" value="Plain text with **bold**." toolbar></km-editor>
 ```
 
-`defineTextType()` checks the whole definition and returns a frozen copy of it (the functions of `codec`, `plugins` and `highlight` are kept as they are). A definition with problems throws one [`TextTypeDefinitionError`](#validation-errors) that lists all of them. `registerTextType()` applies the same rules to an object that was not made by `defineTextType()`, so a type cannot skip them; in TypeScript, `defineTextType()` also makes a misspelled command, mark or block name a compile error.
+`defineTextType()` checks the whole definition and returns a frozen copy of it, so that what was checked cannot change: every array and plain object is copied and frozen, those of `codec`, `plugins` and `highlight` included (a `push()` into the list of commands or a new chord in the keymap of a plugin throws a `TypeError`). Functions and instances of classes (a `Map`, an object of your own class) are kept as they are: state that changes belongs there, or in a closure, not in a property of a plain object. A definition with problems throws one [`TextTypeDefinitionError`](#validation-errors) that lists all of them. `registerTextType()` applies the same rules to an object that was not made by `defineTextType()`, so a type cannot skip them; in TypeScript, `defineTextType()` also makes a misspelled command, mark or block name a compile error.
 
 This type has no toolbar buttons yet, so `<km-toolbar>` stays hidden.
 
