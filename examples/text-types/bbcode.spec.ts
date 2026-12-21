@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bbcode } from './bbcode';
+import { readValue, writeValue } from '../../src/core/format';
+import { expectLinearTime } from '../../test/helpers/timing';
 import { blocksOf, linksOf, rewrite, selected, toolbarCommands } from './helpers';
 
 describe('the BBCode example', () => {
@@ -69,5 +71,24 @@ describe('the BBCode example', () => {
 
   it('reads a list as list items', () => {
     expect(blocksOf(bbcode, '[list]\n[*]a\n[/list]')).toMatchObject([{ type: 'bulletList', content: [{ type: 'listItem' }] }]);
+  });
+});
+
+describe('BBCode on inputs a regex could take quadratic time on', () => {
+  const inputs: Record<string, (n: number) => string> = {
+    'quotes': n => '[quote]'.repeat(n),
+    'lists': n => '[list]'.repeat(n),
+    'items': n => '[list]' + '[*]'.repeat(n),
+    'unclosed [url=': n => '[url='.repeat(n),
+  };
+
+  it.each(Object.keys(inputs))('reads and writes %s in linear time', name => {
+    expectLinearTime(inputs[name], source => readValue(bbcode, source), 50_000, 'read');
+    expectLinearTime(
+      size => readValue(bbcode, inputs[name](size)),
+      document => writeValue(bbcode, document),
+      50_000,
+      'write',
+    );
   });
 });

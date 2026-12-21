@@ -13,6 +13,7 @@ import { inputRuleProblems, inputRulesOf } from './input-rules';
 import { toEngineChord } from './keys';
 import type { AttrSpec } from './schema';
 import { syntaxProblems } from './syntax/compile';
+import { holdsInline } from './syntax/model';
 import { ContentMatcher, contentExpressionProblem } from './syntax/content';
 import type { ContentState } from './syntax/content';
 import { TEXT_TYPE_NAME } from './text-type-name';
@@ -175,13 +176,13 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
   });
 
   // Content expressions, as the engine reads them.
+  const blockNames = Object.keys(blocks);
+  const inline = ['text', ...Object.keys(atoms)];
+  const order = [...blockNames, ...inline];
+  const names = {
+    resolve: (name: string): readonly string[] => (name === 'block' ? blockNames : name === 'inline' ? inline : (groups.get(name) ?? (order.includes(name) ? [name] : []))),
+  };
   guard('schema.content', () => {
-    const blockNames = Object.keys(blocks);
-    const inline = ['text', ...Object.keys(atoms)];
-    const order = [...blockNames, ...inline];
-    const names = {
-      resolve: (name: string): readonly string[] => (name === 'block' ? blockNames : name === 'inline' ? inline : (groups.get(name) ?? (order.includes(name) ? [name] : []))),
-    };
     const creatable = (name: string) => has(blocks, name) && Object.values(blocks[name].attrs ?? {}).every(spec => 'default' in spec);
     const check = (path: string, expression: unknown) => {
       if (typeof expression !== 'string') return report(path, 'is not a string. Give a content expression, such as "inline*" or "block+".');
@@ -232,9 +233,13 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
     });
   } else {
     const first = defaultBlockOf(type);
-    const content = blocks[first]?.content;
-    if (content !== undefined && !/^(text|inline)\b/.test(content.trim()))
-      report(`schema.blocks.${first}`, 'is the default block of a type without a syntax (the first block), so it must hold inline content. Put a textblock first.');
+    guard(`schema.blocks.${first}`, () => {
+      const content = blocks[first]?.content;
+      // An expression that does not read is already reported.
+      if (content === undefined || (content.trim() !== '' && contentExpressionProblem(content, names))) return;
+      if (content.trim() === '' || !holdsInline(new ContentMatcher(content, names, order), atoms))
+        report(`schema.blocks.${first}`, 'is the default block of a type without a syntax (the first block), so it must hold inline content. Put a textblock first.');
+    });
   }
 
   // Commands, of the type and of its plugins.

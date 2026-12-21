@@ -73,6 +73,10 @@ const coerce = (value: JsonValue | undefined, spec: AttrSpec): JsonValue | typeo
   return result;
 };
 
+/** Whether a content holds text and atoms only: what makes its block a textblock. */
+export const holdsInline = (content: ContentMatcher, atoms: object): boolean =>
+  [...content.alphabet].every(child => child === 'text' || Object.prototype.hasOwnProperty.call(atoms, child));
+
 /** The schema model of a text type, built once per type. */
 export class SchemaModel {
   readonly type: TextType;
@@ -100,10 +104,10 @@ export class SchemaModel {
       // As the engine's schema has it: a code block holds text only (atoms are not code).
       const expression = spec.content ?? (spec.code ? 'text*' : 'inline*');
       const content = expression.trim() === '' ? null : new ContentMatcher(expression, names, order);
-      const textblock = !!content && [...content.alphabet].every(child => child === 'text' || child in atoms);
+      const textblock = !!content && holdsInline(content, atoms);
       const code = !!spec.code;
       const allowed = code ? new Set<string>() : spec.marks === 'none' ? new Set<string>() : spec.marks === 'all' || spec.marks === undefined ? null : new Set(spec.marks);
-      this.blocks.set(name, { name, attrs: spec.attrs ?? {}, content, textblock: textblock && content !== null, code, marks: allowed });
+      this.blocks.set(name, { name, attrs: spec.attrs ?? {}, content, textblock, code, marks: allowed });
     }
     for (const name of atomNames) this.atoms.set(name, { name, attrs: atoms[name].attrs ?? {}, text: atoms[name].text });
     Object.entries(marks).forEach(([name, spec], rank) =>

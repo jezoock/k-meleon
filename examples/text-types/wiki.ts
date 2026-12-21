@@ -17,9 +17,11 @@ export interface WikiOptions {
   linkBase?: string;
 }
 
-const HEADING = /^(={2,6})[ \t]*(.*?)[ \t]*\1[ \t]*$/;
 const RULE = /^-{4,}[ \t]*$/;
-const LIST = /^([*#]+)[ \t]*(.*)$/;
+/** The markers of a list item and the spaces after them; the text of the item is the rest of the line. */
+const LIST = /^([*#]+)[ \t]*/;
+/** How deep lists nest: further markers are text, and deeper lists of a document are written at this depth. */
+const MAX_DEPTH = 32;
 const INTERNAL = /\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g;
 /** The URLs of an external link; the other schemes (`javascript:`) do not make one, they stay text. */
 const EXTERNAL = '(?:(?:[Hh][Tt][Tt][Pp][Ss]?|[Mm][Aa][Ii][Ll][Tt][Oo]|[Tt][Ee][Ll]):|/|#)[^\\s\\]<>]*';
@@ -31,6 +33,56 @@ const EXTERNAL = '(?:(?:[Hh][Tt][Tt][Pp][Ss]?|[Mm][Aa][Ii][Ll][Tt][Oo]|[Tt][Ee][
 const ESCAPABLE = ["'", '[', '<', ']', '&', '=', '*', '#', ' ', '-', '\t'];
 const standIn = (char: string) => String.fromCharCode(0xe000 + ESCAPABLE.indexOf(char));
 const references = (text: string) => text.replace(/[\ue000-\ue00a]/g, char => `&#${ESCAPABLE[char.charCodeAt(0) - 0xe000].codePointAt(0)};`);
+
+const isSpace = (char: string) => char === ' ' || char === '\t';
+
+/**
+ * The level and title of a heading line: `==` to `======` on both sides of it. Trimmed and counted by hand: a regex with spaces
+ * that may belong to either side of the title backtracks in cubic time.
+ */
+const headingOf = (line: string): { level: number; title: string } | null => {
+  let end = line.length;
+  while (end > 0 && isSpace(line[end - 1])) end--;
+  let open = 0;
+  while (open < 6 && line[open] === '=') open++;
+  let close = 0;
+  while (close < open && line[end - 1 - close] === '=') close++;
+  const level = Math.min(close, Math.floor(end / 2));
+  if (level < 2) return null;
+  let from = level;
+  let to = end - level;
+  while (from < to && isSpace(line[from])) from++;
+  while (to > from && isSpace(line[to - 1])) to--;
+  return { level, title: line.slice(from, to) };
+};
+
+/**
+ * Replaces each `[href label]` the rules wrote: `href` without spaces or `]`, `label` without `]`. A regex for it would scan to
+ * the end from every `[` of a text that has no `]`; here the ends found are kept from one `[` to the next.
+ */
+const replaceLinks = (text: string, replace: (link: string, href: string, label: string) => string): string => {
+  const stop = /[\s\]]/g;
+  let out = '';
+  let copied = 0;
+  let end = -1;
+  let close = -1;
+  let from: number;
+  for (let open = text.indexOf('['); open >= 0; open = text.indexOf('[', from)) {
+    from = open + 1;
+    if (end <= open) {
+      stop.lastIndex = from;
+      end = stop.exec(text)?.index ?? text.length;
+    }
+    if (end === from || text[end] !== ' ') continue;
+    if (close <= end) {
+      close = text.indexOf(']', end + 1);
+      if (close < 0) break;
+    }
+    out += text.slice(copied, open) + replace(text.slice(open, close + 1), text.slice(from, end), text.slice(end + 1, close));
+    copied = from = close + 1;
+  }
+  return out + text.slice(copied);
+};
 
 /** The characters of a URL that would end it in wiki text. */
 const encodeUrl = (value: string) => value.replace(/[\s[\]<>|]/g, char => encodeURIComponent(char));
@@ -69,7 +121,8 @@ export const createWiki = ({ linkBase = '/wiki/' }: WikiOptions = {}) => {
       const entry = LIST.exec(line);
       if (entry) {
         endParagraph();
-        const [, markers, text] = entry;
+        const markers = entry[1].slice(0, MAX_DEPTH);
+        const text = line.slice(entry[1].length > MAX_DEPTH ? MAX_DEPTH : entry[0].length);
         let common = 0;
         while (common < lists.length && common < markers.length && lists[common].marker === markers[common]) common++;
         lists = lists.slice(0, common);
@@ -87,10 +140,10 @@ export const createWiki = ({ linkBase = '/wiki/' }: WikiOptions = {}) => {
         continue;
       }
       lists = [];
-      const heading = HEADING.exec(line);
+      const heading = headingOf(line);
       if (heading) {
         endParagraph();
-        blocks.push({ type: 'heading', attrs: { level: heading[1].length }, content: readInline(heading[2], context) });
+        blocks.push({ type: 'heading', attrs: { level: heading.level }, content: readInline(heading.title, context) });
       } else if (RULE.test(line)) {
         endParagraph();
         blocks.push({ type: 'horizontalRule' });
@@ -121,13 +174,14 @@ export const createWiki = ({ linkBase = '/wiki/' }: WikiOptions = {}) => {
     const styled = content.some(node => (node as KmTextNode).marks?.some(mark => mark.type !== 'link'));
     const nodes = content.map(node => (node.type === 'text' ? { ...(node as KmTextNode), text: escapeText(node as KmTextNode, styled) } : node));
     let out = context.syntax!.serialize({ type: 'doc', content: [{ type: 'paragraph', content: nodes }] });
-    out = out.replace(/\[([^\s\]]+) ([^\]]*)\]/g, (match, href: string, label: string) => {
+    out = replaceLinks(out, (link, href, label) => {
       const title = href.startsWith(linkBase) ? pageTitle(href.slice(linkBase.length)) : null;
-      if (title) return label === title ? `[[${title}]]` : `[[${title}|${label}]]`;
-      return label === href ? `[${href}]` : match;
+      // A label with a `[` would not read back between `[[` and `]]`.
+      if (title && !label.includes('[')) return label === title ? `[[${title}]]` : `[[${title}|${label}]]`;
+      return label === href ? `[${href}]` : link;
     });
     // What would start another kind of block, or be trimmed.
-    if (atLineStart && (HEADING.test(out) || LIST.test(out) || RULE.test(out) || /^[ \t]/.test(out))) out = standIn(out[0]) + out.slice(1);
+    if (atLineStart && (headingOf(out) || LIST.test(out) || RULE.test(out) || /^[ \t]/.test(out))) out = standIn(out[0]) + out.slice(1);
     return references(out);
   };
 
@@ -135,24 +189,36 @@ export const createWiki = ({ linkBase = '/wiki/' }: WikiOptions = {}) => {
   const inlineOf = (node: KmElementNode): KmNode[] =>
     (node.content ?? []).flatMap((child): KmNode[] => (child.type === 'text' || child.type === 'hardBreak' ? [child] : inlineOf(child as KmElementNode)));
 
-  const writeList = (node: KmElementNode, prefix: string, context: CodecContext): string[] => {
-    const markers = prefix + (node.type === 'bulletList' ? '*' : '#');
-    return (node.content as KmElementNode[]).flatMap(entry => {
+  /** The lines of a list and of those in it, walked with a stack: a document may nest them deeper than the call stack. */
+  const writeList = (node: KmElementNode, context: CodecContext): string[] => {
+    const lines: string[] = [];
+    const pending: { entry: KmElementNode; markers: string }[] = [];
+    // Last in, first out: what is written first is pushed last.
+    const push = (list: KmElementNode, prefix: string) => {
+      const markers = prefix.slice(0, MAX_DEPTH - 1) + (list.type === 'bulletList' ? '*' : '#');
+      const entries = list.content as KmElementNode[];
+      for (let i = entries.length - 1; i >= 0; i--) pending.push({ entry: entries[i], markers });
+    };
+    push(node, '');
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      const { entry, markers } = next;
       const children = (entry.content ?? []) as KmElementNode[];
-      const lists = children.filter(child => child.type === 'bulletList' || child.type === 'orderedList');
+      const isList = (child: KmElementNode) => child.type === 'bulletList' || child.type === 'orderedList';
       const text = children
-        .filter(child => !lists.includes(child))
+        .filter(child => !isList(child))
         .map(child => writeInline(inlineOf(child), context, true))
         .join('<br />');
-      return [`${markers}${text ? ` ${text}` : ''}`, ...lists.flatMap(child => writeList(child, markers, context))];
-    });
+      lines.push(`${markers}${text ? ` ${text}` : ''}`);
+      for (const child of children.filter(isList).reverse()) push(child, markers);
+    }
+    return lines;
   };
 
   const serialize = (document: KmDocument, context: CodecContext): string =>
     (document.content as KmElementNode[])
       .map(node => {
         if (node.type === 'horizontalRule') return '----';
-        if (node.type === 'bulletList' || node.type === 'orderedList') return writeList(node, '', context).join('\n');
+        if (node.type === 'bulletList' || node.type === 'orderedList') return writeList(node, context).join('\n');
         if (node.type === 'heading') {
           const marks = '='.repeat(Number(node.attrs?.level ?? 2));
           return `${marks} ${writeInline(inlineOf(node), context, false)} ${marks}`;

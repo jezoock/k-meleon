@@ -251,3 +251,16 @@ describe('the registry', () => {
     expect(registry.get('notes')).toBe(type);
   });
 });
+
+describe('the default block of a type without a syntax', () => {
+  const codec = { parse: () => ({ type: 'doc' as const, content: [] }), serialize: () => '' };
+
+  it.each(['(text | br)*', 'br* text*', 'br*'])('is a textblock with the content "%s", as the engine reads it', content => {
+    expect(textTypeIssues({ name: 'lines', label: 'Lines', schema: { blocks: { paragraph: { content } }, atoms: { br: { text: '\n' } } }, codec })).toEqual([]);
+  });
+
+  it('holds no blocks', () => {
+    const issues = textTypeIssues({ name: 'lines', label: 'Lines', schema: { blocks: { quote: { content: 'paragraph+' }, paragraph: {} } }, codec });
+    expect(issues.map(issue => issue.path)).toEqual(['schema.blocks.quote']);
+  });
+});

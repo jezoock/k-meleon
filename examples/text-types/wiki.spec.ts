@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createWiki, wiki } from './wiki';
+import { readValue, writeValue } from '../../src/core/format';
+import { expectLinearTime } from '../../test/helpers/timing';
 import { blocksOf, linksOf, rewrite, selected, toolbarCommands } from './helpers';
 
 describe('the wiki example', () => {
@@ -67,5 +69,51 @@ describe('the wiki example', () => {
     expect(engine.exec('link', { href: 'javascript:alert(1)' })).toBe(false);
     expect(engine.exec('link', { href: '/wiki/Some_Page' })).toBe(true);
     expect(engine.getValue()).toBe('[[Some Page|text]]');
+  });
+});
+
+describe('wiki text on inputs that could take more than linear time', () => {
+  const inputs: Record<string, [size: number, input: (n: number) => string]> = {
+    'a heading of spaces': [50_000, n => '==' + ' '.repeat(n) + 'x'],
+    'a heading of spaces and =': [50_000, n => '==' + ' ='.repeat(n) + 'x'],
+    'unclosed [[a': [50_000, n => '[[a'.repeat(n)],
+    'unclosed [a ': [50_000, n => '[a '.repeat(n)],
+    'list markers': [50_000, n => '*'.repeat(n)],
+    'unclosed [http': [50_000, n => '[http://a '.repeat(n)],
+  };
+
+  it.each(Object.keys(inputs))('reads and writes %s in linear time', name => {
+    const [largest, input] = inputs[name];
+    expectLinearTime(input, source => readValue(wiki, source), largest, 'read');
+    expectLinearTime(
+      size => readValue(wiki, input(size)),
+      document => writeValue(wiki, document),
+      largest,
+      'write',
+    );
+  });
+
+  it('nests lists 32 deep at most: further markers are text', () => {
+    const source = `${'*'.repeat(2000)} deep`;
+    const written = rewrite(wiki, source);
+    expect(
+      written
+        .split('\n')
+        .at(-1)
+        ?.startsWith(`${'*'.repeat(32)} &#42;`),
+    ).toBe(true);
+    expect(rewrite(wiki, written)).toBe(written);
+  });
+
+  it('writes lists of a document nested deeper than that at that depth', () => {
+    type Node = { type: string; content?: Node[]; text?: string };
+    let list: Node | undefined;
+    for (let depth = 0; depth < 100; depth++) {
+      const paragraph: Node = { type: 'paragraph', content: [{ type: 'text', text: `${depth}` }] };
+      list = { type: 'bulletList', content: [{ type: 'listItem', content: list ? [paragraph, list] : [paragraph] }] };
+    }
+    const lines = writeValue(wiki, { type: 'doc', content: [list as Node] }).split('\n');
+    expect(lines).toHaveLength(100);
+    expect(Math.max(...lines.map(line => line.indexOf(' ')))).toBe(32);
   });
 });
