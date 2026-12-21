@@ -91,6 +91,18 @@ describe('website', () => {
     await page.waitForFunction(() => document.querySelector('#editor km-toolbar button'));
     assert.match(await page.locator('#value').textContent(), /^# k-meleon/);
 
+    // The example types (examples/text-types/): registered, with their toolbar, and their sample while the text is one.
+    for (const [type, selector, start] of [
+      ['bbcode', 'blockquote', '[b]k-meleon[/b]'],
+      ['wiki', 'h2', '== k-meleon =='],
+      ['markdown', 'h1', '# k-meleon'],
+    ]) {
+      await page.selectOption('#type', type);
+      await page.locator(`#editor .km-editor__content ${selector}`).waitFor();
+      await page.waitForFunction(() => document.querySelector('#editor km-toolbar button'));
+      assert.ok((await page.locator('#value').textContent()).startsWith(start));
+    }
+
     // Typing changes the value panel and the log.
     await content.click();
     await page.keyboard.press('Control+End');

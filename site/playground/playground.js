@@ -15,6 +15,28 @@ const editor = document.querySelector('km-editor');
 \`\`\`
 `;
 
+// The samples of the types of examples/text-types/.
+const SAMPLES = {
+  markdown: SAMPLE,
+  bbcode: `[b]k-meleon[/b] reads [i]BBCode[/i] too, with [url=https://github.com/jezoock/k-meleon]links[/url].
+[quote]
+A quote.
+[/quote]
+[list]
+[*] One
+[*] Two
+[/list]`,
+  wiki: `== k-meleon ==
+
+A '''wiki''' syntax with ''links'' to [[Main Page]] and [https://github.com/jezoock/k-meleon the code].
+
+* One
+** Nested
+* Two
+
+----`,
+};
+
 const editor = document.getElementById('editor');
 const valuePanel = document.getElementById('value');
 const log = document.getElementById('log');
@@ -54,7 +76,13 @@ const bind = (id, apply) => {
 };
 
 bind('type', select => {
+  // Whether the text is still a sample, as it was set.
+  const pristine = Object.values(SAMPLES).includes(editor.value);
   editor.type = select.value;
+  if (pristine && SAMPLES[select.value]) {
+    editor.value = SAMPLES[select.value];
+    show(editor.value);
+  }
 });
 bind('readonly', checkbox => {
   editor.readonly = checkbox.checked;

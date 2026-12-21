@@ -1,5 +1,6 @@
 // Builds the website (npm run build:site), published on GitHub Pages by .github/workflows/pages.yml: the landing page and the
-// playground (site/), the lazy build of k-meleon and its themes, and the integration examples, built with a relative base path.
+// playground (site/), the lazy build of k-meleon and its themes, the example text types of the playground (examples/text-types/),
+// and the integration examples, built with a relative base path.
 //
 //   node scripts/build-site.mjs [--skip-build] [--skip-examples] [--out site/dist]
 //
@@ -13,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -47,6 +49,20 @@ mkdirSync(out, { recursive: true });
 for (const entry of readdirSync(sourceDir)) {
   if (entry !== 'dist') cpSync(join(sourceDir, entry), join(out, entry), { recursive: true });
 }
+
+// The example text types of the playground, over its source module: one file, with the core of the built package.
+await build({
+  root,
+  configFile: false,
+  logLevel: 'warn',
+  publicDir: false,
+  resolve: { alias: [{ find: /^k-meleon$/, replacement: join(root, 'dist/index.js') }] },
+  build: {
+    outDir: join(out, 'playground'),
+    emptyOutDir: false,
+    lib: { entry: join(sourceDir, 'playground/types.js'), formats: ['es'], fileName: () => 'types.js' },
+  },
+});
 
 // The script tag integration: the lazy build, with its chunks beside the entry, and the themes.
 cpSync(join(root, 'dist/k-meleon'), join(out, 'k-meleon'), { recursive: true });
