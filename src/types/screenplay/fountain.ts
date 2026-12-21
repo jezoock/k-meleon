@@ -126,6 +126,9 @@ const splitNumber = (text: string): { text: string; number: string } => {
   return { text, number: '' };
 };
 
+/** A note or omitted text with nothing in it: the syntax drops it, so it does not stand between a heading and its number. */
+const EMPTY_ASIDE = /(?<!\\)(?:\[\[\]\]|\/\*\*\/)/g;
+
 /** `\^` at the end of a cue is a `^` of the name: one backslash is taken off. */
 const unescapeCaret = (name: string): string => (name.endsWith('\\^') ? `${name.slice(0, -2)}^` : name);
 
@@ -321,8 +324,10 @@ export const parseFountain = (source: string, context: CodecContext): KmDocument
       const end = boneyard ? boneyardEnd(i) : noteEnd(lines, i, chunkEnd);
       if (end >= 0) {
         const inner = innerText(lines, i, end);
-        if (boneyard) blocks.push(block('boneyard', inner ? [{ type: 'text', text: unescapeBoneyard(inner) }] : []));
-        else blocks.push(block('note', contentOf(trimmedLines(unescapeNote(inner).split('\n')), context, true)));
+        // A note or a boneyard with nothing in it is nothing: a block without text is not written either.
+        if (boneyard) {
+          if (inner) blocks.push(block('boneyard', [{ type: 'text', text: unescapeBoneyard(inner) }]));
+        } else if (inner.trim()) blocks.push(block('note', contentOf(trimmedLines(unescapeNote(inner).split('\n')), context, true)));
         i = end + 1;
         continue;
       }
@@ -358,7 +363,7 @@ export const parseFountain = (source: string, context: CodecContext): KmDocument
       }
       case 'sceneHeading': {
         // A one-line element: what follows is read as after a blank line.
-        const { text: heading, number } = splitNumber(cue.text);
+        const { text: heading, number } = splitNumber(cue.text.replace(EMPTY_ASIDE, '').trimEnd());
         blocks.push(block('sceneHeading', contentOf([heading], context), number ? { number } : undefined));
         i++;
         break;

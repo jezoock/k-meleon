@@ -170,6 +170,41 @@ describe('page breaks', () => {
   });
 });
 
+describe('speeches that do not fit', () => {
+  const words = (count: number) => 'word '.repeat(count);
+  const lineCount = (pages: ScreenplayPage[]) => pages.reduce((count, page) => count + page.lines.length, 0);
+
+  it.each([400, 4_000, 16_000])('lays out a cue of %d words as action, on pages in proportion to its length', count => {
+    const pages = paginate(`@${words(count)}\nhi`);
+    // 12 words of 5 characters on a line of 60.
+    const lines = Math.ceil(count / 12) + 1;
+    expect(pages.length).toBe(Math.ceil(lines / 54));
+    expect(lineCount(pages)).toBe(lines);
+    expect(textOf(pages[0])[0]).toBe(words(12).trim());
+    expect(textOf(pages.at(-1)!).at(-1)).toBe(`${spaces(10)}hi`);
+  });
+
+  it('keeps a cue of four lines as a cue', () => {
+    expect(textOf(paginate(`@${words(24)}\nhi`)[0])[0].startsWith(spaces(22))).toBe(true);
+    expect(textOf(paginate(`@${words(40)}\nhi`)[0])[0].startsWith('word')).toBe(true);
+  });
+
+  it('prints a dual pair taller than a page one speech after the other, with its names and (MORE)', () => {
+    const long = (name: string) => `${name}\n${Array.from({ length: 70 }, (_, i) => `Words ${i + 1}.`).join('\n')}`;
+    for (const source of [`${long('BRICK')}\n\nSTEEL ^\nHi.`, `BRICK\nHi.\n\n${long('STEEL ^')}`]) {
+      const pages = paginate(source);
+      const lines = pages.flatMap(textOf);
+      expect(pages.every(page => page.lines.length <= 54)).toBe(true);
+      expect(lines.filter(line => line.trim() === 'BRICK' || line.trim() === 'STEEL').map(line => line.trim())).toEqual(['BRICK', 'STEEL']);
+      expect(lines.filter(line => line.trim() === '(MORE)').length).toBe(1);
+      expect(lines.filter(line => line.includes("(CONT'D)")).length).toBe(1);
+    }
+    // A pair that fits on a page stays side by side, on the next page where this one has no room.
+    const pages = paginate(`${actions(26)}\n\nBRICK\nOne.\nTwo.\n\nSTEEL ^\nHi.`);
+    expect(textOf(pages[1])[0]).toBe(`${spaces(7)}BRICK${spaces(26)}STEEL`);
+  });
+});
+
 describe('scene numbers', () => {
   const source = 'INT. A\n\nINT. B #7#\n\nINT. C\n\nINT. D #7A#\n\nINT. E';
   const numbers = (options?: PaginateOptions) =>

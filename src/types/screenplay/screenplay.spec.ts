@@ -212,6 +212,19 @@ describe('notes and omitted text', () => {
     canonical('/*\n\nINT. CUT\n\n!kept \\* _as is_\n*/', ['boneyard: ⏎⏎INT. CUT⏎⏎!kept \\* _as is_⏎']);
   });
 
+  it('drops a note or a boneyard with nothing in it, and keeps a boneyard of blank lines', () => {
+    for (const source of ['[[]]', '/**/', '[[ ]]', '[[\n  \n]]']) {
+      expect(show(read(source)), source).toEqual(['action: ']);
+      expect(write(read(source))).toBe('');
+    }
+    canonical('One.\n\nTwo.', ['action: One.', 'action: Two.']);
+    expect(write(read('One.\n\n[[]]\n\n/**/\n\nTwo.'))).toBe('One.\n\nTwo.');
+    expect(write(read('[[]]\nBOB\nHi.'))).toBe('BOB\nHi.');
+    canonical('/*\n\n*/', ['boneyard: ⏎⏎']);
+    expect(show(read('INT. A #1#[[]]'))).toEqual(['sceneHeading(number=1): INT. A']);
+    for (const document of [doc(['note', '']), doc(['boneyard', '']), doc(['note', '   '])]) expect(write(document)).toBe('');
+  });
+
   it('keeps brackets and closings that are part of the text', () => {
     for (const document of [doc(['note', 'see [[1]] and ]']), doc(['boneyard', 'a */ b']), doc(['action', '[[literal]] and /*literal*/'])]) {
       expect(read(write(document))).toEqual(document);
@@ -369,8 +382,10 @@ const PIECES = [
   '===',
   '[[',
   ']]',
+  '[[]]',
   '/*',
   '*/',
+  '/**/',
   '*',
   '**',
   '***',

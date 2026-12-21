@@ -76,6 +76,7 @@ Multi-line action and dialogue are one block with line breaks (Shift+Enter). A s
 - A note or a boneyard block opens only where an element starts and closes at the end of a line; elsewhere it is within its line. A note or boneyard over several lines in the middle of a paragraph is text (it is left out in print all the same).
 - The title page is recognised by its keys (above), not by any `key:` line.
 - Lyrics (and a note) right after a speech are part of it, since the blocks are flat: a blank line between them is not kept, and print shows the lyrics under the speech.
+- A note or a boneyard with nothing in it (`[[]]`, `/**/`, or a note of spaces on its own line) is dropped.
 - A section has at most six `#`; `#` or `=` alone, with no text, are action.
 - Emphasis follows the flanking rules of CommonMark: `_` inside a word (`snake_case`) is text.
 - Tabs in action are kept as tabs, not turned into spaces.
@@ -183,7 +184,8 @@ With `'auto'`, the count goes on from a number of the value: `#7#` is followed b
 - A scene heading is never the last thing on a page: it goes with what follows it.
 - A character cue is never alone at the foot of a page. A speech that goes over a page ends it with `(MORE)` and starts the next with the cue and `(CONT'D)`, with at least two lines on each side, and never a parenthetical before `(MORE)`.
 - Action splits between lines, with at least two on each side, after the end of a sentence where one is in the last five lines.
-- Dual dialogue stays on one page (unless it is taller than one). Transitions are not split.
+- Dual dialogue is side by side on one page. A pair taller than a page is printed one speech after the other, each with its cue, `(MORE)` and `(CONT'D)`. Transitions are not split.
+- A character cue of more than four lines (with its `(CONT'D)`) is no name: it and what it says are laid out as action.
 - `===` starts a new page; no page is empty.
 - Notes, omitted text, sections and synopses are not printed. Lyrics are in italics.
 - The title page is a page of its own, without a number: `Title`, `Credit`, `Author`, `Source` centred a third of the way down; `Contact`, `Copyright`, `Notice`, `Notes` at the bottom left; `Draft date`, `Date`, `Revision` at the bottom right. Other keys are not printed.

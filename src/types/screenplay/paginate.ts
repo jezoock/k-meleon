@@ -326,6 +326,13 @@ type Unit =
 const HEADING_SPACE = 2;
 const SPACE = 1;
 
+/**
+ * The most lines a character cue takes, (CONT'D) included. A longer one is no name (a paragraph in capitals with a line under
+ * it reads as one): its speech is laid out as action, which splits over pages. A page always has room for a cue, what it says
+ * and (MORE).
+ */
+const MAX_CUE_LINES = 4;
+
 /** The character a cue names, without its extensions. */
 const nameOf = (cue: string): string =>
   cue
@@ -373,6 +380,7 @@ const cueLines = (name: Styled, columns: typeof SPEECH): PageLine[] => column([n
 
 /** The units of the blocks of a document (its title page aside). */
 const unitsOf = (blocks: readonly KmElementNode[], options: Required<PaginateOptions>): Unit[] => {
+  const linesPerPage = LINES_PER_PAGE[options.paper];
   const units: Unit[] = [];
   let number = 0;
   let speaker: string | null = null;
@@ -400,22 +408,28 @@ const unitsOf = (blocks: readonly KmElementNode[], options: Required<PaginateOpt
     speaker = who;
     acted = false;
     const left: Spoken | null = previous;
-    if (spoken.dual && left) {
+    const paired = spoken.dual && !!left;
+    if (paired) {
       const sideOf = (side: Spoken, cue: Styled) => [...cueLines(cue, DUAL), ...saidLines(side.parts, DUAL).map(said => said.line)];
-      units.pop();
-      push({ kind: 'dual', space: SPACE, lines: sideBySide(sideOf(left, left.name), sideOf(spoken, name)) });
-      // Two voices: neither goes on.
+      const lines = sideBySide(sideOf(left, left.name), sideOf(spoken, name));
+      // Side by side on one page; a pair taller than one is printed one speech after the other, each with its (MORE).
+      if (lines.length <= linesPerPage) {
+        units.pop();
+        push({ kind: 'dual', space: SPACE, lines });
+        // Two voices: neither goes on.
+        speaker = null;
+        return;
+      }
+    }
+    const goesOn = cueLines(withContinued(name, options.continuedLabel), SPEECH);
+    const said = saidLines(spoken.parts, SPEECH);
+    if (goesOn.length > MAX_CUE_LINES) {
+      act('text', [...column([name], ACTION), ...said.map(entry => entry.line)]);
       speaker = null;
       return;
     }
-    push({
-      kind: 'speech',
-      space: SPACE,
-      cue: cueLines(name, SPEECH),
-      goesOn: cueLines(withContinued(name, options.continuedLabel), SPEECH),
-      said: saidLines(spoken.parts, SPEECH),
-    });
-    previous = { ...spoken, name };
+    push({ kind: 'speech', space: SPACE, cue: cueLines(name, SPEECH), goesOn, said });
+    previous = paired ? null : { ...spoken, name };
   };
 
   for (const node of blocks) {
