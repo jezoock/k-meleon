@@ -5,7 +5,7 @@ import { InputRule as PmInputRule, inputRules, undoInputRule } from 'prosemirror
 import type { Attrs, MarkType, NodeType, Schema } from 'prosemirror-model';
 import { keymap } from 'prosemirror-keymap';
 import { closeHistory } from 'prosemirror-history';
-import { Plugin } from 'prosemirror-state';
+import { Plugin, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import { canJoin, findWrapping } from 'prosemirror-transform';
 import type { InputRule, JsonValue, MatchGroup } from '../core';
@@ -66,6 +66,14 @@ const setBlock =
     const $start = state.doc.resolve(start);
     const parent = $start.node(-1);
     if (!parent || !$start.parent.isTextblock || !parent.canReplaceWith($start.index(-1), $start.indexAfter(-1), type)) return null;
+    // A leaf (a page break) takes the place of a textblock that holds nothing but the match, and a default block follows it.
+    if (type.isLeaf) {
+      const after = parent.contentMatchAt($start.indexAfter(-1)).defaultType;
+      if (start !== $start.start() || $start.parent.content.size !== end - start || !after?.isTextblock) return null;
+      const from = $start.before();
+      const tr = state.tr.replaceWith(from, $start.after(), [type.create(attrs), after.create()]);
+      return tr.setSelection(TextSelection.create(tr.doc, from + 2));
+    }
     const tr = state.tr.delete(start, end);
     return tr.setBlockType(start, start, type, attrs);
   };

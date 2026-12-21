@@ -352,6 +352,42 @@ Type: `Promise<string>`
 
 
 
+### `print(options?: PrintOptions) => Promise<boolean>`
+
+Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print
+dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the
+content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed.
+
+#### Parameters
+
+| Name      | Type           | Description |
+| --------- | -------------- | ----------- |
+| `options` | `PrintOptions` |             |
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
+### `printLayout(options?: PrintOptions) => Promise<PrintPreview | null>`
+
+The pages `print()` would print, for a host with its own preview or its own way to print: the layout as data, its
+stylesheet (`css`, with its `@page` rule) and its elements (`fragment`: classes and text only). `null` for a type that
+cannot be printed.
+
+#### Parameters
+
+| Name      | Type           | Description |
+| --------- | -------------- | ----------- |
+| `options` | `PrintOptions` |             |
+
+#### Returns
+
+Type: `Promise<PrintPreview>`
+
+
+
 ### `redo() => Promise<boolean>`
 
 Redoes the last undone change; `false` when there is none.

@@ -5,9 +5,9 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
-import { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 import { EditorEngine } from "./engine";
-export { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 export { EditorEngine } from "./engine";
 export namespace Components {
     /**
@@ -79,6 +79,14 @@ export namespace Components {
           * Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`). It is not part of the content: it is not in `value`, and the document does not have it.
          */
         "placeholder": string;
+        /**
+          * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed.
+         */
+        "print": (options?: PrintOptions) => Promise<boolean>;
+        /**
+          * The pages `print()` would print, for a host with its own preview or its own way to print: the layout as data, its stylesheet (`css`, with its `@page` rule) and its elements (`fragment`: classes and text only). `null` for a type that cannot be printed.
+         */
+        "printLayout": (options?: PrintOptions) => Promise<PrintPreview | null>;
         /**
           * The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.
          */

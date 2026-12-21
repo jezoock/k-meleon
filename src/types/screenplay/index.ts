@@ -1,41 +1,65 @@
-// `screenplay`: a screenplay, whose value is Fountain. Six flat blocks, the Enter and Tab flow between them and their capitals
-// as data (`behaviors`), and a codec (fountain.ts): Fountain's elements depend on their context, which the rules of the syntax
-// cannot say; the codec gives the emphasis of each line to the syntax. What is supported and what is not: docs/types/screenplay.md.
+// `screenplay`: a screenplay, whose value is Fountain. Flat blocks, one per element, the Enter and Tab flow between them and
+// their capitals as data (`behaviors`), and a codec (fountain.ts): Fountain's elements depend on their context, which the rules
+// of the syntax cannot say; the codec gives the marks of each line to the syntax. Printing is print.ts (and paginate.ts). What
+// is supported and how: docs/types/screenplay.md.
 //
 // It imports from the core only (`k-meleon`, which the build keeps external), and registers nothing when imported
 // (`registerTextType()`, or the built-in loader of the lazy build).
 
-import type { BlockSpec, CommandSpec, InputRule, KeyBindings, MarkSpec, SyntaxDefinition, TextType, TextTypeBehaviors, ToolbarItem } from '../../core';
+import type { Attrs, BlockSpec, CommandSpec, InputRule, KeyBindings, MarkSpec, PaperSize, SyntaxDefinition, TextType, TextTypeBehaviors, ToolbarItem } from '../../core';
 import { parseFountain, serializeFountain } from './fountain';
 import type { ScreenplayElement } from './fountain';
+import { printScreenplay } from './print';
 
-const element = (name: ScreenplayElement, className: string): BlockSpec => ({ label: name, render: { tag: 'p', class: `km-screenplay__${className}` } });
+export type { ScreenplayPrintOptions, SceneNumbers } from './paginate';
+
+const element = (name: ScreenplayElement, className: string, spec: Partial<BlockSpec> = {}, attrs?: Record<string, string>): BlockSpec => ({
+  label: name,
+  render: { tag: 'p', class: `km-screenplay__${className}`, ...(attrs ? { attrs } : {}) },
+  ...spec,
+});
 
 // Action is first: the default block of the type.
 const blocks = {
   action: element('action', 'action'),
-  sceneHeading: element('sceneHeading', 'scene-heading'),
-  character: element('character', 'character'),
+  sceneHeading: element('sceneHeading', 'scene-heading', { attrs: { number: { type: 'string', default: '' } } }, { 'data-number': '{number}' }),
+  character: element('character', 'character', { attrs: { dual: { type: 'boolean', default: false } } }, { 'data-dual': '{dual}' }),
   parenthetical: element('parenthetical', 'parenthetical'),
   dialogue: element('dialogue', 'dialogue'),
   transition: element('transition', 'transition'),
+  lyrics: element('lyrics', 'lyrics'),
+  centered: element('centered', 'centered'),
+  section: element('section', 'section', { attrs: { level: { type: 'number', default: 1, values: [1, 2, 3, 4, 5, 6] } } }, { 'data-level': '{level}' }),
+  synopsis: element('synopsis', 'synopsis'),
+  // A note on its own lines: its text is verbatim.
+  note: element('note', 'note', { marks: 'none' }),
+  // Omitted text, `/* … */`: raw text, as code (Enter is a new line in it).
+  boneyard: element('boneyard', 'boneyard', { code: true }),
+  pageBreak: { label: 'pageBreak', content: '', render: { tag: 'div', class: 'km-screenplay__page-break' } },
+  // A field of the title page (`Title: …`), at the start of the document.
+  titleField: element('titleField', 'title-field', { attrs: { key: { type: 'string', default: 'Title' } } }, { 'data-key': '{key}' }),
 } satisfies Record<ScreenplayElement, BlockSpec>;
 
 const marks = {
   bold: { label: 'bold' },
   italic: { label: 'italic' },
   underline: { label: 'underline' },
+  // A note or a boneyard within a line: its text, without the brackets.
+  inlineNote: { label: 'inlineNote', excludes: ['inlineBoneyard'], render: { tag: 'span', class: 'km-screenplay__inline-note' } },
+  inlineBoneyard: { label: 'inlineBoneyard', excludes: ['inlineNote'], render: { tag: 'span', class: 'km-screenplay__inline-boneyard' } },
 } satisfies Record<string, MarkSpec>;
 
 // The inline syntax only: the codec reads and writes the blocks, and gives it one line at a time.
 const syntax = {
   defaultBlock: 'action',
   marks: [
+    { kind: 'template', mark: 'inlineNote', open: '[[', close: ']]', content: 'raw', priority: 1 },
+    { kind: 'template', mark: 'inlineBoneyard', open: '/*', close: '*/', content: 'raw', priority: 1 },
     { kind: 'delimiter', mark: 'bold', delimiter: '**', inputRule: true },
     { kind: 'delimiter', mark: 'italic', delimiter: '*', inputRule: true },
     { kind: 'delimiter', mark: 'underline', delimiter: '_', inputRule: true },
   ],
-  escapes: { text: { prefix: { char: '\\', chars: '*_\\' } } },
+  escapes: { text: { prefix: { char: '\\', chars: '*_\\[' } } },
 } satisfies SyntaxDefinition;
 
 // Where Enter and Tab lead from each element, as in screenwriting software.
@@ -48,6 +72,14 @@ const behaviors = {
     parenthetical: { enter: 'dialogue', enterEmpty: 'action', tab: 'dialogue', shiftTab: 'dialogue' },
     dialogue: { enter: 'action', enterEmpty: 'action', tab: 'parenthetical', shiftTab: 'parenthetical' },
     transition: { enter: 'sceneHeading', enterEmpty: 'action', tab: 'action', shiftTab: 'character' },
+    lyrics: { enter: 'lyrics', enterEmpty: 'action', tab: 'dialogue', shiftTab: 'dialogue' },
+    centered: { enter: 'action', enterEmpty: 'action', tab: 'action', shiftTab: 'action' },
+    section: { enter: 'action', enterEmpty: 'action', tab: 'synopsis', shiftTab: 'action' },
+    synopsis: { enter: 'action', enterEmpty: 'action', tab: 'action', shiftTab: 'section' },
+    note: { enter: 'action', enterEmpty: 'action', tab: 'action', shiftTab: 'action' },
+    // Enter is a new line in omitted text (and Mod+Enter leaves it): only Tab turns it back into action.
+    boneyard: { tab: 'action', shiftTab: 'action' },
+    titleField: { enter: 'action', enterEmpty: 'action', tab: 'action', shiftTab: 'action' },
   },
   uppercase: ['sceneHeading', 'character', 'transition'],
 } satisfies TextTypeBehaviors;
@@ -59,14 +91,87 @@ const inputRules = [
   { match: "^[A-ZÀ-ÖØ-Þ .'-]*TO:", in: ['action'], setBlock: 'transition', keep: true, atEnd: true },
   // `(` in an empty dialogue: a parenthetical.
   { match: '^\\(', in: ['dialogue'], setBlock: 'parenthetical', keep: true, atEnd: true },
+  // The marks of the outline, of lyrics and of page breaks, at the start of a line.
+  { match: '^(#{1,6})[ \\u00a0]', in: ['action'], setBlock: 'section', attrs: { level: { group: 1, as: 'length' } } },
+  { match: '^=[ \\u00a0]', in: ['action'], setBlock: 'synopsis' },
+  { match: '^===', in: ['action'], setBlock: 'pageBreak', atEnd: true },
+  { match: '^~', in: ['action', 'dialogue'], setBlock: 'lyrics' },
+  // `#12#` at the end of a heading: its scene number.
+  { match: '[ \\u00a0]?#([0-9A-Za-z.-]+)#', in: ['sceneHeading'], setBlock: 'sceneHeading', attrs: { number: { group: 1 } }, atEnd: true },
+  { match: '\\[\\[([^\\[\\]]+)\\]\\]', mark: 'inlineNote', group: 1 },
+  { match: '/\\*([^*]+)\\*/', mark: 'inlineBoneyard', group: 1 },
 ] satisfies InputRule[];
 
 /** The command of an element: it can always run, so that its key is the editor's even where the block already is that element. */
-const elementCommand = (id: string, block: ScreenplayElement): CommandSpec => ({
+const elementCommand = (id: string, block: ScreenplayElement, label: string = block, attrs?: Attrs): CommandSpec => ({
   id,
-  label: block,
-  run: context => context.apply([{ op: 'setBlock', block }]) || context.is({ block }),
-  isActive: { block },
+  label,
+  run: context => context.apply([{ op: 'setBlock', block, ...(attrs ? { attrs } : {}) }]) || context.is({ block, ...(attrs ? { attrs } : {}) }),
+  isActive: { block, ...(attrs ? { attrs } : {}) },
+});
+
+/** The fields a title page usually has, by the id of their command. */
+const TITLE_FIELDS = { 'title': 'Title', 'credit': 'Credit', 'author': 'Author', 'source': 'Source', 'draft-date': 'Draft date', 'contact': 'Contact', 'copyright': 'Copyright' };
+
+const titleCommands = Object.entries(TITLE_FIELDS).map(([id, key]) => elementCommand(`title-${id}`, 'titleField', `title${key.replace(' d', 'D')}`, { key }));
+
+/** A page break after the caret, and a line to go on with after it. */
+const pageBreak: CommandSpec = {
+  id: 'page-break',
+  label: 'pageBreak',
+  run: context => {
+    if (!context.apply([{ op: 'insertNode', node: { type: 'pageBreak' } }])) return false;
+    // At the end of the document, the page break is selected: typing would replace it.
+    const { block, empty, to } = context.selection;
+    if (empty || block.type !== 'doc') return true;
+    return context.apply([
+      { op: 'replace', from: to, content: [{ type: 'action' }] },
+      { op: 'select', anchor: to + 1 },
+    ]);
+  },
+};
+
+/** Dual dialogue: the `^` of the character, on and off. */
+const dualDialogue: CommandSpec = {
+  id: 'dual-dialogue',
+  label: 'dualDialogue',
+  run: context => context.apply([{ op: 'setAttrs', attrs: { dual: !context.selection.block.attrs.dual } }]),
+  isEnabled: { block: 'character' },
+  isActive: { block: 'character', attrs: { dual: true } },
+};
+
+/** The number of a scene heading, asked for; an empty one takes it off. */
+const sceneNumber: CommandSpec = {
+  id: 'scene-number',
+  label: 'sceneNumber',
+  run: (context, args) =>
+    context.apply([
+      {
+        op: 'setAttrs',
+        attrs: {
+          number: String(args?.number ?? '')
+            .replace(/[^\p{L}\p{N}.-]+/gu, '')
+            .toUpperCase(),
+        },
+      },
+    ]),
+  isEnabled: { block: 'sceneHeading' },
+  prompt: { fields: [{ name: 'number', label: 'sceneNumberField', kind: 'text', from: { block: 'sceneHeading', attr: 'number' } }] },
+};
+
+/** The editor element, as far as printing needs it. */
+type PrintingHost = HTMLElement & { print?: (options: { paper: PaperSize }) => unknown };
+
+/** Printing on a paper, through the public `print()` of the editor the command runs in. */
+const printCommand = (paper: PaperSize, label: string): CommandSpec => ({
+  id: `print-${paper}`,
+  label,
+  run: context => {
+    const host = context.host as PrintingHost | undefined;
+    if (!host?.print) return false;
+    host.print({ paper });
+    return true;
+  },
 });
 
 const commands: CommandSpec[] = [
@@ -76,15 +181,31 @@ const commands: CommandSpec[] = [
   elementCommand('parenthetical', 'parenthetical'),
   elementCommand('dialogue', 'dialogue'),
   elementCommand('transition', 'transition'),
+  elementCommand('lyrics', 'lyrics'),
+  elementCommand('centered', 'centered'),
+  elementCommand('section-1', 'section', 'section1', { level: 1 }),
+  elementCommand('section-2', 'section', 'section2', { level: 2 }),
+  elementCommand('section-3', 'section', 'section3', { level: 3 }),
+  elementCommand('synopsis', 'synopsis'),
+  elementCommand('note', 'note'),
+  elementCommand('boneyard', 'boneyard'),
+  pageBreak,
+  ...titleCommands,
+  dualDialogue,
+  sceneNumber,
+  { id: 'inline-note', label: 'inlineNote', run: [{ op: 'toggleMark', mark: 'inlineNote' }] },
+  { id: 'inline-boneyard', label: 'inlineBoneyard', run: [{ op: 'toggleMark', mark: 'inlineBoneyard' }] },
   { id: 'bold', label: 'bold', run: [{ op: 'toggleMark', mark: 'bold' }] },
   { id: 'italic', label: 'italic', run: [{ op: 'toggleMark', mark: 'italic' }] },
   { id: 'underline', label: 'underline', run: [{ op: 'toggleMark', mark: 'underline' }] },
-  // Another line in the same element. Only action and dialogue have more than one: elsewhere the key is Enter.
+  printCommand('letter', 'printLetter'),
+  printCommand('a4', 'printA4'),
+  // Another line in the same element. Elsewhere the key is Enter.
   {
     id: 'hard-break',
     label: 'hardBreak',
     run: [{ op: 'insertNode', node: { type: 'hardBreak' } }],
-    isEnabled: context => context.is({ block: 'action' }) || context.is({ block: 'dialogue' }),
+    isEnabled: context => ['action', 'dialogue', 'lyrics', 'centered', 'note', 'titleField'].some(block => context.is({ block })),
   },
 ];
 
@@ -101,13 +222,39 @@ const keymap = {
   'Shift-Enter': 'hard-break',
 } satisfies KeyBindings;
 
+/** Buttons of a menu, by command. */
+const menu = (label: string, ids: readonly string[], icon?: string) => ({ label, ...(icon ? { icon } : {}), display: 'menu' as const, items: ids.map(command => ({ command })) });
+
 const toolbar = [
-  {
-    label: 'element',
-    icon: 'screenplay',
-    display: 'menu',
-    items: [{ command: 'scene-heading' }, { command: 'action' }, { command: 'character' }, { command: 'parenthetical' }, { command: 'dialogue' }, { command: 'transition' }],
-  },
+  menu(
+    'element',
+    [
+      'scene-heading',
+      'action',
+      'character',
+      'parenthetical',
+      'dialogue',
+      'transition',
+      'lyrics',
+      'centered',
+      'section-1',
+      'section-2',
+      'section-3',
+      'synopsis',
+      'note',
+      'boneyard',
+      'page-break',
+      'dual-dialogue',
+      'scene-number',
+      'inline-note',
+      'inline-boneyard',
+    ],
+    'screenplay',
+  ),
+  menu(
+    'titlePage',
+    titleCommands.map(command => command.id),
+  ),
   'separator',
   {
     label: 'formatting',
@@ -121,6 +268,7 @@ const toolbar = [
   { command: 'undo', icon: 'undo' },
   { command: 'redo', icon: 'redo' },
   { command: 'toggle-source', icon: 'source-code' },
+  menu('print', ['print-letter', 'print-a4']),
 ] satisfies ToolbarItem[];
 
 const labels = {
@@ -131,6 +279,36 @@ const labels = {
   parenthetical: 'Parenthetical',
   dialogue: 'Dialogue',
   transition: 'Transition',
+  lyrics: 'Lyrics',
+  centered: 'Centered',
+  section: 'Section',
+  section1: 'Section',
+  section2: 'Subsection',
+  section3: 'Sub-subsection',
+  synopsis: 'Synopsis',
+  note: 'Note',
+  boneyard: 'Omitted',
+  pageBreak: 'Page break',
+  titleField: 'Title page field',
+  titlePage: 'Title page',
+  titleTitle: 'Title',
+  titleCredit: 'Credit',
+  titleAuthor: 'Author',
+  titleSource: 'Source',
+  titleDraftDate: 'Draft date',
+  titleContact: 'Contact',
+  titleCopyright: 'Copyright',
+  dualDialogue: 'Dual dialogue',
+  sceneNumber: 'Scene number…',
+  sceneNumberField: 'Scene number',
+  inlineNote: 'Inline note',
+  inlineBoneyard: 'Omit selection',
+  print: 'Print…',
+  printLetter: 'US Letter',
+  printA4: 'A4',
+  // Printed where a speech goes on over a page.
+  more: '(MORE)',
+  continued: "(CONT'D)",
   bold: 'Bold',
   italic: 'Italic',
   underline: 'Underline',
@@ -152,6 +330,7 @@ export const screenplay = {
   inputRules,
   toolbar,
   labels,
+  print: printScreenplay,
   // Copying gives Fountain (and HTML for other applications). A paste is read as Fountain: the HTML does not say which element is which.
   clipboard: {
     write: { 'text/plain': 'source', 'text/html': 'html' },

@@ -1,11 +1,10 @@
 // The behaviours of a text type (`TextTypeBehaviors`, data): where Enter and Tab lead from a block (`blockFlow`), and the
 // blocks whose text is in capitals (`uppercase`).
 
-import { setBlockType } from 'prosemirror-commands';
 import { isHistoryTransaction } from 'prosemirror-history';
 import { keydownHandler } from 'prosemirror-keymap';
 import type { Node, Schema } from 'prosemirror-model';
-import { Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
+import { AllSelection, Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
 import { ReplaceAroundStep, canSplit } from 'prosemirror-transform';
 import type { EditorView } from 'prosemirror-view';
@@ -130,22 +129,45 @@ export const capitalsPlugin = (names: readonly string[]): Plugin => {
 /** Whether Tab is the editor's in a type: one of its blocks changes on Tab or Shift-Tab. */
 export const usesTab = (flow: Readonly<Record<string, BlockFlow>> | undefined): boolean => Object.values(flow ?? {}).some(entry => !!(entry.tab || entry.shiftTab));
 
-/** Enter: an empty block changes type, the end of a block starts one of the next type; elsewhere, what Enter does. */
+/**
+ * Enter at a caret of a block that has a flow: an empty block changes type, the end of a block starts one of the next type, the
+ * start of a block gets an empty one of its own kind before it (so that no block of another type comes between a character and
+ * what it says), and elsewhere the block is split in two of its kind.
+ */
+const flowAt = (schema: Schema, flow: Readonly<Record<string, BlockFlow>>, tr: Transaction): boolean => {
+  const { $from } = tr.selection;
+  const entry = flow[$from.parent.type.name];
+  if (!entry) return false;
+  const size = $from.parent.content.size;
+  const name = size ? entry.enter : entry.enterEmpty;
+  const type = name ? schema.nodes[name] : undefined;
+  if (!type) return false;
+  if (!size) {
+    tr.setBlockType($from.pos, $from.pos, type);
+    return true;
+  }
+  if ($from.parentOffset === 0) {
+    const empty = $from.parent.type.createAndFill();
+    if (!empty || !$from.node(-1).canReplaceWith($from.index(-1), $from.index(-1), empty.type)) return false;
+    tr.insert($from.before(), empty);
+    return true;
+  }
+  const after = $from.parentOffset === size ? [{ type }] : undefined;
+  if (!canSplit(tr.doc, $from.pos, 1, after)) return false;
+  tr.split($from.pos, 1, after);
+  return true;
+};
+
+/** Enter: with a selection in the text, it is deleted first, then Enter is what it is at the caret left. */
 const enter =
   (schema: Schema, flow: Readonly<Record<string, BlockFlow>>): Command =>
   (state, dispatch) => {
     const { selection } = state;
-    if (!(selection instanceof TextSelection) || !selection.empty) return false;
-    const { $from } = selection;
-    const entry = flow[$from.parent.type.name];
-    if (!entry) return false;
-    const size = $from.parent.content.size;
-    const name = size ? entry.enter : entry.enterEmpty;
-    const type = name ? schema.nodes[name] : undefined;
-    if (!type) return false;
-    if (!size) return setBlockType(type)(state, dispatch && (tr => dispatch(tr.scrollIntoView())));
-    if ($from.parentOffset !== size || !canSplit(state.doc, $from.pos, 1, [{ type }])) return false;
-    dispatch?.(state.tr.split($from.pos, 1, [{ type }]).scrollIntoView());
+    if (!(selection instanceof TextSelection || selection instanceof AllSelection) || (selection instanceof TextSelection && !flow[selection.$from.parent.type.name])) return false;
+    const tr = state.tr;
+    if (!selection.empty) tr.deleteSelection();
+    if (!flowAt(schema, flow, tr)) return false;
+    dispatch?.(tr.scrollIntoView());
     return true;
   };
 

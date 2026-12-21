@@ -59,7 +59,7 @@ describe('compileSchema', () => {
       return element.outerHTML;
     };
     expect(render(markdown, { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'T', marks: [{ type: 'bold' }] }] })).toBe('<h3><strong>T</strong></h3>');
-    expect(render(screenplay, { type: 'sceneHeading', content: [{ type: 'text', text: 'INT.' }] })).toMatch(/^<(div|p|h\d) class="[^"]*">INT.<\/\1>$/);
+    expect(render(screenplay, { type: 'sceneHeading', content: [{ type: 'text', text: 'INT.' }] })).toMatch(/^<(div|p|h\d)( data-number)? class="[^"]*">INT.<\/\1>$/);
     const custom = { ...plain, schema: { blocks: { paragraph: {}, aside: { content: 'paragraph+' } } } } satisfies TextType;
     expect(render(custom, { type: 'aside', content: [{ type: 'paragraph' }] })).toBe('<div class="km-block-aside"><p></p></div>');
   });

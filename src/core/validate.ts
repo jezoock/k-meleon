@@ -338,10 +338,13 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
       if (typeof field.label !== 'string' || !field.label) report(`${at}.label`, 'is missing. Give a label key (url, title).');
       if (field.kind !== 'url' && field.kind !== 'text') report(`${at}.kind`, `"${String(field.kind)}" is not a kind of field. Use 'url' or 'text'.`);
       const from = field.from as Data | undefined;
-      if (from && node(`${at}.from.mark`, 'mark', from.mark)) {
-        const attr = (from.attr ?? field.name) as string;
-        if (!has(marks[from.mark as string].attrs ?? {}, attr))
-          report(`${at}.from`, `the mark "${String(from.mark)}" has no attribute "${attr}". Name one of its attributes in "attr".`);
+      if (from) {
+        const kind = 'block' in from ? 'block' : 'mark';
+        if (node(`${at}.from.${kind}`, kind, from[kind])) {
+          const attr = (from.attr ?? field.name) as string;
+          if (!has(specsOf[kind][from[kind] as string].attrs ?? {}, attr))
+            report(`${at}.from`, `the ${kind} "${String(from[kind])}" has no attribute "${attr}". Name one of its attributes in "attr".`);
+        }
       }
     });
     const remove = prompt.remove as Data | undefined;
@@ -401,6 +404,8 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
       item.items.forEach((child, j) => button(`${path}.items[${j}]`, child));
     });
   });
+
+  if (type.print !== undefined && typeof type.print !== 'function') report('print', 'is not a function. Give a printer (document, options, context), or remove it.');
 
   // Behaviours, highlighting, labels, clipboard.
   guard('behaviors', () => {

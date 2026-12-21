@@ -11,6 +11,8 @@ import type {
   EditorMode,
   KmDocument,
   ModeChangeDetail,
+  PrintOptions,
+  PrintPreview,
   PromptDetail,
   SelectionChangeDetail,
   SelectionInfo,
@@ -44,6 +46,7 @@ import {
   setFormValue,
   setValueMissing,
 } from './form';
+import { PrintJob, renderPrint } from './print';
 import { placePrompt, readPromptValues } from './prompt';
 import type { Box, Viewport } from './prompt';
 
@@ -117,6 +120,8 @@ export class KmEditor {
   private richEngine: EditorEngine | undefined;
   /** The engine of the source view (the internal text type of one raw block), while it is open. */
   private sourceEngine: EditorEngine | undefined;
+  /** The pages being printed, if any. */
+  private readonly printJob = new PrintJob();
   /** The element the engine's editable element is mounted in (`.km-editor__surface`). */
   private surface: HTMLElement | undefined;
 
@@ -345,6 +350,7 @@ export class KmEditor {
     }
     this.focusSession = undefined;
     this.closePrompt(false);
+    this.printJob.end();
     this.engine?.unmount();
   }
 
@@ -884,6 +890,37 @@ export class KmEditor {
     const same = target === source;
     const { document: converted, losses } = same ? { document, losses: [] as ContentLoss[] } : convertDocument(source, target, document);
     return { document: converted, report: { from: source.name, to: target.name, lossless: losses.length === 0, losses, applied: false } };
+  }
+
+  /**
+   * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print
+   * dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the
+   * content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed.
+   */
+  @Method()
+  async print(options: PrintOptions = {}): Promise<boolean> {
+    const preview = await this.printLayout(options);
+    if (!preview) return false;
+    const document = this.hostContainer.ownerDocument;
+    const font = document.defaultView?.getComputedStyle(this.hostContainer).getPropertyValue('--km-screenplay-font') ?? '';
+    await this.printJob.print(document, preview.fragment, preview.css, { '--km-screenplay-font': font.trim() });
+    return true;
+  }
+
+  /**
+   * The pages `print()` would print, for a host with its own preview or its own way to print: the layout as data, its
+   * stylesheet (`css`, with its `@page` rule) and its elements (`fragment`: classes and text only). `null` for a type that
+   * cannot be printed.
+   */
+  @Method()
+  async printLayout(options: PrintOptions = {}): Promise<PrintPreview | null> {
+    const engine = this.ensureEngine();
+    const printer = this.activeType.print;
+    if (!printer) return null;
+    // In the source view, what is printed is the typed text, read in the syntax of the type.
+    const content = this.sourceEngine ? (this.richEngine as EditorEngine).parseValue(engine.getValue()) : engine.getDocument();
+    const layout = printer(content, options ?? {}, { label: key => this.labelText(key, humanize(key)) });
+    return { ...layout, fragment: renderPrint(this.hostContainer.ownerDocument, layout) };
   }
 
   //#endregion

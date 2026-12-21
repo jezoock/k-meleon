@@ -70,8 +70,11 @@ export interface PromptField {
   kind: PromptFieldKind;
   /** The command cannot run without a value. Default `false`: an empty value leaves the argument out. */
   required?: boolean;
-  /** Where the current value comes from when the selection is in the mark: the attribute `attr` (default `name`) of the mark. */
-  from?: { mark: string; attr?: string };
+  /**
+   * Where the current value comes from: the attribute `attr` (default `name`) of the mark, when the selection is in it, or
+   * of the selected textblock, when it is of this block type.
+   */
+  from?: { mark: string; attr?: string } | { block: string; attr?: string };
 }
 
 /**

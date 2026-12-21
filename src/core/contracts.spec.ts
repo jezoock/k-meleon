@@ -34,8 +34,10 @@ describe('the text type fixtures', () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it('give the screenplay a transition for Enter from every element', () => {
-    expect(Object.keys(screenplay.behaviors.blockFlow).sort()).toEqual(Object.keys(screenplay.schema.blocks).sort());
+  it('give the screenplay a transition from every element with text', () => {
+    // A page break has no text: the caret is never in it.
+    const textblocks = Object.keys(screenplay.schema.blocks).filter(name => name !== 'pageBreak');
+    expect(Object.keys(screenplay.behaviors.blockFlow).sort()).toEqual(textblocks.sort());
   });
 });
 
