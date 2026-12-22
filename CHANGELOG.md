@@ -18,6 +18,8 @@ All notable changes to this project are documented in this file. The format foll
 - Markdown keeps soft line breaks: a paragraph wrapped over several lines stays wrapped after an edit, the rich view shows its lines with a faint mark, and a soft break is a space in copied HTML and converted documents ([docs/types/markdown.md](docs/types/markdown.md#soft-line-breaks), KM-26). A value read from Markdown now holds `softBreak` atoms where it held spaces.
 - Automatic capitals (`behaviors.uppercase`) apply to what the user writes, by typing or pasting, and to a block the user turns into one: the text that `apply()` or a command inserts keeps its case (KM-25).
 - Screenplay: the `lyrics` block has an attribute `inSpeech` (default `true`); lyrics with `inSpeech: false` that end a speech are written after a blank line, and printed apart from it (KM-25).
+- Faster: a keystroke in a large document writes the value again only for the blocks the edit changed (types of the declarative syntax without a codec: Markdown, plain text), about 15 times faster on a document of 330 KB; the declarative syntax reads and writes about twice as fast (the inline writer compares compact signatures, scans text between delimiters by a lookup table, and skips block rules that cannot start at a line); the same values and documents as before ([docs/performance.md](docs/performance.md), `npm run bench`, KM-29).
+- The growth tests time the two sizes in turn, and their timeouts are 20 s (KM-29).
 
 ### Fixed
 
