@@ -600,14 +600,29 @@ const minimum = (unit: Exclude<Unit, { kind: 'break' }>, linesPerPage: number): 
 };
 
 const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: string): ScreenplayPage[] => {
+  // A transition does not start a page: what is before it keeps room for it (and for those that follow it) after its last lines.
+  const tails = new Array<number>(units.length).fill(0);
+  let following = 0;
+  for (let i = units.length - 1; i >= 0; i--) {
+    const unit = units[i];
+    if (unit.kind === 'transition') following += unit.space + unit.lines.length;
+    else {
+      tails[i] = following;
+      following = 0;
+    }
+  }
   // The lines a unit needs where it starts: a scene heading takes the start of what follows it with it.
   const keep = new Array<number>(units.length).fill(0);
   for (let i = units.length - 1; i >= 0; i--) {
     const unit = units[i];
     if (unit.kind === 'break') continue;
     const next = units[i + 1];
-    if (unit.kind !== 'heading') keep[i] = minimum(unit, linesPerPage);
-    else {
+    if (unit.kind !== 'heading') {
+      const least = minimum(unit, linesPerPage);
+      const whole = unit.kind === 'speech' ? unit.cue.length + unit.said.length : unit.lines.length;
+      // A unit that is not split takes the transition after it with it.
+      keep[i] = least >= whole && least + tails[i] <= linesPerPage ? least + tails[i] : least;
+    } else {
       const together = unit.lines.length + (next && next.kind !== 'break' ? next.space + keep[i + 1] : 0);
       keep[i] = together <= linesPerPage ? together : unit.lines.length;
     }
@@ -639,7 +654,7 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
       // Once per page the speech takes.
       for (;;) {
         const room = linesPerPage - page.length - spaceFor(space) - head.length;
-        if (said.length - from <= room) {
+        if (said.length - from + tails[index] <= room) {
           put([...head, ...said.slice(from).map(entry => entry.line)], space);
           return;
         }
@@ -648,6 +663,10 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
           if (page.length) {
             turn();
             continue;
+          }
+          if (said.length - from <= room) {
+            put([...head, ...said.slice(from).map(entry => entry.line)], space);
+            return;
           }
           // No right split in a whole page: it is cut at its foot.
           count = Math.max(1, Math.min(room - 1, said.length - from - 1));
@@ -664,7 +683,8 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
     for (;;) {
       const room = linesPerPage - page.length - spaceFor(space);
       const rest = lines.length - from;
-      if (rest <= room) {
+      // With room for the transition that follows, or the last lines go on with it.
+      if (rest + tails[index] <= room) {
         put(lines.slice(from), space);
         return;
       }
@@ -675,6 +695,10 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
         if (page.length) {
           turn();
           continue;
+        }
+        if (rest <= room) {
+          put(lines.slice(from), space);
+          return;
         }
       }
       let count = Math.max(1, most);

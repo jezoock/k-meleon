@@ -202,6 +202,45 @@ describe('page breaks', () => {
     expect(textOf(paginate(`${actions(26)}\nmore\n\na\nb\nc\nd`)[1])).toEqual(['a', 'b', 'c', 'd']);
   });
 
+  it('does not start a page with a transition: the last lines before it go with it', () => {
+    const transition = `${spaces(53)}CUT TO:`;
+    // A block too short to be split goes whole.
+    expect(textOf(paginate(`${actions(27)}\n\nCUT TO:`)[1])).toEqual(['Line 27.', '', transition]);
+    // Action leaves two lines at least on each side.
+    const pages = paginate(`${actions(24)}\n\na\nb\nc\nd\ne\nf\n\nCUT TO:`);
+    expect(textOf(pages[0]).slice(-2)).toEqual(['c', 'd']);
+    expect(textOf(pages[1])).toEqual(['e', 'f', '', transition]);
+    // A speech is split with (MORE) and (CONT’D), or goes whole.
+    const split = paginate(`${actions(24)}\n\n${speech(5)}\n\nCUT TO:`);
+    expect(textOf(split[0]).slice(-2)).toEqual([`${spaces(10)}Words 3.`, `${spaces(22)}(MORE)`]);
+    expect(textOf(split[1])).toEqual([`${spaces(22)}BOB (CONT'D)`, `${spaces(10)}Words 4.`, `${spaces(10)}Words 5.`, '', transition]);
+    expect(textOf(paginate(`${actions(25)}\n\n${speech(3)}\n\nCUT TO:`)[1])).toEqual([`${spaces(22)}BOB`, ...[1, 2, 3].map(i => `${spaces(10)}Words ${i}.`), '', transition]);
+  });
+
+  it('keeps the other rules with a transition', () => {
+    const transition = `${spaces(53)}CUT TO:`;
+    // The heading goes with the block that goes with the transition; two transitions go together.
+    expect(textOf(paginate(`${actions(25)}\n\nINT. A\n\nShe leaves.\n\nCUT TO:`)[1])).toEqual(['INT. A', '', 'She leaves.', '', transition]);
+    expect(textOf(paginate(`${actions(26)}\n\nCUT TO:\n\nCUT TO:`)[1])).toEqual(['Line 26.', '', transition, '', transition]);
+    // Dual dialogue goes whole.
+    expect(textOf(paginate(`${actions(25)}\n\nBRICK\nOne.\nTwo.\n\nSTEEL ^\nHi.\n\nCUT TO:`)[1]).at(-1)).toBe(transition);
+    expect(textOf(paginate(`${actions(25)}\n\nBRICK\nOne.\nTwo.\n\nSTEEL ^\nHi.\n\nCUT TO:`)[1])[0]).toBe(`${spaces(7)}BRICK${spaces(26)}STEEL`);
+    // After a forced page break, a transition is where it was put.
+    expect(all(paginate('A.\n\n===\n\nCUT TO:'))).toEqual([['A.'], [transition]]);
+  });
+
+  it('never starts a page with a transition, whatever comes before it', () => {
+    const transition = `${spaces(53)}CUT TO:`;
+    const units = ['a.', 'a.\nb.\nc.\nd.\ne.', 'INT. A', 'BOB\nHi.', `BOB\n${'Words.\n'.repeat(9)}(beat)\nMore.`, 'x.\n'.repeat(60).trimEnd()];
+    for (let shift = 0; shift < 60; shift++) {
+      const source = Array.from({ length: 40 }, (_, i) => `${units[(i * 7 + shift) % units.length]}${i % 3 ? '' : '\n\nCUT TO:'}`).join('\n\n');
+      for (const page of paginate(source)) {
+        expect(textOf(page)[0], `shift ${shift}`).not.toBe(transition);
+        expect(page.lines.length).toBeLessThanOrEqual(54);
+      }
+    }
+  });
+
   it('splits an element longer than a page', () => {
     const dialogue = paginate(speech(200));
     expect(dialogue.every(page => page.lines.length <= 54)).toBe(true);
@@ -342,6 +381,7 @@ describe('growth', () => {
     ['one very long line of wide characters', (size: number) => '漢\u{1F600}e\u0301'.repeat(size)],
     ['one very long cue', (size: number) => `@${'A '.repeat(size)}\nx`],
     ['parentheticals', (size: number) => `BOB\n${'(a)\n'.repeat(size)}`],
+    ['transitions in a row', (size: number) => `A.\n\n${'CUT TO:\n\n'.repeat(size)}`],
     ['headings in a row', (size: number) => 'INT. A\n\n'.repeat(size)],
     ['dual dialogues', (size: number) => 'A\nx\n\nB ^\ny\n\n'.repeat(size)],
     ['literal note openings', (size: number) => `\\[[a\n`.repeat(size)],
