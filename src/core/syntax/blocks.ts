@@ -497,17 +497,28 @@ export class TextReader {
         at = end = probe;
       }
     }
-    // A checkbox before text (not before block syntax): its marker is not part of the content.
-    let box = rule.checkbox?.read.exec(lines[0]) ?? null;
-    if (box) {
-      const rest = lines[0].slice(box[0].length);
-      if (rest.trim() && this.startsBlock(rest, 0, depth + 1, false) !== -1) box = null;
-      else lines[0] = rest;
-    }
+    // The marker of a checkbox is not part of the content.
+    const box = rule.checkbox ? this.checkboxAt(rule.checkbox, lines, depth) : null;
+    if (box) lines[0] = lines[0].slice(box[0].length);
     const found: Found | undefined = rule.container?.tightness ? { spaced: false } : undefined;
     const content = this.readBlocks(lines.join('\n'), rule.separator, depth + 1, found);
     if (box && rule.checkbox) this.addCheckbox(rule.checkbox.attr, box, lines[0], attrs, content);
     return { drafts: [{ type: rule.block, attrs, content }], end, spaced: found?.spaced, open: found?.open };
+  }
+
+  /**
+   * The marker of a checkbox at the start of the lines of a block's content, or `null`. It is followed by a space or a tab,
+   * or by a line end that the paragraph goes on after (GFM counts it as whitespace), and it comes before text, not before
+   * block syntax.
+   */
+  checkboxAt(checkbox: NonNullable<CompiledPrefixRule['checkbox']>, lines: readonly string[], depth: number): RegExpExecArray | null {
+    const match = checkbox.read.exec(lines[0]);
+    if (!match) return null;
+    const rest = lines[0].slice(match[0].length);
+    if (rest.trim()) return this.startsBlock(rest, 0, depth + 1, false) === -1 ? match : null;
+    if (match[0] !== match[0].trimEnd()) return match;
+    const next = lines[1];
+    return next?.trim() && this.startsBlock(next, 0, depth + 1) === -1 && !this.isUnderline(next) ? match : null;
   }
 
   /**
@@ -966,7 +977,7 @@ export class TextWriter {
       if (inline) lines[0] = marker + lines[0];
       else if (lines.length === 1 && !lines[0].trim()) lines[0] = marker;
       else lines.unshift(marker);
-    } else if (checkbox && this.syntax.escapes.text.prefix && checkbox.read.test(lines[0])) lines[0] = this.syntax.escapes.text.prefix + lines[0];
+    } else if (checkbox && this.syntax.escapes.text.prefix && this.reader.checkboxAt(checkbox, lines, depth)) lines[0] = this.syntax.escapes.text.prefix + lines[0];
     // A line block that would read as one after the prefix (`- ---`) is another form of the line (`- ***`).
     lines[0] = this.lineAfter(prefix, lines[0]);
     const continuation = rule.indentToContent ? ' '.repeat(prefix.length) : (rule.continuation ?? '');

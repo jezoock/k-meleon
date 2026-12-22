@@ -85,7 +85,7 @@ export interface CompiledPrefixRule extends CompiledRuleBase {
   separator: CompiledSeparator;
   checkbox?: {
     attr: string;
-    /** A marker and the spaces after it, at the start of the content (group 1: a checked one). */
+    /** A marker and the spaces after it, if any, at the start of the first line of the content (group 1: a checked one). */
     read: RegExp;
     unchecked: string;
     checked: string;
@@ -524,7 +524,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           if (forms.flat().some(marker => !marker || marker !== marker.trim() || marker.includes('\n')))
             fail('a checkbox marker must not be empty, or start or end with whitespace');
           const [first, second] = forms.map(markers => markers.map(escapeRegExp).join('|'));
-          checkbox = { attr, unchecked, checked, read: new RegExp(`^(?:(${first})|(?:${second}))[ \\t]+`) };
+          checkbox = { attr, unchecked, checked, read: new RegExp(`^(?:(${first})|(?:${second}))(?=[ \\t]|$)[ \\t]*`) };
         }
         if (rule.indentToContent && content !== 'blocks') fail('indentToContent needs block content');
         if (rule.lazy && content !== 'blocks') fail('lazy needs block content');

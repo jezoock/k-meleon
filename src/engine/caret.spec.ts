@@ -60,6 +60,7 @@ describe('the caret, between the source and the rich view', () => {
     '- [x] |x\n- [X] X',
     '1. [x] 1| x\n2. [ ] x',
     '- [ ] |a',
+    '- [x]\n  o|n the next line',
     'one|\ntwo\nthree',
     'one\n|two\nthree',
     'one\ntwo\nthr|ee',

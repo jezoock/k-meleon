@@ -68,6 +68,10 @@ describe('reading and writing task lists', () => {
     ['- [ ] ', [false]],
     ['- [x] \n  - b', [true, null]],
     ['- [x] \n  ```\n  code\n  ```', [true]],
+    // A line end is whitespace after a marker too: the text starts on the next line.
+    ['- [ ]\n  text', [false]],
+    ['- [x]\nlazy', [true]],
+    ['1. [x]\n   a\n   b\n2. c', [true, null]],
   ])('reads %j as a task, and writes it stably', (source, expected) => {
     const document = read(source);
     expect(states(document.content)).toEqual(expected);
@@ -81,6 +85,12 @@ describe('reading and writing task lists', () => {
     '- [ x] a',
     '- [x]a',
     '- [ ]',
+    '- [ ]\n- b',
+    '- [ ]\n\n  text',
+    '- [ ]\n  - b',
+    '- [ ]\n  # h',
+    '- [ ]\n  ===',
+    '- [ ]\n  ```\n  c\n  ```',
     '- [y] a',
     '- [-] a',
     '[ ] a',
@@ -112,6 +122,18 @@ describe('reading and writing task lists', () => {
   it('writes [ ] and [x], a capital X as x', () => {
     expect(write(read('- [X] a\n-  [ ]  b'))).toBe('- [x] a\n- [ ] b');
     expect(write(read('2) [x] a'))).toBe('2. [x] a');
+  });
+
+  it('reads the text after a marker on its own line as the text of the task', () => {
+    expect(read('- [ ]\n  text')).toEqual(list(item(false, paragraph('text'))));
+    expect(write(read('- [ ]\n  text'))).toBe('- [ ] text');
+  });
+
+  it('escapes a marker on its own line in a plain item, where the text goes on', () => {
+    const document = list(item(null, { type: 'paragraph', content: [text('[x]'), { type: 'softBreak' }, text('a')] }));
+    expect(write(document)).toBe('- \\[x]\n  a');
+    expect(read(write(document))).toEqual(document);
+    expect(write(list(item(null, paragraph('[x]'))))).toBe('- [x]');
   });
 
   it('escapes the text of a plain item that would read as a marker', () => {
