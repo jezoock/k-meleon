@@ -17,12 +17,12 @@ describe('capitals', () => {
     expect(toCapitals('straße élan ﬁn').length).toBe('straße élan ﬁn'.length);
   });
 
-  it('puts in capitals what is inserted into a character, and a block turned into one', () => {
+  it('puts in capitals a block turned into a character, not what code inserts into it', () => {
     const engine = create('words');
     engine.exec('character');
     expect(texts(engine.getDocument())).toEqual(['character: WORDS']);
     engine.apply([{ op: 'insertText', text: 'more ' }]);
-    expect(engine.getValue()).toBe('@MORE WORDS');
+    expect(engine.getValue()).toBe('@more WORDS');
     expect(engine.undo()).toBe(true);
     expect(engine.undo()).toBe(true);
     expect(engine.getValue()).toBe('words');
@@ -39,6 +39,15 @@ describe('capitals', () => {
     expect(engine.getValue()).toBe('@McCLANE\nHi.');
     engine.redo();
     expect(engine.getValue()).toBe('@McGee\nYo.');
+  });
+
+  it('keeps the case of a block that code turns into a character, and of a value', () => {
+    const engine = create('words');
+    engine.apply([{ op: 'setBlock', block: 'character' }]);
+    expect(engine.getValue()).toBe('@words');
+    engine.apply([{ op: 'replace', content: [{ type: 'text', text: ' McGee' }] }]);
+    expect(engine.getValue()).toContain('McGee');
+    expect(create('@McCLANE\nHi.').getValue()).toBe('@McCLANE\nHi.');
   });
 
   it('keeps the marks', () => {

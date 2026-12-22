@@ -107,6 +107,17 @@ describe('the screenplay type in a browser', () => {
     expect(blocks(editor)).toEqual(['action: plain words']);
   });
 
+  it('capitalizes a pasted cue, a paste being writing', async () => {
+    const editor = await screenplayEditor('@McCLANE\nHi.');
+    paste(editor, { 'text/plain': 'x' });
+    expect(blocks(editor)).toEqual(['character: McCLANE', 'dialogue: Hi.x']);
+    editor.value = '';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    paste(editor, { 'text/plain': '@McCLANE\nHi.' });
+    expect(blocks(editor)).toEqual(['character: MCCLANE', 'dialogue: Hi.']);
+  });
+
   it('keeps the case of a value set from code', async () => {
     const editor = await screenplayEditor('@McCLANE\nHi.');
     expect(blocks(editor)).toEqual(['character: McCLANE', 'dialogue: Hi.']);

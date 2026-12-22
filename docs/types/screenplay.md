@@ -116,7 +116,11 @@ In the middle of a block, Enter splits it in two of the same element. **At the s
 
 Backspace right after a conversion undoes it.
 
-**Capitals.** Scene headings, characters and transitions are in capitals: what you type or paste into one, and the text of a block you turn into one, is stored in capitals (`behaviors.uppercase`), not only shown so. Turning it back into action keeps the capitals (undo restores the text). A value that is read, or set by code, keeps its case: `McCLANE` stays `@McCLANE`. `ß` becomes `ẞ`.
+**Capitals.** Scene headings, characters and transitions are in capitals as you write them: what you **type**, **paste** or drop into one, and the text of a block you turn into one (Tab, a shortcut, the picker, an input rule), is stored in capitals (`behaviors.uppercase`), not only shown so. Turning it back into action keeps the capitals (undo restores the text). `ß` becomes `ẞ`.
+
+A paste counts as writing, as in screenwriting software, which capitalizes a pasted cue: a `McCLANE` pasted into a cue (or a `@McCLANE` pasted as Fountain) becomes `MCCLANE`.
+
+What **code** writes keeps its case: the `value` and `setValue()`, `setDocument()`, `apply()` (`insertText`, `replace`, `setBlock`…) and the text a command inserts. `McCLANE` stays `@McCLANE`. A command run by `exec()` that turns a block into one of these capitalizes it, as the same command from the toolbar does.
 
 ## Keys
 

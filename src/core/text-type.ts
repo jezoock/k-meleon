@@ -88,8 +88,8 @@ export interface TextTypeBehaviors {
   blockFlow?: Readonly<Record<string, BlockFlow>>;
   /**
    * Blocks whose text is in capitals (screenplay scene headings, characters, transitions): what the user types or pastes
-   * into one, and the text of a block the user turns into one, is stored in capitals. A value read by the type, and a change
-   * from code, keep their case.
+   * into one, and the text of a block the user turns into one (by a key or a command), is stored in capitals. A value read by
+   * the type, what code writes (`apply()`), and the text a command inserts keep their case.
    */
   uppercase?: readonly string[];
   /** Tab and Shift-Tab indent and outdent lines by `unit`; with `auto`, Enter keeps the indentation (code). */
