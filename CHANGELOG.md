@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+The screenplay release. The `screenplay` text type edits Fountain like screenwriting software and prints on A4 or US Letter with the layout of the trade. A French label table, an exact caret between the rich view and the source view, and links without a selection consolidate V1.
+
 ### Added
 
 - The `screenplay` text type (`k-meleon/types/screenplay`, built in in the lazy build): a screenplay whose value is Fountain, with the Enter and Tab flow of screenwriting software, automatic capitals, an element picker, and Escape then Tab to leave the editor ([docs/types/screenplay.md](docs/types/screenplay.md)).
@@ -95,5 +99,6 @@ First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit pl
 - Long toolbar button labels no longer widen the page on narrow screens (KM-15).
 - The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).
 
-[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jezoock/k-meleon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jezoock/k-meleon/releases/tag/v0.1.0
