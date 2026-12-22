@@ -66,12 +66,22 @@ interface CompiledRuleBase {
   readOnly: boolean;
 }
 
+/**
+ * What the first code unit of a match must be, as the regular expression of a form says: one code unit (its literal start),
+ * `'digit'` (it starts with `{n}`), or `null` (anything: it starts with another placeholder). Readers test it before the
+ * expression, which most lines do not match.
+ */
+export type FirstUnit = number | 'digit' | null;
+
+/** Whether a code unit can start a match of a form (`FirstUnit`). */
+export const canStart = (first: FirstUnit, unit: number): boolean => first === null || (first === 'digit' ? unit >= 0x30 && unit <= 0x39 : unit === first);
+
 export interface CompiledPrefixRule extends CompiledRuleBase {
   kind: 'prefix';
   rule: PrefixBlockRule;
   block: string;
   /** The forms read, the written one first: a sticky regular expression at a line start (its groups: `repeat`, `n`, then `v0`, `v1`… for `placeholders`), and the template. */
-  forms: { regex: RegExp; template: CompiledTemplate; placeholders: string[] }[];
+  forms: { regex: RegExp; template: CompiledTemplate; placeholders: string[]; first: FirstUnit }[];
   repeat?: { attr: string; char: string; min: number; max: number };
   content: 'inline' | 'blocks';
   continuation?: string;
@@ -476,7 +486,9 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           const trimmed = prefix.replace(/[ \t]+$/, '');
           const trailing = prefix.slice(trimmed.length);
           const { source, placeholders } = prefixSource(trimmed, repeat && trimmed.startsWith(repeat.char) ? repeat : undefined);
-          return { regex: new RegExp(source + (trailing ? `(?:${escapeRegExp(trailing)}|(?=\\n|$))` : ''), 'yu'), template: compiled, placeholders };
+          // The expression starts with the literal text of the prefix, or with its first placeholder (`{n}`: digits).
+          const first: FirstUnit = trimmed.startsWith('{n}') ? 'digit' : /^\{[A-Za-z][\w-]*\}/.test(trimmed) ? null : trimmed.charCodeAt(0);
+          return { regex: new RegExp(source + (trailing ? `(?:${escapeRegExp(trailing)}|(?=\\n|$))` : ''), 'yu'), template: compiled, placeholders, first };
         });
         let container: CompiledPrefixRule['container'];
         if (rule.container) {

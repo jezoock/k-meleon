@@ -764,7 +764,7 @@ const cleanSoftBreaks = (writer: Writer, pieces: Piece[]): Piece[] => {
   const raw = (mark: KmMark) => !!writer.syntaxOf(mark)?.raw;
   // Text whose spaces may go: not that of a raw span, which is written as it is.
   const trimmable = (piece: Piece | undefined): piece is Piece => !!piece && piece.node.type === 'text' && !piece.marks.some(raw);
-  const withText = (piece: Piece, text: string): Piece => ({ ...piece, node: { ...(piece.node as KmTextNode), text } });
+  const withText = (piece: Piece, text: string): Piece => (text === (piece.node as KmTextNode).text ? piece : { ...piece, node: { ...(piece.node as KmTextNode), text } });
   const out: Piece[] = [];
   for (const piece of pieces) {
     const last = () => out[out.length - 1];
@@ -779,7 +779,7 @@ const cleanSoftBreaks = (writer: Writer, pieces: Piece[]): Piece[] => {
       }
       const previous = last();
       if (!previous || (previous.node.type !== 'text' && writer.atomText(previous.node).text.includes('\n'))) continue;
-      out.push({ ...piece, marks: piece.marks.filter(mark => !raw(mark)) });
+      out.push(piece.marks.some(raw) ? { ...piece, marks: piece.marks.filter(mark => !raw(mark)) } : piece);
       continue;
     }
     if (trimLines && trimmable(piece) && last() && isSoft(last())) {
@@ -972,6 +972,16 @@ interface Signature {
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
+/** The entry of an atom: U+FFFC, its name and its attributes (an atom without attributes, by name: they are most of them). */
+const bareAtoms = new Map<string, string>();
+const atomItem = (node: KmNode): string => {
+  const attrs = (node as { attrs?: Attrs }).attrs;
+  if (attrs) return `\ufffc${node.type}${JSON.stringify(attrs)}`;
+  let item = bareAtoms.get(node.type);
+  if (item === undefined) bareAtoms.set(node.type, (item = `\ufffc${node.type}{}`));
+  return item;
+};
+
 /** The marks of a node as a key: one mark key after the other. */
 const marksKey = (writer: Writer, marks: readonly KmMark[]): string => {
   if (!marks.length) return '';
@@ -1001,7 +1011,7 @@ const signature = (writer: Writer, drafts: Draft[]): Signature => {
     } else {
       text = '\ufffc';
       atomAt.push(length);
-      atomItems.push(`\ufffc${node.type}${JSON.stringify((node as { attrs?: Attrs }).attrs ?? {})}`);
+      atomItems.push(atomItem(node));
     }
     previous = node;
     if (!text) continue;
@@ -1026,7 +1036,7 @@ const entriesOf = (writer: Writer, signature: Signature): SignatureEntry[] => {
     const key = marks.map(writer.key).join(',');
     const markTypes = marks.map(mark => mark.type);
     if (node.type === 'text') for (const char of (node as KmTextNode).text) entries.push({ item: char, marks: key, markTypes });
-    else entries.push({ item: `\ufffc${node.type}${JSON.stringify((node as { attrs?: Attrs }).attrs ?? {})}`, marks: key, markTypes });
+    else entries.push({ item: atomItem(node), marks: key, markTypes });
   }
   return (signature.entries = entries);
 };

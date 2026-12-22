@@ -10,6 +10,7 @@ import type { Attrs, JsonValue, KmElementNode, KmNode, KmTextNode } from '../ind
 import { listStart } from '../list-start';
 import { readInline, writeInline } from './inline';
 import { closingRun, trimEnd } from './trim';
+import { canStart } from './compile';
 import type {
   CompiledBlockRule,
   CompiledFenceRule,
@@ -222,10 +223,12 @@ export class TextReader {
     if (depth >= this.syntax.maxDepth || at >= source.length) return -1;
     const indent = indentation(source, at);
     const start = at + indent;
+    const unit = source.charCodeAt(start);
     for (const rule of this.syntax.blocks) {
       switch (rule.kind) {
         case 'prefix':
           for (const form of rule.forms) {
+            if (!canStart(form.first, unit)) continue;
             form.regex.lastIndex = start;
             const match = form.regex.exec(source);
             if (!match) continue;
@@ -390,7 +393,9 @@ export class TextReader {
 
   /** A prefix block at a position: the rule's block, its attributes, its number (`{n}`), the form that matched and where its marker ends. */
   private matchPrefix(rule: CompiledPrefixRule, source: string, start: number): { attrs: Record<string, JsonValue>; n?: string; end: number; form: number } | null {
+    const unit = source.charCodeAt(start);
     for (const [index, form] of rule.forms.entries()) {
+      if (!canStart(form.first, unit)) continue;
       form.regex.lastIndex = start;
       const match = form.regex.exec(source);
       if (!match) continue;
