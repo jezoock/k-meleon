@@ -5,18 +5,29 @@ import type { Block } from './normalize';
 export const differences: Record<string, { reason: string; expected: Block[] }> = {
   'Setext headings / a lazy line in a quote is not underlined': {
     reason: 'A setext underline is recognised on the line after any paragraph line, including a lazy continuation line of a quote; commonmark.js keeps it as paragraph text.',
-    expected: [{ block: 'blockquote', children: [{ block: 'heading', level: 1, runs: [{ text: 'foo bar', marks: [] }] }] }] as Block[],
+    expected: [{ block: 'blockquote', children: [{ block: 'heading', level: 1, runs: [{ text: 'foo', marks: [] }, { soft: true }, { text: 'bar', marks: [] }] }] }] as Block[],
   },
   'Fenced code blocks / tilde fence with backtick info': {
     reason: 'The info string of a tilde fence may not contain a tilde, but the fence rules are shared by both characters; a rare shape that reads as text here.',
     expected: [
-      { block: 'paragraph', runs: [{ text: '~~~ aa ``` ~~~ foo', marks: [] }] },
+      { block: 'paragraph', runs: [{ text: '~~~ aa ``` ~~~', marks: [] }, { soft: true }, { text: 'foo', marks: [] }] },
       { block: 'code', language: '', text: '' },
     ] as Block[],
   },
   'Entities / named': {
     reason: 'Only a table of about 250 common named references is bundled (no 2000-entry HTML table); unknown names stay literal text.',
-    expected: [{ block: 'paragraph', runs: [{ text: '  & © Æ &Dcaron; ¾ &HilbertSpace; &DifferentialD; &ClockwiseContourIntegral; &ngE;', marks: [] }] }] as Block[],
+    expected: [
+      {
+        block: 'paragraph',
+        runs: [
+          { text: '  & © Æ &Dcaron;', marks: [] },
+          { soft: true },
+          { text: '¾ &HilbertSpace; &DifferentialD;', marks: [] },
+          { soft: true },
+          { text: '&ClockwiseContourIntegral; &ngE;', marks: [] },
+        ],
+      },
+    ] as Block[],
   },
   'Code spans / line ending then space': {
     reason: 'The whitespace clean-up strips one space before a line break, before the code span is read.',
@@ -28,7 +39,7 @@ export const differences: Record<string, { reason: string; expected: Block[] }> 
   },
   'Links / spaces around the destination and title': {
     reason: 'The destination and title must sit on one line with single spaces: link forms are fixed templates, not free-form.',
-    expected: [{ block: 'paragraph', runs: [{ text: '[link](   /uri "title"  )', marks: [] }] }] as Block[],
+    expected: [{ block: 'paragraph', runs: [{ text: '[link](   /uri', marks: [] }, { soft: true }, { text: '"title"  )', marks: [] }] }] as Block[],
   },
   'Links / brackets in the text': {
     reason: 'Link text may not contain brackets: nested bracket balancing is not supported, so the innermost link is read.',
@@ -123,11 +134,7 @@ export const differences: Record<string, { reason: string; expected: Block[] }> 
     expected: [
       {
         block: 'paragraph',
-        runs: [
-          { text: '<div> ', marks: [] },
-          { text: 'hello', marks: ['italic'] },
-          { text: ' </div>', marks: [] },
-        ],
+        runs: [{ text: '<div>', marks: [] }, { soft: true }, { text: 'hello', marks: ['italic'] }, { soft: true }, { text: '</div>', marks: [] }],
       },
     ] as Block[],
   },

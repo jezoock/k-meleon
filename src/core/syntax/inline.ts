@@ -411,8 +411,8 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         if (!match || !model.validAttrs(info.attrs, match.values)) continue;
         const attrs = model.attrs(info.attrs, { ...rule.attrs, ...match.values });
         if (!attrs) continue;
-        // The spaces before a hard break (`foo   ` then a line end) are part of it.
-        if (whitespace.trimLines && /^[ \t]/.test(form.head)) trimEnd();
+        // The spaces before a hard break (`foo   ` then a line end) are part of it; those before a soft break are not content.
+        if (whitespace.trimLines && (/^[ \t]/.test(form.head) || rule.atom === whitespace.softBreakAtom)) trimEnd();
         append<AtomTok>({ kind: 'atom', draft: { type: rule.atom, attrs } });
         return match.end;
       }
@@ -675,6 +675,7 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
   const { syntax, block, atomText, options } = writer;
   const whitespace = syntax.whitespace;
   let pieces: Piece[] = nodes.map(node => ({ node, marks: ((node as { marks?: KmMark[] }).marks ?? []).filter(mark => writer.syntaxOf(mark)) }));
+  if (whitespace.softBreakAtom) pieces = cleanSoftBreaks(writer, pieces);
   // Line ends as the reader reads them.
   const newline = whitespace.ignoreNewlines ? '' : options.flatten || whitespace.softBreak === 'space' || whitespace.collapse ? ' ' : undefined;
   if (newline !== undefined) {
@@ -695,7 +696,9 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
   // A line end that ends the content would read as the end of the block: it is not written, nor the whitespace after it.
   for (;;) {
     let last = pieces.length - 1;
-    while (last >= 0 && pieces[last].node.type === 'text' && !/\S/u.test((pieces[last].node as KmTextNode).text)) last--;
+    // The spaces of a raw span (inline code) are content.
+    while (last >= 0 && pieces[last].node.type === 'text' && !/\S/u.test((pieces[last].node as KmTextNode).text) && !pieces[last].marks.some(mark => writer.syntaxOf(mark)?.raw))
+      last--;
     if (last < 0 || pieces[last].node.type === 'text' || !atomText(pieces[last].node).text.includes('\n')) break;
     pieces = pieces.slice(0, last);
   }
@@ -712,12 +715,52 @@ const writeFixed = (writer: Writer, nodes: readonly KmNode[], round: number): st
     }
   }
   pieces = pieces.filter(piece => piece.node.type !== 'text' || (piece.node as KmTextNode).text);
-  const input = expel(pieces, writer.syntaxOf);
+  const input = expel(pieces, writer.syntaxOf, syntax.whitespace.softBreakAtom);
   const expected = signature(syntax, block, piecesAsDrafts(input, atomText));
   const output = writeTiers(writer, input, expected);
   if (output.ok || round >= 2) return output.text;
   // Content the syntax cannot express (text that reads as syntax and cannot be escaped): what it reads as.
   return writeFixed(writer, syntax.model.fitInline(block, readInline(syntax, block, output.text)), round + 1);
+};
+
+/**
+ * Soft breaks as they can be written: one that would be an empty line (at the start of the content, after another line
+ * break, at its end) would end the block, so it is not; with `trimLines`, the spaces around one are not content; and a
+ * raw mark (inline code) cannot hold one.
+ */
+const cleanSoftBreaks = (writer: Writer, pieces: Piece[]): Piece[] => {
+  const { softBreakAtom, trimLines } = writer.syntax.whitespace;
+  const isSoft = (piece: Piece) => piece.node.type === softBreakAtom;
+  const raw = (mark: KmMark) => !!writer.syntaxOf(mark)?.raw;
+  // Text whose spaces may go: not that of a raw span, which is written as it is.
+  const trimmable = (piece: Piece | undefined): piece is Piece => !!piece && piece.node.type === 'text' && !piece.marks.some(raw);
+  const withText = (piece: Piece, text: string): Piece => ({ ...piece, node: { ...(piece.node as KmTextNode), text } });
+  const out: Piece[] = [];
+  for (const piece of pieces) {
+    const last = () => out[out.length - 1];
+    if (isSoft(piece)) {
+      while (trimLines && trimmable(last())) {
+        const text = stripEnd((last().node as KmTextNode).text);
+        if (text) {
+          out[out.length - 1] = withText(last(), text);
+          break;
+        }
+        out.pop();
+      }
+      const previous = last();
+      if (!previous || (previous.node.type !== 'text' && writer.atomText(previous.node).text.includes('\n'))) continue;
+      out.push({ ...piece, marks: piece.marks.filter(mark => !raw(mark)) });
+      continue;
+    }
+    if (trimLines && trimmable(piece) && last() && isSoft(last())) {
+      const text = stripStart((piece.node as KmTextNode).text);
+      if (text) out.push(withText(piece, text));
+      continue;
+    }
+    out.push(piece);
+  }
+  while (out.length && isSoft(out[out.length - 1])) out.pop();
+  return out;
 };
 
 /** How many marks are taken off where the text read back differs, one run at a time, before all of them are. */
@@ -748,7 +791,8 @@ const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[],
     output = kept.text;
     actual = kept.actual;
   }
-  const retry = (fewer: Piece[]) => writeTiers(writer, expel(fewer, writer.syntaxOf), signature(syntax, block, piecesAsDrafts(fewer, writer.atomText)), retries + 1);
+  const retry = (fewer: Piece[]) =>
+    writeTiers(writer, expel(fewer, writer.syntaxOf, syntax.whitespace.softBreakAtom), signature(syntax, block, piecesAsDrafts(fewer, writer.atomText)), retries + 1);
   if (!sameText(expected, actual)) {
     const fewer = retries < LEAK_RETRIES ? withoutLeakingMarks(writer, pieces, expected, actual) : null;
     if (fewer) return retry(fewer);
@@ -802,8 +846,11 @@ const withoutLeakingMarks = (writer: Writer, pieces: Piece[], expected: Signatur
   return dropped ? out : null;
 };
 
-/** Moves the whitespace at the edges of a delimited mark outside it: `** a **` would not read as bold. */
-const expel = (pieces: Piece[], syntaxOf: (mark: KmMark) => MarkSyntax | null): Piece[] => {
+/**
+ * Moves the whitespace at the edges of a delimited mark outside it: `** a **` would not read as bold. A soft break at an
+ * edge goes outside too: a delimiter at a line start or end does not close or open.
+ */
+const expel = (pieces: Piece[], syntaxOf: (mark: KmMark) => MarkSyntax | null, softBreak?: string): Piece[] => {
   const delimited = (mark: KmMark) => {
     const written = syntaxOf(mark);
     return !!written && written.rule.kind === 'delimiter' && !written.raw;
@@ -812,7 +859,8 @@ const expel = (pieces: Piece[], syntaxOf: (mark: KmMark) => MarkSyntax | null): 
   const out: Piece[] = [];
   pieces.forEach((piece, index) => {
     if (piece.node.type !== 'text') {
-      out.push(piece);
+      const edge = (mark: KmMark) => delimited(mark) && !(has(pieces[index - 1], mark) && has(pieces[index + 1], mark));
+      out.push(piece.node.type === softBreak && piece.marks.some(edge) ? { node: piece.node, marks: piece.marks.filter(mark => !edge(mark)) } : piece);
       return;
     }
     const text = (piece.node as KmTextNode).text;
@@ -955,8 +1003,8 @@ const escapeText = (syntax: CompiledSyntax, rules: InlineRules, parts: Part[], i
       if (head.startsWith(rest)) force(at, at + head.length);
     }
   }
-  // An escape character that ends the content would escape what follows it in the block: the line end of a separator.
-  if (!next && escapes.prefix && escapes.escapable(escapes.prefix)) for (let i = text.length - 1; text[i] === escapes.prefix; i--) forced.add(i);
+  // An escape character that ends the content, or a line, would escape what follows it: the line end of a separator.
+  if ((!next || next.text.startsWith('\n')) && escapes.prefix && escapes.escapable(escapes.prefix)) for (let i = text.length - 1; text[i] === escapes.prefix; i--) forced.add(i);
   // A line that would start a block.
   if (options.lineStart) {
     const lineStart = options.lineStart;

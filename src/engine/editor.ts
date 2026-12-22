@@ -37,6 +37,7 @@ import { fromEngineDocument, toEngineDocument } from './document';
 import { inputRulesPlugins } from './input-rules';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from './operations';
+import { splitAtSoftBreak } from './soft-breaks';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
 import { activeQuery, markAtSelection, matchesQuery } from './queries';
 import type { QueryState } from './queries';
@@ -413,6 +414,7 @@ export class EditorEngine {
         }),
       );
     const type = this.textType;
+    const splitItems = listItemTypes(this.schema).map(item => splitListItem(item));
     return [
       history(),
       // Conversions while typing (and Backspace right after one undoes it): the rules of the type and of its syntax, which follow
@@ -425,8 +427,9 @@ export class EditorEngine {
       keymap(bindings(CORE_KEYMAP)),
       // Enter and Tab from a block to the next (screenplay elements), where no binding of the type says otherwise.
       ...(type.behaviors?.blockFlow ? [blockFlowPlugin(this.schema, type.behaviors.blockFlow)] : []),
-      // Enter in a list item: a new item (in an empty last item, ProseMirror's Enter then lifts it out of the list).
-      keymap({ Enter: chainCommands(...listItemTypes(this.schema).map(item => splitListItem(item))) }),
+      // Enter next to a soft break splits there. Enter in a list item: a new item (in an empty last item, ProseMirror's Enter
+      // then lifts it out of the list).
+      keymap({ Enter: chainCommands(splitAtSoftBreak(chainCommands(...splitItems, baseKeymap.Enter)), ...splitItems) }),
       // A line break where the type has no binding for it: a new block, as Enter.
       keymap({ ...baseKeymap, 'Shift-Enter': baseKeymap.Enter }),
       clipboardPlugin(type, this.schema, this.resolveType),

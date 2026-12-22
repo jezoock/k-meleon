@@ -81,3 +81,7 @@ The Markdown type needed more of CommonMark than the first rule kinds said. Ever
 9. **Writing escapes the closing run of a heading**: a text that ends with `#` after a space is written with the first `#` escaped, so that it is not a closing sequence.
 
 Limits that stay: the engine is line and regular-expression based, so it does not implement everything of CommonMark. What differs from `commonmark.js` is listed with a reason in `test/markdown/differences.ts`, which the differential test pins: the named entity table, a link text with nested brackets, links inside links, a link or image spread over several lines, reference links, e-mail autolinks, and the effect of URL safety.
+
+## Amendments (KM-26)
+
+1. **`whitespace.softBreak: { atom }`**: a line end inside a textblock reads as the atom named, and the atom is written as a line end, so that each line stays where it was. The reader adds a rule of its own (the template `\n`), so no rule of the atom is written in `atoms`. The writer treats the line after it as a line start (what would start a block is escaped), writes a space where the content must stay on one line, and never writes an empty line: a soft break at the start or the end of a textblock, after another line break, or in a raw span is left out, and with `trimLines` the spaces around one are too. The atom must be in the schema with a default for each attribute, the block separator must not read a single line end, and tag syntaxes (markup) cannot use it.

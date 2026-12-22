@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { mount, nextFrame } from '../../../test/helpers/browser';
 
@@ -227,6 +227,78 @@ describe('the Markdown type in a browser', () => {
       paste(none, { 'text/plain': 'https://example.com' });
       expect(content(none).querySelector('a')).toBeNull();
       expect(none.value).toBe('x https://example.com');
+    });
+  });
+
+  describe('soft line breaks', () => {
+    /** An editor on a value of several lines, focused at its start. */
+    const linesEditor = async (value: string) => {
+      const editor = await markdownEditor();
+      editor.value = value;
+      await editor.setFocus({ at: 'start' });
+      await nextFrame();
+      return editor;
+    };
+
+    /** Copies everything, as the browser does, and returns what the clipboard got. */
+    const copyAll = async (editor: Editor) => {
+      await editor.runCommand('select-all');
+      const clipboardData = new DataTransfer();
+      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      return { text: clipboardData.getData('text/plain'), html: clipboardData.getData('text/html') };
+    };
+
+    it('shows each line on its own line, with a faint mark only where the text can be edited', async () => {
+      // The mark is part of the theme of the package.
+      const theme = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/dist/css/k-meleon.css' });
+      onTestFinished(() => theme.remove());
+      await new Promise((resolve, reject) => {
+        theme.onload = resolve;
+        theme.onerror = reject;
+        document.head.appendChild(theme);
+      });
+      const editor = await linesEditor('one\ntwo');
+      const paragraph = content(editor).querySelector('p') as HTMLElement;
+      expect(paragraph.getBoundingClientRect().height).toBeGreaterThanOrEqual(2 * parseFloat(getComputedStyle(paragraph).lineHeight) - 1);
+      const mark = () => getComputedStyle(content(editor).querySelector('.km-soft-break') as Element, '::before').content;
+      expect(mark()).toContain('\u21B5');
+      editor.readonly = true;
+      await vi.waitFor(() => expect(mark()).toBe('none'));
+    });
+
+    it('keeps the lines while typing at their ends, and through undo', async () => {
+      const editor = await linesEditor('one\ntwo\nthree');
+      await type('{End}X{ArrowDown}{End}Y');
+      expect(editor.value).toBe('oneX\ntwoY\nthree');
+      await type('{ArrowDown}{Home}Z');
+      expect(editor.value).toBe('oneX\ntwoY\nZthree');
+      await editor.runCommand('undo');
+      await editor.runCommand('undo');
+      await editor.runCommand('undo');
+      expect(editor.value).toBe('one\ntwo\nthree');
+    });
+
+    it('splits the paragraph at the line end on Enter, and joins two lines on Backspace', async () => {
+      const split = await linesEditor('one\ntwo');
+      await type('{End}{Enter}');
+      expect(split.value).toBe('one\n\ntwo');
+
+      const joined = await linesEditor('one\ntwo');
+      await type('{ArrowDown}{Home}{Backspace}');
+      expect(joined.value).toBe('onetwo');
+    });
+
+    it('copies a space in HTML and a line end in plain text, and pastes its own HTML back with the soft break', async () => {
+      const editor = await linesEditor('one\ntwo');
+      const copied = await copyAll(editor);
+      expect(copied.text).toBe('one\ntwo');
+      const parsed = new DOMParser().parseFromString(copied.html, 'text/html');
+      expect(parsed.body.textContent).toBe('one two');
+      expect(parsed.body.querySelector('br')).toBeNull();
+
+      const target = await markdownEditor();
+      paste(target, { 'text/html': copied.html, 'text/plain': copied.text });
+      expect(target.value).toBe('one\ntwo');
     });
   });
 });

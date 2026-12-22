@@ -10,6 +10,7 @@ import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
 import { isSafeUrl } from '../core/url';
+import { SOFT_BREAK } from '../core/vocabulary';
 
 type AttrSpecs = Readonly<Record<string, AttrSpec>> | undefined;
 
@@ -100,6 +101,8 @@ const markRenderings: Record<string, DefaultRendering> = {
 
 const atomRenderings: Record<string, DefaultRendering> = {
   hardBreak: { toDOM: () => ['br'], parse: [{ tag: 'br' }] },
+  // A span around the line end: the rich view shows the line, and a theme can mark it apart from a hard break.
+  softBreak: { toDOM: () => ['span', { 'class': 'km-soft-break', 'data-km-soft-break': '' }, ['br']], parse: [{ tag: 'span[data-km-soft-break]' }] },
   image: {
     toDOM: attrs => [
       'img',
@@ -269,7 +272,8 @@ const compileAtom = (name: string, spec: NonNullable<TextTypeSchema['atoms']>[st
     inline: true,
     group: 'inline',
     atom: true,
-    selectable: true,
+    // The arrow keys go over a soft break as over a line end of text: it is never selected as a thing of its own.
+    selectable: name !== SOFT_BREAK,
     attrs: compileAttrs(spec.attrs),
     toDOM: (node: Node) => render.toDOM(node.attrs),
     parseDOM: guardParse(render.parse, spec.attrs) as TagParseRule[],

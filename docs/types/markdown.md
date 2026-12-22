@@ -18,7 +18,8 @@ registerTextType(markdown);
 | ------------------------------------------------ | ------------------------------------- | --------------------------------------------------- |
 | ATX headings, levels 1 to 6 (`## Title ##`)      | `heading` (`level`)                   | `## Title`                                          |
 | Setext headings (`Title` then `===` or `---`)    | `heading`                             | read only: written as ATX                           |
-| Paragraphs, soft breaks                          | `paragraph`                           | a soft break is read as a space                     |
+| Paragraphs                                       | `paragraph`                           | the text, with a blank line between paragraphs      |
+| Soft breaks (a line end in a paragraph)          | `softBreak` atom                      | a line end, where it was                            |
 | Hard breaks (backslash, or two spaces)           | `hardBreak`                           | backslash and line end                              |
 | `*em*`, `_em_`, `**strong**`, `__strong__`       | `italic`, `bold`                      | `*em*`, `**strong**`                                |
 | `~~strike~~` (GFM)                               | `strike`                              | `~~strike~~`                                        |
@@ -36,6 +37,12 @@ registerTextType(markdown);
 Named character references are read from a table of about 250 common names (Latin-1, Greek, punctuation, arrows, mathematics) and all numeric ones; another name stays literal text.
 
 A list item holds blocks, and the first may be any block (`- # Title`).
+
+## Soft line breaks
+
+A line end inside a paragraph (CommonMark's soft line break) is kept where it is: a paragraph wrapped over several lines stays wrapped after editing. In the document it is the `softBreak` atom. The rich view breaks the line, with a faint `↵` at its end where the text can be edited, which tells it from a hard break (`Shift-Enter`); read-only, it is only the line break.
+
+Everywhere the source is rendered, a soft break is a space, as in CommonMark: the HTML of a copy, and `convertTo()` another type (except `plain`, where it is a line end, as in the plain text of a copy). A line after a soft break that would start a block (`# `, `- `, `1. `, `>`, a fence) is escaped, so that it stays in its paragraph. A block cannot start or end with a soft break: `Enter` next to one splits the paragraph there, a hard break typed before one takes its place, and `Backspace` after one removes it, joining the two lines. A paragraph that becomes a code block keeps its lines.
 
 ## Not supported
 
@@ -56,10 +63,10 @@ The value stays the string that was set until the first edit; after that it is w
 Writing then reading does not always give the same document. It does for the document of any source that is in the canonical form, and the tests check that every case of the differential test is stable once written, but a document is not always written as it is:
 
 - **A mark that Markdown cannot express where it is** is dropped on writing, and its text kept. Emphasis needs a delimiter that can open and close where it is: `**` right after a word character and before punctuation (bold on `(bar)` in `foo(bar)`), around quotes (`"quoted"`), emoji or other punctuation that touches a word, is not read back as bold. The writer first tries more escapes, then writes the text without the mark.
-- **Soft breaks are spaces.** A paragraph that was wrapped over several lines, or text that Markdown does not read as a block (a table, a task list), is one line of text after the first edit.
 - **A loose list is written tight.** The blank lines between items, which are not part of the document, are not kept.
 - **A link inside a link** is not supported: a text holds one link, so in `[foo [bar](/u1)](/u2)` the inner link wins on `bar` and the outer one stays on `foo `.
-- **Spaces** at the ends of a line and runs of whitespace in the text of a paragraph are not kept as they were.
+- **Spaces** at the ends of a line are not kept: they are not content.
+- **A heading is one line**: the soft breaks of a setext heading of several lines are written as spaces.
 
 What is kept: link text that starts with a bracket (`[\[x\]](/u)`), a character reference written as text in a URL, a title or an info string (`&amp;` stays `&amp;`), a horizontal rule that starts a list item (`- ***`), and an autolink with a scheme that is not safe (`<irc://x>` stays text, brackets included).
 
@@ -89,7 +96,7 @@ A `*` typed inside a `**` that is still being typed does not close an emphasis. 
 
 ## Copy
 
-Copy and cut write `text/plain`, the Markdown source of the selection, and `text/html`, the rendering of the rich view cleaned to the safe elements and attributes (no class, style or script; `data-pm-slice`, the `language-*` class of a code block, `start` of an ordered list and the `href`, `title`, `src` and `alt` of links and images stay). Pasting that into another Markdown editor keeps the marks, the links, the headings, the lists and the code with its language; into `plain`, it is the Markdown source; Markdown source pasted as plain text into a Markdown editor is read as Markdown. In the source view, copy and paste are plain text only.
+Copy and cut write `text/plain`, the Markdown source of the selection, and `text/html`, the rendering of the rich view cleaned to the safe elements and attributes (no class, style or script; a soft break is a space; `data-pm-slice`, the `language-*` class of a code block, `start` of an ordered list and the `href`, `title`, `src` and `alt` of links and images stay). Pasting that into another Markdown editor keeps the marks, the links, the headings, the lists and the code with its language; into `plain`, it is the Markdown source; Markdown source pasted as plain text into a Markdown editor is read as Markdown. In the source view, copy and paste are plain text only.
 
 ## Source view
 

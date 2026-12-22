@@ -16,6 +16,7 @@
   --km-content-quote-color: var(--km-color-text);
   --km-content-rule-color: var(--km-color-border);
   --km-content-image-radius: #{ds-radius(sm)};
+  --km-content-soft-break-color: var(--km-color-text-muted);
 }
 
 .km-editor__content {
@@ -128,6 +129,17 @@
 
   strong {
     font-weight: 700;
+  }
+
+  // A soft line break (a line end of the source, a space once rendered): the line breaks, and where the text can be edited a
+  // faint mark at its end tells it from a hard break. The second `content` gives the mark no text for assistive technologies.
+  &[contenteditable='true'] .km-soft-break::before {
+    margin-inline-start: 0.25em;
+    color: var(--km-content-soft-break-color);
+    content: '\21B5';
+    content: '\21B5' / '';
+    opacity: 0.6;
+    user-select: none;
   }
 
   em {

@@ -6,6 +6,7 @@ import { Fragment, Mark, Node, Schema } from 'prosemirror-model';
 import type { NodeType } from 'prosemirror-model';
 import type { ContentLoss, KmDocument, KmElementNode, KmMark, KmNode } from '../core';
 import { fillTemplate } from '../core/format';
+import { SOFT_BREAK } from '../core/vocabulary';
 import { splitLines } from './lines';
 
 /** Counts what a conversion dropped. */
@@ -31,6 +32,8 @@ const textOf = (schema: Schema, node: KmNode): string => {
   if (content) return content.map(child => textOf(schema, child)).join('');
   const template = schema.nodes[node.type]?.spec.kmText as string | undefined;
   if (template) return fillTemplate(template, attrs);
+  // A soft break the schema does not have: a space, as it renders.
+  if (node.type === SOFT_BREAK) return ' ';
   return typeof attrs?.label === 'string' ? attrs.label : '';
 };
 
@@ -71,7 +74,7 @@ const convertInline = (schema: Schema, nodes: readonly KmNode[] | undefined, par
       }
     }
     const text = textOf(schema, json);
-    losses.add(type?.isBlock ? 'block' : 'atom', json.type, text ? 'text' : undefined);
+    if (json.type !== SOFT_BREAK || type) losses.add(type?.isBlock ? 'block' : 'atom', json.type, text ? 'text' : undefined);
     if (text) result.push(schema.text(text));
   }
   return result;

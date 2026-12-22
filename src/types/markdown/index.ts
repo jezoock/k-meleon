@@ -31,6 +31,8 @@ const marks = {
 
 const atoms = {
   hardBreak: { text: '\n', label: 'hardBreak' },
+  // A line end inside a paragraph, kept where it is (`whitespace.softBreak`); it renders as a space.
+  softBreak: { text: '\n' },
   // Its text is its alt text: what an image becomes when its URL is not safe.
   image: { attrs: { src: url, alt: { type: 'string', default: null }, title: { type: 'string', default: null } }, text: '{alt}', label: 'image' },
 } satisfies Record<string, AtomSpec>;
@@ -144,7 +146,7 @@ const syntax = {
     // In destinations, titles and info strings: written only where they must be; every punctuation character is read.
     attribute: { prefix: { char: '\\', chars: '\\<>"[]', read: PUNCTUATION }, entities: 'html' },
   },
-  whitespace: { softBreak: 'space', trimLines: true },
+  whitespace: { softBreak: { atom: 'softBreak' }, trimLines: true },
 } satisfies SyntaxDefinition;
 
 const commands = [
@@ -268,6 +270,7 @@ const labels = {
   links: 'Links',
   image: 'Image',
   hardBreak: 'Line break',
+  softBreak: 'Soft line break',
   formatting: 'Formatting',
   blockType: 'Block type',
   blocks: 'Blocks',

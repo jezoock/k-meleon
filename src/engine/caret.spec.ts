@@ -52,6 +52,17 @@ describe('the caret, between the source and the rich view', () => {
     '**b** b b|',
     '![the alt](the.png) the| the',
     'word word wo|rd word',
+    // Soft line breaks: at the ends of the lines, in marks, and before a line that is escaped.
+    'one|\ntwo\nthree',
+    'one\n|two\nthree',
+    'one\ntwo\nthr|ee',
+    'a\na\na|\na',
+    'a\na\n|a\na',
+    '**bold\nac|ross** end',
+    '[a link\nover| two](/u)',
+    '- an item\n  on t|wo lines\n- next',
+    '> a quote\n> on t|wo lines',
+    'a\n\\# not a head|ing',
   ])('keeps the caret of %j', marked => {
     expect(roundTrip(markdown, marked)).toBe(marked);
   });

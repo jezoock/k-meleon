@@ -29,6 +29,10 @@ How the source view and `convertTo()` were built, where the decision left room.
 - **`convertTo(type, options)`**: `{ dryRun }` reports and changes nothing; applying changes `type` and `value`, emits `kmTypeChange` (with the report), then `kmInput` (and `kmChange` by the usual focus rules) when the value changed, unless `{ emit: false }`; the history restarts and the caret goes to the start (a document of another schema cannot be undone into). A target that is unknown or fails to load rejects with a `ConversionError` and touches nothing (a call has a caller to answer; `kmError` is for what the editor does on its own, as setting `type`). Attributes the target does not declare are losses too (`kind: 'attr'`).
 - **`{ confirm: true }`** asks first when the report is not lossless: the dialog of KM-17's prompts (`kmPrompt` with `command: 'convert'` and `detail.conversion`), which the host replaces with `preventDefault()`; Cancel converts nothing. There is no toolbar control to pick a target type: that is the host's menu.
 
+## Refinements (KM-26)
+
+- **Soft line breaks** are part of the document: the standard vocabulary has an inline atom `softBreak`, additive, which only a schema that declares it holds (`markdown`; `plain` and `screenplay` are unchanged). It is not a newline in a text node, because a line end of the text is already what separates blocks (the engine splits text that has one, and `plain` writes one block per line), and because it has a meaning of its own that text cannot carry: a space wherever the source is rendered. So a schema without it takes it as a space (`fitDocument()`, the engine), and `prepareConversion()` turns it into a space, or a line end for a target of `text/plain`, without counting a loss.
+
 ## Consequences
 
 - A value survives a round trip in content, not byte for byte: `__a__` reads as bold and is written `**a**` (see the decided questions).

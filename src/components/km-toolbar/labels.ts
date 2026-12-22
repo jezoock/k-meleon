@@ -38,6 +38,7 @@ export const STANDARD_LABELS: LabelTable = {
   code: 'Inline code',
   link: 'Link',
   hardBreak: 'Line break',
+  softBreak: 'Soft line break',
   image: 'Image',
   entity: 'Mention',
   // How the keyboard leaves an editor that uses Tab (a description of the editable element).

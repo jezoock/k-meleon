@@ -223,7 +223,8 @@ export interface CompiledSyntax {
   separator: CompiledSeparator;
   wrapper?: { open: CompiledTemplate; close: CompiledTemplate };
   escapes: { text: Escapes; attribute: Escapes; raw: Escapes };
-  whitespace: { collapse: boolean; ignoreNewlines: boolean; softBreak: 'space' | 'newline'; newline: '\n' | '\r\n'; trimLines: boolean };
+  /** `softBreakAtom`: the atom a newline inside a textblock reads as (`softBreak` is then `'space'`, for raw content). */
+  whitespace: { collapse: boolean; ignoreNewlines: boolean; softBreak: 'space' | 'newline'; softBreakAtom?: string; newline: '\n' | '\r\n'; trimLines: boolean };
   /** By priority, then by order. */
   blocks: CompiledBlockRule[];
   marks: CompiledMarkRule[];
@@ -342,13 +343,13 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     attempt(`escapes.${context}`, () => new Escapes(syntax.escapes?.[context], failer(name, `escapes.${context}`)), new Escapes(undefined, failer(name, `escapes.${context}`)));
   const escapes = { text: escapesOf('text'), attribute: escapesOf('attribute'), raw: escapesOf('raw') };
   const ws = syntax.whitespace ?? {};
-  const whitespace = {
+  const whitespace: CompiledSyntax['whitespace'] = {
     collapse: !!ws.collapse,
     ignoreNewlines: !!ws.ignoreNewlines,
-    softBreak: ws.softBreak ?? 'newline',
+    softBreak: typeof ws.softBreak === 'object' ? 'space' : (ws.softBreak ?? 'newline'),
     newline: ws.newline ?? '\n',
     trimLines: !!ws.trimLines,
-  } as const;
+  };
   const separator = attempt(
     'blockSeparator',
     () => compileSeparator(syntax.blockSeparator, '\n', failer(name, 'blockSeparator'), whitespace.ignoreNewlines),
@@ -670,6 +671,34 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     } satisfies CompiledTagAtomRule;
   };
   const atoms: CompiledAtomRule[] = rulesOf('atoms', syntax.atoms, compileAtomRule);
+
+  // Soft breaks kept as an atom: a rule of its own, written and read as a line end.
+  const softBreakRule = (): void => {
+    if (typeof ws.softBreak !== 'object') return;
+    const where = 'whitespace.softBreak';
+    const fail = failer(name, where);
+    const atom = ws.softBreak?.atom;
+    const info = model.atoms.get(atom);
+    if (!info) return fail(`the schema has no atom "${atom}"`);
+    if (Object.values(info.attrs).some(spec => !('default' in spec))) fail(`the atom "${atom}" must have a default for each attribute`);
+    if (mode === 'markup') fail('a soft break atom is for text rules, not for tag rules (markup)');
+    if (whitespace.ignoreNewlines) fail('with ignoreNewlines, a line end is not content: it cannot be an atom');
+    separator.at.lastIndex = 0;
+    if (separator.at.exec('\n')?.[0] === '\n') fail('the block separator reads a single line end: a line end cannot be a soft break too');
+    whitespace.softBreakAtom = atom;
+    atoms.push({
+      where,
+      priority: 0,
+      index: atoms.length,
+      attrs: {},
+      readOnly: false,
+      kind: 'template',
+      rule: { kind: 'template', atom, template: '\n' },
+      atom,
+      forms: [template('\n', where, [])],
+    });
+  };
+  attempt('whitespace.softBreak', softBreakRule, undefined);
 
   const emphasis = new Map<string, EmphasisChar>();
   const rawDelimiters = new Map<string, CompiledDelimiterRule>();

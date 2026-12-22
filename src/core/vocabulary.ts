@@ -40,6 +40,11 @@ export interface StandardMarks {
 export interface StandardAtoms {
   /** A line break inside a textblock. */
   hardBreak: NoAttrs;
+  /**
+   * A line end of the source that does not break the line of the rendered text (CommonMark's soft line break): the editor
+   * shows the line, a space everywhere the source is rendered.
+   */
+  softBreak: NoAttrs;
   /** An image; `src` is a URL the host application gives. */
   image: { src: string; alt?: string | null; title?: string | null };
   /**
@@ -51,6 +56,9 @@ export interface StandardAtoms {
    */
   entity: { kind: string; id: string; label: string };
 }
+
+/** The name of the soft break atom: what a schema without it takes as a space (a line end where lines are blocks). */
+export const SOFT_BREAK = 'softBreak';
 
 /** A standard block name. */
 export type StandardBlockName = keyof StandardBlocks;

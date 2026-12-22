@@ -339,8 +339,14 @@ export interface WhitespacePolicy {
   collapse?: boolean;
   /** Line ends in the source are not content (RTF: paragraphs are control words). Default `false`. */
   ignoreNewlines?: boolean;
-  /** A single newline inside a textblock (Markdown soft break) reads as a space, or stays a newline. Default `'newline'`. */
-  softBreak?: 'space' | 'newline';
+  /**
+   * A single newline inside a textblock (Markdown soft break) reads as a space, stays a newline, or reads as the atom named
+   * (`{ atom: 'softBreak' }`), which keeps each line where it is: the atom is written as a newline, and as a space where
+   * the content must stay on one line (a heading). A soft break that would be an empty line (at the start or the end of
+   * the content, or after another line break) is not written; with `trimLines`, the spaces around one are not either. The
+   * atom must be in the schema, and the block separator must not read a single line end. Text rules only. Default `'newline'`.
+   */
+  softBreak?: 'space' | 'newline' | { atom: string };
   /**
    * Spaces and tabs at the start of a line, at the end of the content, and before a line end (but those of a hard break: an atom
    * whose form starts with spaces) are not content (CommonMark's paragraphs). Default `false`.

@@ -8,6 +8,7 @@ import type { JsonValue, KmDocument, KmElementNode, KmMark, KmNode } from './doc
 import { fillTemplate } from './format';
 import type { AttrSpec } from './schema';
 import type { TextType } from './text-type';
+import { SOFT_BREAK } from './vocabulary';
 
 /**
  * Why `convertTo()` could not start: the target type is not registered (`type-unknown`) or fails to load (`type-load-failed`).
@@ -85,6 +86,12 @@ export const prepareConversion = (source: TextType, target: TextType, document: 
         continue;
       }
       const element = child as KmElementNode;
+      // A soft break the target does not keep is what it renders as, a space: no loss. In plain text, it is a line end.
+      if (element.type === SOFT_BREAK && !target.schema.atoms?.[SOFT_BREAK]) {
+        marksOf(element.marks);
+        result.push({ type: 'text', text: target.mimeType === 'text/plain' ? '\n' : ' ', ...(element.marks?.length ? { marks: element.marks } : {}) });
+        continue;
+      }
       const atom = source.schema.atoms?.[element.type];
       if (atom && !target.schema.atoms?.[element.type]) {
         const text = atom.text === undefined ? '' : fillTemplate(atom.text, element.attrs);

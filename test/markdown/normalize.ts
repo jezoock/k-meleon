@@ -6,8 +6,8 @@ import { Parser } from 'commonmark';
 import type { Node as CmNode } from 'commonmark';
 import type { KmDocument, KmElementNode, KmNode, KmTextNode } from '../../src/core';
 
-/** A run of inline content: text with its marks, a hard break, or an image. */
-export type Run = { text: string; marks: string[] } | { br: true } | { img: { src: string; alt: string; title: string } };
+/** A run of inline content: text with its marks, a hard or a soft break, or an image. */
+export type Run = { text: string; marks: string[] } | { br: true } | { soft: true } | { img: { src: string; alt: string; title: string } };
 
 /** A block: its kind, what describes it, and its children (blocks or runs). */
 export type Block =
@@ -64,6 +64,7 @@ const kmRuns = (nodes: readonly KmNode[] | undefined): Run[] =>
       }
       const element = node as KmElementNode;
       if (element.type === 'hardBreak') return { br: true };
+      if (element.type === 'softBreak') return { soft: true };
       if (element.type === 'image') {
         const attrs = element.attrs ?? {};
         return { img: { src: readable(String(attrs.src)), alt: String(attrs.alt ?? ''), title: String(attrs.title ?? '') } };
@@ -93,6 +94,9 @@ const kmBlock = (node: KmElementNode): Block => {
   }
 };
 
+/** The runs of a text whose line ends are soft breaks (raw HTML, which k-meleon keeps as text). */
+const textRuns = (text: string, marks: string[]): Run[] => text.split('\n').flatMap((line, index): Run[] => [...(index ? [{ soft: true } as const] : []), { text: line, marks }]);
+
 /** The structure of a document of the Markdown type. */
 export const fromDocument = (document: KmDocument): Block[] => (document.content as KmElementNode[]).map(kmBlock);
 
@@ -116,11 +120,11 @@ const cmRuns = (node: CmNode, marks: string[] = []): Run[] => {
         runs.push({ text: child.literal ?? '', marks: [...marks].sort() });
         break;
       case 'html_inline':
-        // Kept as text by k-meleon, whose line ends are spaces.
-        runs.push({ text: (child.literal ?? '').replace(/\n/g, ' '), marks: [...marks].sort() });
+        // Kept as text by k-meleon, whose line ends are soft breaks.
+        runs.push(...textRuns(child.literal ?? '', [...marks].sort()));
         break;
       case 'softbreak':
-        runs.push({ text: ' ', marks: [...marks].sort() });
+        runs.push({ soft: true });
         break;
       case 'linebreak':
         runs.push({ br: true });
@@ -178,7 +182,7 @@ const cmBlocks = (parent: CmNode): Block[] => {
         break;
       case 'html_block':
         // What k-meleon keeps as text: the literal source, as a paragraph of text.
-        blocks.push({ block: 'paragraph', runs: [{ text: (node.literal ?? '').replace(/\n$/, ''), marks: [] }] });
+        blocks.push({ block: 'paragraph', runs: mergeRuns(textRuns((node.literal ?? '').replace(/\n$/, ''), [])) });
         break;
       default:
         break;

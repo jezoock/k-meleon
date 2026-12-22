@@ -20,7 +20,7 @@ const ELEMENT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   li: new Set(['value']),
   td: new Set(['colspan', 'rowspan']),
   th: new Set(['colspan', 'rowspan', 'scope']),
-  span: new Set(['data-km-entity', 'data-id']),
+  span: new Set(['data-km-entity', 'data-id', 'data-km-soft-break']),
 };
 
 const URL_ATTRIBUTES: ReadonlySet<string> = new Set(['href', 'src']);
@@ -53,6 +53,8 @@ export const cleanClipboardTree = (root: ParentNode): void => {
       root.removeChild(element);
       continue;
     }
+    // A soft break is a space for other applications (CommonMark); the attribute says to a k-meleon editor that it is one.
+    if (element.hasAttribute('data-km-soft-break')) element.textContent = ' ';
     cleanClipboardTree(element);
     if (!SAFE_TAGS.has(tag)) {
       while (element.firstChild) root.insertBefore(element.firstChild, element);
