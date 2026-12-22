@@ -54,7 +54,7 @@ One block per field, with the key as an attribute (`key`) and the value as its c
 
 ### Lyrics and notes after a speech
 
-A lyric line written **inside** a speech (no blank line) is part of it: the `lyrics` block has the attribute `inSpeech`, and is written without a blank line. Lyrics **apart** from the speech (a blank line before them) stay apart, written with the blank line and printed after it. In the editor, lyrics made in a dialogue (`~` typed there, the "Lyrics" command on a dialogue or a parenthetical, Enter at the end of lyrics of a speech) are `inSpeech`; those made of action stand apart. Lyrics with more dialogue after them are always part of the speech, or that dialogue would lose its character.
+A lyric line written **inside** a speech (no blank line) is part of it: the `lyrics` block has the attribute `inSpeech`, and is written without a blank line. Lyrics **apart** from the speech (a blank line before them) have `inSpeech: false`: they stay apart, written with the blank line and printed after it. `inSpeech` is `true` by default, so that a document that does not say (stored before the attribute, or made by `apply()`) is one speech. In the editor, `~` typed in action, and the "Lyrics" command outside a speech, make lyrics apart. Lyrics right under a cue or its parentheticals, or with more dialogue after them, are part of the speech whatever the attribute says, or the character would lose what it says.
 
 A note block after a speech is apart, with its blank line, unless more is said after it: then it is one of the lines of the speech. A note on a line of its own inside a speech, in the source, reads as an inline note of the dialogue.
 
@@ -123,7 +123,7 @@ Backspace right after a conversion undoes it.
 
 **Capitals.** Scene headings, characters and transitions are in capitals as you write them: what you **type**, **paste** or drop into one, and the text of a block you turn into one (Tab, a shortcut, the picker, an input rule), is stored in capitals (`behaviors.uppercase`), not only shown so. Turning it back into action keeps the capitals (undo restores the text). `ß` becomes `ẞ`.
 
-A paste counts as writing, as in screenwriting software, which capitalizes a pasted cue: a `McCLANE` pasted into a cue (or a `@McCLANE` pasted as Fountain) becomes `MCCLANE`.
+A paste counts as writing, as in screenwriting software, which capitalizes a pasted cue: text pasted into a cue, a heading or a transition is put in capitals. The elements a paste of Fountain brings in **whole** keep their case where only a mark allows it (`@McCLANE`, `.the ocean`, `> Fade out.`), and so do the extensions of a cue, so that a scene copied and pasted does not change (`clipboard.keepsCase`); `int. house`, which needs no mark, takes capitals.
 
 What **code** writes keeps its case: the `value` and `setValue()`, `setDocument()`, `apply()` (`insertText`, `replace`, `setBlock`…) and the text a command inserts. `McCLANE` stays `@McCLANE`. A command run by `exec()` that turns a block into one of these capitalizes it, as the same command from the toolbar does.
 
@@ -156,12 +156,12 @@ The toolbar has the element picker (a menu that shows the current element: the e
 | `inline-note`, `inline-boneyard`, `bold`, `italic`, `underline`                                                       | the mark, on the selection                          |
 | `print-letter`, `print-a4`                                                                                            | prints                                              |
 
-Copy writes `text/plain` as Fountain, and `text/html` for other applications. A selection **within one block** (a word, or the whole text of a scene heading) is copied as its text alone, without the forcing mark (`.`, `@`, `>`, `!`, `~`) or the delimiters of emphasis; a copy that spans blocks is Fountain (`clipboard.plainWithinBlock`). Paste reads the plain text as Fountain: a scene pasted into an empty block keeps its elements. HTML is not read, since it does not say which element is which.
+Copy writes `text/plain` as Fountain, and `text/html` for other applications. A **part of one line of a block**, with no emphasis, note or character that needs an escape, is copied as its text alone, without the mark of its element (`.`, `@`, `>`, `!`, `~`) (`clipboard.plainWithinBlock`). Anything else is Fountain: a whole block (`.EXT HOUSE`, `@McCLANE`), several lines, a selection with marks, or one that spans blocks. Paste reads the plain text as Fountain: a scene pasted into an empty block keeps its elements. HTML is not read, since it does not say which element is which.
 
 **Pasting into an empty character cue, parenthetical or dialogue** keeps the flow (`clipboard.pasteIntoEmpty`):
 
 - **One line** is the text of the block, even where it would read as another element elsewhere (`INT. HOUSE`, `CUT TO:`). The forcing mark of the block's own element is dropped (`@McCLANE` into a cue), a note or omitted text is the mark, and a `~` line makes lyrics in a parenthetical or a dialogue.
-- **Several lines** are read as Fountain. Up to the first character cue, scene heading or other element that ends a speech, what reads as action is what the character says: a line in parentheses is a parenthetical, the others are dialogue. So the cue stays, and the speech does not turn into action. From that element on, everything keeps its element.
+- **Several lines** (of the plain text, else of the blocks of the HTML) are read as Fountain. Up to the first character cue, scene heading or other element that ends a speech, what reads as action is what the character says: a line in parentheses is a parenthetical, the others are dialogue. So the cue stays, and the speech does not turn into action. From that element on, everything keeps its element.
 - In an empty **character cue**, the first line is the cue and the lines after it are what it says; text that starts with another element takes the place of the block, as elsewhere.
 
 ## Printing

@@ -110,7 +110,8 @@ Printing is a capability of a text type, not something `<km-editor>` knows about
 
 ## Amendments (KM-25)
 
-1. **`ClipboardSpec.plainWithinBlock`** (`true`): a copy or a cut that lies within one block writes the text of the selection as `text/plain`, without what the syntax adds. Over several blocks, `write` applies.
+1. **`ClipboardSpec.plainWithinBlock`** (`true`): a copy or a cut of a part of one line of a block writes its text as `text/plain`, where the syntax adds nothing to it but the mark of the block. Otherwise `write` applies.
 2. **`ClipboardSpec.pasteIntoEmpty?(document, into)`**: in a type with a `blockFlow`, what a paste into an empty block puts there, from the document read from the clipboard, the block and the pasted text. It is a pure function of the document.
 3. **`behaviors.uppercase`** applies to what the user writes (typing, pasting, dropping) and to a block turned into one by a key or a command. The text a command inserts, and what code writes (`apply()` as well as a value), keep their case.
 4. **`behaviors.blockFlow`**: Enter at the end of a block that starts one of the same type gives it the same attributes.
+5. **`ClipboardSpec.keepsCase?(block)`**: whether a block read from the clipboard that goes in whole keeps its case in a block of `behaviors.uppercase`.

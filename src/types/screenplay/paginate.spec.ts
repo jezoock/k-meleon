@@ -113,6 +113,17 @@ describe('layout', () => {
     expect(all(paginate('BOB\nHi.\n~La'))).toEqual([[`${spaces(22)}BOB`, `${spaces(10)}Hi.`, `${spaces(10)}La`]]);
   });
 
+  it('keeps lyrics right under a cue in its speech, whatever they say', () => {
+    const text = (value: string) => [{ type: 'text', text: value }];
+    for (const between of [[], [{ type: 'parenthetical', content: text('(low)') }]]) {
+      const [page] = paginateScreenplay({
+        type: 'doc',
+        content: [{ type: 'character', content: text('BOB') }, ...between, { type: 'lyrics', attrs: { inSpeech: false }, content: text('La') }],
+      });
+      expect(textOf(page)).toEqual([`${spaces(22)}BOB`, ...between.map(() => `${spaces(16)}(low)`), `${spaces(10)}La`]);
+    }
+  });
+
   it('keeps the emphasis of the words, and writes lyrics in italics', () => {
     const [page] = paginate('A **bold _word_** here.\n\n~Song');
     expect(page.lines[0].runs).toEqual([{ text: 'A ' }, { text: 'bold ', bold: true }, { text: 'word', bold: true, underline: true }, { text: ' here.' }]);

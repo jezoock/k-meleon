@@ -107,7 +107,7 @@ describe('the screenplay type in a browser', () => {
     expect(blocks(editor)).toEqual(['action: plain words']);
   });
 
-  it('capitalizes a pasted cue, a paste being writing', async () => {
+  it('capitalizes pasted text, a paste being writing, but keeps a forced cue', async () => {
     const editor = await screenplayEditor('@McCLANE\nHi.');
     paste(editor, { 'text/plain': 'x' });
     expect(blocks(editor)).toEqual(['character: McCLANE', 'dialogue: Hi.x']);
@@ -115,7 +115,7 @@ describe('the screenplay type in a browser', () => {
     await nextFrame();
     await editor.setFocus({ at: 'end' });
     paste(editor, { 'text/plain': '@McCLANE\nHi.' });
-    expect(blocks(editor)).toEqual(['character: MCCLANE', 'dialogue: Hi.']);
+    expect(blocks(editor)).toEqual(['character: McCLANE', 'dialogue: Hi.']);
   });
 
   it('keeps the case of a value set from code', async () => {
@@ -320,31 +320,6 @@ describe('the screenplay type in a browser', () => {
     }
   });
 
-  it.each([
-    ['.THE OCEAN', 'OCEAN'],
-    ['@McCLANE\nHi.', 'McCLANE'],
-    ['> Fade out.', 'out.'],
-    ['!INT. not one', 'not one'],
-    ['~La *la*', 'la'],
-  ])('copies the text alone from within a block of %j', async (value, word) => {
-    const editor = await screenplayEditor(value);
-    await editor.setFocus({ at: 'start' });
-    const block = content(editor).firstElementChild as HTMLElement;
-    const text = block.textContent as string;
-    const from = text.indexOf(word);
-    await type(`${from ? `{ArrowRight>${from}/}` : ''}{Shift>}{ArrowRight>${word.length}/}{/Shift}`);
-    await nextFrame();
-    expect(copy(editor).getData('text/plain')).toBe(word);
-    expect(copy(editor, 'cut').getData('text/plain')).toBe(word);
-  });
-
-  it('copies Fountain over several blocks', async () => {
-    const editor = await screenplayEditor('.THE OCEAN\n\n@McCLANE\nHi.');
-    await type('{Control>}a{/Control}');
-    await nextFrame();
-    expect(copy(editor).getData('text/plain')).toBe('.THE OCEAN\n\n@McCLANE\nHi.');
-  });
-
   /** An editor whose caret is in the empty block that follows the cue of JUNE. */
   const afterCue = async (element: 'dialogue' | 'parenthetical') => {
     const editor = await screenplayEditor();
@@ -353,6 +328,85 @@ describe('the screenplay type in a browser', () => {
     expect(blocks(editor)).toEqual(['character: JUNE', `${element}: `]);
     return editor;
   };
+
+  it.each([
+    ['.THE OCEAN', 'OCEAN'],
+    ['.THE OCEAN #4#', 'OCEAN'],
+    ['@McCLANE\nHi.', 'CLANE'],
+    ['> Fade out.', 'out.'],
+    ['!INT. not one', 'not one'],
+    ['~La la', 'la'],
+    ['# The act', 'act'],
+    ['> THE END <', 'END'],
+  ])('copies the text alone of a part of a block of %j', async (value, word) => {
+    const editor = await screenplayEditor(value);
+    await editor.setFocus({ at: 'start' });
+    const text = (content(editor).firstElementChild as HTMLElement).textContent as string;
+    const from = text.lastIndexOf(word);
+    await type(`${from ? `{ArrowRight>${from}/}` : ''}{Shift>}{ArrowRight>${word.length}/}{/Shift}`);
+    await nextFrame();
+    expect(copy(editor).getData('text/plain')).toBe(word);
+    expect(copy(editor, 'cut').getData('text/plain')).toBe(word);
+  });
+
+  it.each(['.THE HOUSE', 'EXT HOUSE', '@McCLANE', '> Fade out.', '.the ocean #4#', '~La *la*'])('copies the whole of %j as Fountain, and pastes it back', async value => {
+    const editor = await screenplayEditor(value);
+    await editor.setFocus({ at: 'start' });
+    await type(`{Shift>}{End}{/Shift}`);
+    await nextFrame();
+    const copied = copy(editor, 'cut');
+    expect(copied.getData('text/plain')).toBe(value);
+    editor.value = '';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    paste(editor, { 'text/plain': copied.getData('text/plain'), 'text/html': copied.getData('text/html') });
+    expect(editor.value).toBe(value);
+  });
+
+  it('copies the lines of a dialogue with their emphasis and notes', async () => {
+    const said = 'Line one\nLine two [[secret]] and *it*\nLine three';
+    const editor = await screenplayEditor(`BOB\n${said}`);
+    await editor.setFocus({ at: 'end' });
+    const range = document.createRange();
+    range.selectNodeContents(content(editor).children[1]);
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(range);
+    await nextFrame();
+    const copied = copy(editor).getData('text/plain');
+    expect(copied).toBe(said);
+    editor.value = '';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    await type('{Enter}bob{Enter}');
+    paste(editor, { 'text/plain': copied });
+    expect(editor.value).toBe(`BOB\n${said}`);
+  });
+
+  it('pastes HTML without plain text into an empty dialogue under its cue', async () => {
+    const editor = await afterCue('dialogue');
+    paste(editor, { 'text/html': '<p>One</p><p>Two</p>' });
+    expect(blocks(editor)).toEqual(['character: JUNE', 'dialogue: One', 'dialogue: Two']);
+    expect(editor.value).toBe('JUNE\nOne\nTwo');
+  });
+
+  it('keeps the case of the forced elements of a pasted scene, and capitalizes plain text', async () => {
+    const scene = '.the ocean\n\n@McCLANE\nHi.\n\n> Fade out.';
+    const editor = await screenplayEditor();
+    paste(editor, { 'text/plain': scene });
+    expect(editor.value).toBe(scene);
+    editor.value = '';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    paste(editor, { 'text/plain': 'int. house\n\nbob\nHi.' });
+    expect(editor.value).toBe('INT. HOUSE\n\nbob\nHi.');
+  });
+
+  it('copies Fountain over several blocks', async () => {
+    const editor = await screenplayEditor('.THE OCEAN\n\n@McCLANE\nHi.');
+    await type('{Control>}a{/Control}');
+    await nextFrame();
+    expect(copy(editor).getData('text/plain')).toBe('.THE OCEAN\n\n@McCLANE\nHi.');
+  });
 
   it.each([
     ['Hello there.', 'Hello there.'],
@@ -388,7 +442,7 @@ describe('the screenplay type in a browser', () => {
     await editor.setFocus({ at: 'end' });
     await type('{Enter}');
     paste(editor, { 'text/plain': '@McCLANE' });
-    expect(blocks(editor)).toEqual(['character: MCCLANE']);
+    expect(blocks(editor)).toEqual(['character: McCLANE']);
     editor.value = '';
     await nextFrame();
     await editor.setFocus({ at: 'end' });

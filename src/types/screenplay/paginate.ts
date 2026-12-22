@@ -469,14 +469,19 @@ const unitsOf = (blocks: readonly KmElementNode[], options: Required<PaginateOpt
 
   // Notes, omitted text, sections and synopses are not printed, and interrupt nothing.
   const printedBlocks = blocks.filter(({ type }) => type !== 'note' && type !== 'boneyard' && type !== 'section' && type !== 'synopsis');
-  // Lyrics that are not marked `inSpeech` stay in a speech only when something more is said after them.
-  const saidAfter = new Set<KmElementNode>();
+  // Lyrics apart (`inSpeech: false`) stay in a speech when they are the first thing said, or something more is said after them.
+  const stays = new Set<KmElementNode>();
+  let unsaid = false;
+  for (const node of printedBlocks) {
+    if (node.type === 'lyrics' && (unsaid || node.attrs?.inSpeech !== false)) stays.add(node);
+    unsaid = node.type === 'character' || (unsaid && node.type === 'parenthetical');
+  }
   let ahead = false;
   for (let i = printedBlocks.length - 1; i >= 0; i--) {
     const node = printedBlocks[i];
     if (node.type === 'lyrics') {
-      if (ahead) saidAfter.add(node);
-      ahead ||= !!node.attrs?.inSpeech;
+      if (ahead) stays.add(node);
+      ahead ||= stays.has(node);
     } else ahead = node.type === 'dialogue' || node.type === 'parenthetical';
   }
 
@@ -494,7 +499,7 @@ const unitsOf = (blocks: readonly KmElementNode[], options: Required<PaginateOpt
       speech = { name: oneLine(text), dual: !!node.attrs?.dual, parts: [], said: [] };
       continue;
     }
-    if (speech && (element === 'parenthetical' || element === 'dialogue' || (element === 'lyrics' && (node.attrs?.inSpeech || saidAfter.has(node))))) {
+    if (speech && (element === 'parenthetical' || element === 'dialogue' || (element === 'lyrics' && stays.has(node)))) {
       speech.parts.push({ kind: element, text });
       continue;
     }

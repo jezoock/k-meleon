@@ -51,14 +51,26 @@ const said = (lines: readonly KmNode[][]): KmElementNode[] => {
 
 /** One line of text: it goes into the block as text, whatever element it would read as elsewhere. */
 const oneLine = (node: KmElementNode, name: string, attrs: Attrs, line: string): KmElementNode => {
-  // Action, and the element of the block itself (`@McCLANE` in a cue): its text, without the forcing mark.
-  if (node.type === 'action' || node.type === name) return block(name, contentOf(node), node.type === 'character' ? node.attrs : attrs);
+  // A cue into a cue (`@McCLANE`): the element as read, so that it keeps its case.
+  if (node.type === 'character' && name === 'character') return node;
+  // Action, and the element of the block itself: its text, without the forcing mark.
+  if (node.type === 'action' || node.type === name) return block(name, contentOf(node), attrs);
   // Lyrics are something a character says.
   if (node.type === 'lyrics' && name !== 'character') return block('lyrics', contentOf(node), { inSpeech: true });
   const mark = ASIDE_MARKS[node.type];
   if (mark) return block(name, [{ type: 'text', text: textOf(contentOf(node)), marks: [{ type: mark }] }], attrs);
   return block(name, [{ type: 'text', text: line }], attrs);
 };
+
+/** A scene heading that needs no mark: what it starts with says what it is. */
+const SCENE_HEADING = /^\s*(?:INT|EXT|EST|INT\/EXT|INT\.\/EXT|I\/E)[.\s]/i;
+
+/**
+ * The elements that a paste brings in with their case: a cue and a transition (which only a mark lets have lower-case letters,
+ * but for the extensions of a cue), and a scene heading that only its mark makes one (`.the ocean`).
+ */
+export const keepsPastedCase = (node: KmElementNode): boolean =>
+  node.type === 'character' || node.type === 'transition' || (node.type === 'sceneHeading' && !SCENE_HEADING.test(textOf(contentOf(node))));
 
 export const pasteIntoSpeech = (document: KmDocument, into: { block: string; attrs: Attrs; text: string }): KmDocument => {
   const { block: name, attrs } = into;
@@ -86,7 +98,8 @@ export const pasteIntoSpeech = (document: KmDocument, into: { block: string; att
     else run.shift();
   }
   const speech = run.flatMap(node => {
-    if (node.type === 'action') return said(linesOf(node));
+    // A block without text is a blank line of what was pasted.
+    if (node.type === 'action') return node.content ? said(linesOf(node)) : [];
     // Lyrics among what is said stay in the speech.
     return node.type === 'lyrics' ? [{ ...node, attrs: { ...node.attrs, inSpeech: true } }] : [node];
   });

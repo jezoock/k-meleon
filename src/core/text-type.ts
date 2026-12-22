@@ -3,7 +3,7 @@
 // highlighting). Everything but the escape hatches (codec, command functions, highlighter, plugins) is data.
 
 import type { CommandId, CommandSpec, InputRule, KeyBindings } from './commands';
-import type { Attrs, KmDocument } from './document';
+import type { Attrs, KmDocument, KmElementNode } from './document';
 import type { EditorPlugin } from './plugin';
 import type { Printer } from './print';
 import type { LabelKey, TextTypeSchema } from './schema';
@@ -63,6 +63,11 @@ export interface ClipboardSpec {
    * block of the default type then joins the empty block, anything else takes its place, as without this function.
    */
   pasteIntoEmpty?: (document: KmDocument, into: { block: string; attrs: Attrs; text: string }) => KmDocument;
+  /**
+   * In a type with `behaviors.uppercase`: whether a block read from the clipboard keeps its case where it goes in whole (a
+   * name that the source forces, `@McCLANE`). Default: it takes capitals, as typed text does.
+   */
+  keepsCase?: (block: KmElementNode) => boolean;
 }
 
 /**

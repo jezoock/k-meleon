@@ -275,11 +275,20 @@ describe('the other elements', () => {
     canonical('BOB\nHi.\n~La la', ['character: BOB', 'dialogue: Hi.', 'lyrics(inSpeech=true): La la']);
     canonical('BOB\nHi.\n\n[[aside]]', ['character: BOB', 'dialogue: Hi.', 'note: aside']);
     canonical('BOB\n~a\n\n~b', ['character: BOB', 'lyrics(inSpeech=true): a', 'lyrics: b']);
-    canonical('@BOB\n\n~La', ['character: BOB', 'lyrics: La']);
-    // As the editor makes them: apart, unless something more is said after them.
-    expect(write(doc(['character', 'BOB'], ['dialogue', 'Hi.'], ['lyrics', 'La'], ['note', 'n']))).toBe('BOB\nHi.\n\n~La\n\n[[n]]');
-    expect(write(doc(['character', 'BOB'], ['lyrics', 'La'], ['dialogue', 'Hi.']))).toBe('BOB\n~La\nHi.');
-    expect(write(doc(['character', 'BOB'], ['dialogue', 'Hi.'], ['note', 'n'], ['lyrics', 'La']))).toBe('BOB\nHi.\n\n[[n]]\n\n~La');
+    // Right under a cue, or its parenthetical, lyrics are what the character says.
+    expect(write(read('@BOB\n\n~La'))).toBe('BOB\n~La');
+    for (const inSpeech of [false, true, undefined]) {
+      const lyrics = { type: 'lyrics', ...(inSpeech === undefined ? {} : { attrs: { inSpeech } }), content: [{ type: 'text', text: 'la' }] };
+      const cue = { type: 'character', content: [{ type: 'text', text: 'BOB' }] };
+      expect(write({ type: 'doc', content: [cue, lyrics] })).toBe('BOB\n~la');
+      expect(write({ type: 'doc', content: [cue, { type: 'parenthetical', content: [{ type: 'text', text: '(low)' }] }, lyrics] })).toBe('BOB\n(low)\n~la');
+      expect(write({ type: 'doc', content: [cue, { type: 'note', content: [{ type: 'text', text: 'n' }] }, lyrics] })).toBe('BOB\n[[n]]\n~la');
+    }
+    // In a document: apart only when it says so (a document without the attribute is as before it).
+    const apart = { type: 'lyrics', attrs: { inSpeech: false }, content: [{ type: 'text', text: 'La' }] };
+    const speech = doc(['character', 'BOB'], ['dialogue', 'Hi.'], ['note', 'n']).content;
+    expect(write({ type: 'doc', content: [...speech, apart] })).toBe('BOB\nHi.\n\n[[n]]\n\n~La');
+    expect(write(doc(['character', 'BOB'], ['dialogue', 'Hi.'], ['lyrics', 'La']))).toBe('BOB\nHi.\n~La');
   });
 
   it('reads centered text', () => {
@@ -484,12 +493,14 @@ describe('round trips of random input', () => {
           ...(element === 'lyrics' ? { attrs: { inSpeech: next() < 0.5 } } : {}),
         })),
       ];
-      // Lyrics apart: not `inSpeech`, and nothing more said after them.
+      // Lyrics apart: `inSpeech: false`, something said before them, and nothing more said after them.
+      const first = elements.findIndex(element => element !== 'parenthetical');
       let ahead = false;
-      const apart = content.reduceRight((count, node) => {
-        const inSpeech = 'attrs' in node && !!node.attrs?.inSpeech;
-        const alone = node.type === 'lyrics' && !inSpeech && !ahead;
-        ahead = node.type === 'lyrics' ? ahead || inSpeech : true;
+      const apart = elements.reduceRight((count, element, index) => {
+        const node = content[index + 1];
+        const stays = element !== 'lyrics' || index === first || ('attrs' in node && !!node.attrs?.inSpeech);
+        const alone = !stays && !ahead;
+        ahead ||= stays;
         return count + (alone ? 1 : 0);
       }, 0);
       const source = write({ type: 'doc', content });

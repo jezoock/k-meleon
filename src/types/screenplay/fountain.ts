@@ -358,7 +358,7 @@ export const parseFountain = (source: string, context: CodecContext): KmDocument
           else if (cue.element === 'centered' && isCentered(next)) rest.push(next.slice(1, -1).trim());
           else break;
         }
-        blocks.push(block(cue.element, contentOf(trimmedLines(rest), context)));
+        blocks.push(block(cue.element, contentOf(trimmedLines(rest), context), cue.element === 'lyrics' ? { inSpeech: false } : undefined));
         break;
       }
       case 'sceneHeading': {
@@ -614,13 +614,21 @@ const TITLE_GUARD: Partial<Record<ScreenplayElement, string>> = { character: '@'
 
 /** The title page, a character with what it says, or one block. */
 const chunksOf = (elements: readonly Element[]): Element[][] => {
-  // Whether element i stays under a cue before it, without a blank line: a dialogue or a parenthetical; lyrics written in the
-  // speech (`inSpeech`); and lyrics, a note or a boneyard before something that stays under it.
+  // Whether element i comes under a cue with nothing said yet: lyrics there are what the character says, or the cue would be
+  // left without its speech.
+  let unsaid = false;
+  const first = elements.map(entry => {
+    const result = unsaid;
+    unsaid = entry.element === 'character' || (unsaid && (entry.element === 'parenthetical' || isAside(entry)));
+    return result;
+  });
+  // Whether element i stays under a cue before it, without a blank line: a dialogue or a parenthetical; lyrics that are not
+  // apart (`inSpeech: false`) or are the first thing said; and lyrics, a note or a boneyard before something that stays.
   const joins = new Array<boolean>(elements.length + 1).fill(false);
   for (let i = elements.length - 1; i >= 0; i--) {
     const { element, attrs } = elements[i];
     if (element === 'dialogue' || element === 'parenthetical') joins[i] = true;
-    else if (element === 'lyrics') joins[i] = !!attrs.inSpeech || joins[i + 1];
+    else if (element === 'lyrics') joins[i] = attrs.inSpeech !== false || first[i] || joins[i + 1];
     else joins[i] = isAside(elements[i]) && joins[i + 1];
   }
   const chunks: Element[][] = [];
@@ -682,7 +690,7 @@ const elementsOf = (document: KmDocument): Element[] => {
 
 /**
  * Writes Fountain in its canonical form: one blank line between elements, none between the fields of the title page, nor between
- * a character, its parentheticals and its dialogue (lyrics at the end of a speech only when `inSpeech`); forcing marks only where needed. A block without text is not written. A
+ * a character, its parentheticals and its dialogue (lyrics `inSpeech: false` after dialogue take one); forcing marks only where needed. A block without text is not written. A
  * dialogue or a parenthetical that no character precedes is written as action: Fountain has no way to say it is one.
  */
 export const serializeFountain = (document: KmDocument, context: CodecContext): string => {
