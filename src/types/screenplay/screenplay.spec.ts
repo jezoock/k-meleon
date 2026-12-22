@@ -264,10 +264,22 @@ describe('the other elements', () => {
 
   it('reads lyrics, alone and in a speech', () => {
     canonical('~Happy birthday\n~to *you*', ['lyrics: Happy birthday⏎to [i:you]']);
-    canonical('BOB\n~La la\nHe stops.\n~La', ['character: BOB', 'lyrics: La la', 'dialogue: He stops.', 'lyrics: La']);
+    canonical('BOB\n~La la\nHe stops.\n~La', ['character: BOB', 'lyrics(inSpeech=true): La la', 'dialogue: He stops.', 'lyrics(inSpeech=true): La']);
     const tilde = doc(['character', 'BOB'], ['dialogue', '~not lyrics']);
     expect(write(tilde)).toBe('BOB\n\\~not lyrics');
     expect(read(write(tilde))).toEqual(tilde);
+  });
+
+  it('keeps lyrics and notes that stand apart from a speech apart, with their blank line', () => {
+    canonical('BOB\nHi.\n\n~La la', ['character: BOB', 'dialogue: Hi.', 'lyrics: La la']);
+    canonical('BOB\nHi.\n~La la', ['character: BOB', 'dialogue: Hi.', 'lyrics(inSpeech=true): La la']);
+    canonical('BOB\nHi.\n\n[[aside]]', ['character: BOB', 'dialogue: Hi.', 'note: aside']);
+    canonical('BOB\n~a\n\n~b', ['character: BOB', 'lyrics(inSpeech=true): a', 'lyrics: b']);
+    canonical('@BOB\n\n~La', ['character: BOB', 'lyrics: La']);
+    // As the editor makes them: apart, unless something more is said after them.
+    expect(write(doc(['character', 'BOB'], ['dialogue', 'Hi.'], ['lyrics', 'La'], ['note', 'n']))).toBe('BOB\nHi.\n\n~La\n\n[[n]]');
+    expect(write(doc(['character', 'BOB'], ['lyrics', 'La'], ['dialogue', 'Hi.']))).toBe('BOB\n~La\nHi.');
+    expect(write(doc(['character', 'BOB'], ['dialogue', 'Hi.'], ['note', 'n'], ['lyrics', 'La']))).toBe('BOB\nHi.\n\n[[n]]\n\n~La');
   });
 
   it('reads centered text', () => {
@@ -421,6 +433,7 @@ const DELIMITED = ['inlineNote', 'inlineBoneyard'];
 const randomAttrs = (next: () => number, element: ScreenplayElement) => {
   if (element === 'sceneHeading') return { number: next() < 0.3 ? '1A' : '' };
   if (element === 'character') return { dual: next() < 0.3 };
+  if (element === 'lyrics') return { inSpeech: next() < 0.5 };
   if (element === 'section') return { level: 1 + Math.floor(next() * 3) };
   if (element === 'titleField') return { key: pick(next, ['Title', 'Credit', 'Format', 'Draft date']) };
   return undefined;
@@ -455,6 +468,33 @@ describe('round trips of random input', () => {
       const source = randomSource(next);
       const once = write(read(source));
       expect(write(read(once)), JSON.stringify(source)).toBe(once);
+    }
+  });
+
+  it('keeps lyrics apart from a speech, or in it, through writing and reading', () => {
+    const next = random(23);
+    const text = (value: string) => [{ type: 'text', text: value } as KmNode];
+    for (let i = 0; i < 2000; i++) {
+      const elements = Array.from({ length: 1 + Math.floor(next() * 6) }, () => pick(next, ['dialogue', 'parenthetical', 'lyrics'] as const));
+      const content = [
+        { type: 'character', content: text('BOB') },
+        ...elements.map(element => ({
+          type: element,
+          content: text(element === 'parenthetical' ? '(a)' : 'a'),
+          ...(element === 'lyrics' ? { attrs: { inSpeech: next() < 0.5 } } : {}),
+        })),
+      ];
+      // Lyrics apart: not `inSpeech`, and nothing more said after them.
+      let ahead = false;
+      const apart = content.reduceRight((count, node) => {
+        const inSpeech = 'attrs' in node && !!node.attrs?.inSpeech;
+        const alone = node.type === 'lyrics' && !inSpeech && !ahead;
+        ahead = node.type === 'lyrics' ? ahead || inSpeech : true;
+        return count + (alone ? 1 : 0);
+      }, 0);
+      const source = write({ type: 'doc', content });
+      expect(source.split('\n\n').length - 1 > 0, source).toBe(apart > 0);
+      expect(write(read(source))).toBe(source);
     }
   });
 

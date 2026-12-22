@@ -26,7 +26,7 @@ The document is a flat list of blocks, one per element, so that Enter and Tab ca
 | Dual dialogue | attr `dual`      | `^` after the name of the second character (`BRICK ^`)                                                                                       | ` ^`                                        |
 | Parenthetical | `parenthetical`  | a line in parentheses after a character                                                                                                      | `(…)`; parentheses are added if it has none |
 | Dialogue      | `dialogue`       | the other lines after a character, up to the blank line                                                                                      | the lines, under their character            |
-| Lyrics        | `lyrics`         | lines that start with `~`, alone or in a speech                                                                                              | `~` before each line                        |
+| Lyrics        | `lyrics`         | lines that start with `~`, alone or in a speech (attr `inSpeech`)                                                                            | `~` before each line                        |
 | Transition    | `transition`     | a line in capitals that ends in `TO:`, alone between blank lines; or `>` forces it                                                           | the text; `> ` first when it is needed      |
 | Centered      | `centered`       | `> text <`                                                                                                                                   | `> text <`                                  |
 | Section       | `section`        | `#` to `######` and a text; attr `level`                                                                                                     | `# text`                                    |
@@ -52,6 +52,12 @@ One block per field, with the key as an attribute (`key`) and the value as its c
 - A boneyard is closed by the **first** `*/`, which must end its line for a block. An opening whose first closing is elsewhere is text, or omitted text within its line.
 - Text that would open or close one, such as a literal `[[` in action, is escaped (`\[[`, `/\*`).
 
+### Lyrics and notes after a speech
+
+A lyric line written **inside** a speech (no blank line) is part of it: the `lyrics` block has the attribute `inSpeech`, and is written without a blank line. Lyrics **apart** from the speech (a blank line before them) stay apart, written with the blank line and printed after it. In the editor, lyrics made in a dialogue (`~` typed there, the "Lyrics" command on a dialogue or a parenthetical, Enter at the end of lyrics of a speech) are `inSpeech`; those made of action stand apart. Lyrics with more dialogue after them are always part of the speech, or that dialogue would lose its character.
+
+A note block after a speech is apart, with its blank line, unless more is said after it: then it is one of the lines of the speech. A note on a line of its own inside a speech, in the source, reads as an inline note of the dialogue.
+
 ### Dual dialogue
 
 The blocks stay flat: the second character has the attribute `dual`. The editor shows the two speeches one under the other, with a `^` mark after the second name; print sets them side by side. The command "Dual dialogue" turns the mark on and off.
@@ -75,7 +81,6 @@ Multi-line action and dialogue are one block with line breaks (Shift+Enter). A s
 - A `.` or `@` mark is dropped from the text even where the line would have been that element without it.
 - A note or a boneyard block opens only where an element starts and closes at the end of a line; elsewhere it is within its line. A note or boneyard over several lines in the middle of a paragraph is text (it is left out in print all the same).
 - The title page is recognised by its keys (above), not by any `key:` line.
-- Lyrics (and a note) right after a speech are part of it, since the blocks are flat: a blank line between them is not kept, and print shows the lyrics under the speech.
 - A note or a boneyard with nothing in it (`[[]]`, `/**/`, or a note of spaces on its own line) is dropped.
 - A section has at most six `#`; `#` or `=` alone, with no text, are action.
 - Emphasis follows the flanking rules of CommonMark: `_` inside a word (`snake_case`) is text.

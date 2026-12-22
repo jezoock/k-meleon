@@ -223,6 +223,22 @@ describe('the screenplay type in a browser', () => {
     expect(content(editor).querySelector('.km-screenplay__inline-boneyard')?.textContent).toBe('cut');
   });
 
+  it('keeps lyrics typed in a dialogue in the speech, and lyrics typed in action apart', async () => {
+    const editor = await screenplayEditor();
+    await type('{Enter}bob{Enter}~one{Enter}two');
+    expect(editor.value).toBe('BOB\n~one\n~two');
+    await type('{Enter}{Enter}~three');
+    expect(editor.value).toBe('BOB\n~one\n~two\n\n~three');
+    const [, , second, apart] = Array.from(content(editor).children, block => getComputedStyle(block).marginTop);
+    expect(second).toBe('0px');
+    expect(apart).not.toBe('0px');
+    editor.value = 'BOB\nHi.';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    expect(await editor.exec('lyrics')).toBe(true);
+    expect(editor.value).toBe('BOB\n~Hi.');
+  });
+
   it('adds a page break, a dual dialogue mark and a scene number from their commands', async () => {
     const editor = await screenplayEditor('BOB\nHi.');
     expect(await editor.exec('page-break')).toBe(true);

@@ -28,7 +28,8 @@ const blocks = {
   parenthetical: element('parenthetical', 'parenthetical'),
   dialogue: element('dialogue', 'dialogue'),
   transition: element('transition', 'transition'),
-  lyrics: element('lyrics', 'lyrics'),
+  // `inSpeech`: written under the speech before it, without the blank line that keeps them apart.
+  lyrics: element('lyrics', 'lyrics', { attrs: { inSpeech: { type: 'boolean', default: false } } }, { 'data-in-speech': '{inSpeech}' }),
   centered: element('centered', 'centered'),
   section: element('section', 'section', { attrs: { level: { type: 'number', default: 1, values: [1, 2, 3, 4, 5, 6] } } }, { 'data-level': '{level}' }),
   synopsis: element('synopsis', 'synopsis'),
@@ -96,7 +97,9 @@ const inputRules = [
   { match: '^(#{1,6})[ \\u00a0]', in: ['action'], setBlock: 'section', attrs: { level: { group: 1, as: 'length' } } },
   { match: '^=[ \\u00a0]', in: ['action'], setBlock: 'synopsis' },
   { match: '^===', in: ['action'], setBlock: 'pageBreak', atEnd: true },
-  { match: '^~', in: ['action', 'dialogue'], setBlock: 'lyrics' },
+  // Typed in a dialogue, the lyrics are part of the speech; typed in action, they stand apart.
+  { match: '^~', in: ['action'], setBlock: 'lyrics' },
+  { match: '^~', in: ['dialogue'], setBlock: 'lyrics', attrs: { inSpeech: true } },
   // `#12#` at the end of a heading: its scene number.
   { match: '[ \\u00a0]?#([0-9A-Za-z.-]+)#', in: ['sceneHeading'], setBlock: 'sceneHeading', attrs: { number: { group: 1 } }, atEnd: true },
   // Bold and italic, as the syntax would make them, but not after `/`: that `*` opens omitted text (`/* … */`).
@@ -113,6 +116,14 @@ const elementCommand = (id: string, block: ScreenplayElement, label: string = bl
   run: context => context.apply([{ op: 'setBlock', block, ...(attrs ? { attrs } : {}) }]) || context.is({ block, ...(attrs ? { attrs } : {}) }),
   isActive: { block, ...(attrs ? { attrs } : {}) },
 });
+
+/** Lyrics: made of what a character says, they stay in the speech. */
+const lyrics: CommandSpec = {
+  ...elementCommand('lyrics', 'lyrics'),
+  run: context =>
+    context.is({ block: 'lyrics' }) ||
+    context.apply([{ op: 'setBlock', block: 'lyrics', attrs: { inSpeech: context.is({ block: 'dialogue' }) || context.is({ block: 'parenthetical' }) } }]),
+};
 
 /** The fields a title page usually has, by the id of their command. */
 const TITLE_FIELDS = { 'title': 'Title', 'credit': 'Credit', 'author': 'Author', 'source': 'Source', 'draft-date': 'Draft date', 'contact': 'Contact', 'copyright': 'Copyright' };
@@ -184,7 +195,7 @@ const commands: CommandSpec[] = [
   elementCommand('parenthetical', 'parenthetical'),
   elementCommand('dialogue', 'dialogue'),
   elementCommand('transition', 'transition'),
-  elementCommand('lyrics', 'lyrics'),
+  lyrics,
   elementCommand('centered', 'centered'),
   elementCommand('section-1', 'section', 'section1', { level: 1 }),
   elementCommand('section-2', 'section', 'section2', { level: 2 }),

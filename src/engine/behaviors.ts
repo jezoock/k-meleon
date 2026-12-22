@@ -163,7 +163,8 @@ const flowAt = (schema: Schema, flow: Readonly<Record<string, BlockFlow>>, tr: T
     tr.insert($from.before(), empty);
     return true;
   }
-  const after = $from.parentOffset === size ? [{ type }] : undefined;
+  // A block of the same type goes on as the one before it, with its attributes.
+  const after = $from.parentOffset === size ? [{ type, attrs: type === $from.parent.type ? $from.parent.attrs : null }] : undefined;
   if (!canSplit(tr.doc, $from.pos, 1, after)) return false;
   tr.split($from.pos, 1, after);
   return true;

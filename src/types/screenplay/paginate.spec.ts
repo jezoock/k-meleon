@@ -108,6 +108,11 @@ describe('layout', () => {
     ]);
   });
 
+  it('prints lyrics that stand apart from a speech after a blank line', () => {
+    expect(all(paginate('BOB\nHi.\n\n~La'))).toEqual([[`${spaces(22)}BOB`, `${spaces(10)}Hi.`, '', `${spaces(10)}La`]]);
+    expect(all(paginate('BOB\nHi.\n~La'))).toEqual([[`${spaces(22)}BOB`, `${spaces(10)}Hi.`, `${spaces(10)}La`]]);
+  });
+
   it('keeps the emphasis of the words, and writes lyrics in italics', () => {
     const [page] = paginate('A **bold _word_** here.\n\n~Song');
     expect(page.lines[0].runs).toEqual([{ text: 'A ' }, { text: 'bold ', bold: true }, { text: 'word', bold: true, underline: true }, { text: ' here.' }]);
