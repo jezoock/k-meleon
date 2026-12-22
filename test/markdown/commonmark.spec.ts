@@ -118,6 +118,9 @@ describe('Markdown type against commonmark.js', () => {
   const normalized: Record<string, string> = {
     'Entities / a newline': 'A line end character in text is written as a space: Markdown has no way to write it but a reference.',
     'Entities / a tab': 'A tab at the start of a line is indentation: it is not written.',
+    'Setext headings / multi-line content': 'A heading of several lines (setext) is written as one ATX line: its line breaks become spaces.',
+    'Setext headings / before a list': 'A heading of several lines (setext) is written as one ATX line: its line breaks become spaces.',
+    'Setext headings / a lazy line in a quote is not underlined': 'A heading of several lines (setext) is written as one ATX line: its line breaks become spaces.',
     'Emphasis / emphasis and code': 'Whitespace at the edge of emphasis is written outside its delimiters (`*a *` does not read as emphasis).',
     'Emphasis / underscores and code': 'Whitespace at the edge of emphasis is written outside its delimiters (`_a _` does not read as emphasis).',
     'Links / emphasis in the text': 'Whitespace at the edge of emphasis is written outside its delimiters.',

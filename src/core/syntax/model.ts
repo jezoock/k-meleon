@@ -4,6 +4,7 @@
 // that does not fit becomes text, the default block, or the closest valid structure.
 
 import type { AttrSpec, Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode, TextType } from '../index';
+import { SOFT_BREAK } from '../vocabulary';
 import { ContentMatcher } from './content';
 import type { ContentState } from './content';
 
@@ -319,6 +320,8 @@ export class SchemaModel {
         pushText(this.textOf(draft), this.markSet(marks, info));
         return;
       }
+      // A soft break where the schema has none: a space, as it renders.
+      if (draft.type === SOFT_BREAK && !this.blocks.has(SOFT_BREAK)) return pushText(' ', this.markSet(marks, info));
       // A block, or an unknown node, inside inline content: its inline content.
       for (const child of draft.content ?? []) visit(child, marks);
     };

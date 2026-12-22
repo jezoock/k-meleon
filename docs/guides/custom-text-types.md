@@ -59,7 +59,7 @@ schema: {
 },
 ```
 
-Block, mark and atom names are camelCase and shared by the three. Use the names of the standard vocabulary (`paragraph`, `heading`, `blockquote`, `codeBlock`, `bulletList`, `orderedList`, `listItem`, `horizontalRule`, `hardBreak`, `bold`, `italic`, `underline`, `strike`, `code`, `link`, `image`) where they mean the same: they look right without more work, and [conversion](#conversion-between-types) keeps them. An attribute without a `default` is required.
+Block, mark and atom names are camelCase and shared by the three. Use the names of the standard vocabulary (`paragraph`, `heading`, `blockquote`, `codeBlock`, `bulletList`, `orderedList`, `listItem`, `horizontalRule`, `hardBreak`, `softBreak`, `bold`, `italic`, `underline`, `strike`, `code`, `link`, `image`) where they mean the same: they look right without more work, and [conversion](#conversion-between-types) keeps them. An attribute without a `default` is required.
 
 ## Syntax: delimiters
 
@@ -86,6 +86,22 @@ syntax: {
 ````
 
 `{name}` in a template is the attribute `name`. A delimiter opens and closes where CommonMark would let it (`2 * 3 * 4` has no emphasis); `flanking: 'none'` lifts that. The other block rules (`line`, `underline`, `indent`) and the options of each are documented on the types of `SyntaxDefinition` ([`src/core/syntax.ts`](../../src/core/syntax.ts)). [`docs/types/markdown.md`](../types/markdown.md) and [`src/types/markdown/`](../../src/types/markdown) show a large syntax.
+
+### A mark that is its own text
+
+A `template` mark rule with `content: 'raw'` and `textAttr` reads the text between `open` and `close` as an attribute too (`<https://…>`), with `textPrefix` before it in the attribute (`mailto:` for `<name@example.com>`); `patterns` restricts the texts. Unless it is `readOnly`, it also writes a mark whose text is its attribute, as it is, without escapes. Give the mark another rule for the other texts.
+
+### Line ends inside a paragraph
+
+`whitespace.softBreak` says what a single line end inside a textblock is: `'newline'` (the default) keeps it in the text, `'space'` reads it as a space, and `{ atom: 'softBreak' }` reads it as that atom and writes the atom as a line end, so that a paragraph wrapped over several lines stays wrapped. Declare the atom in the schema (`atoms: { softBreak: { text: '\n' } }`) and use a block separator that does not read a single line end (Markdown's blank line). The standard name `softBreak` also gives the rich view its rendering, and makes [conversion](#conversion-between-types) take it as a space.
+
+### Spaced lists
+
+A `prefix` rule with a `container` (`bulletList` around `- `) may say how a list is spaced: `container.tightness: { attr: 'tight', loose: '\n\n' }` reads the boolean attribute `tight` of the container (declare it with `default: true`) as `false` when a blank line separates two items or two blocks of an item, and writes `loose` between the items then. Give the rule's `separator` a `tight` form (`'\n'`), used wherever a blank line is not needed, so that a tight list stays tight.
+
+### Checkboxes
+
+A `prefix` rule with block content may give its block a checkbox, as GFM's task list items do: `checkbox: { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } }` reads a marker and a space (or a line end) before the first paragraph into the boolean attribute `checked` of the block (declare it with `default: null`, which is a block without a checkbox), and writes it back. With `inputRule: true` the typed marker makes the checkbox. A `listItem` with that attribute gets the checkbox in the rich view; give the type a command to check it (`{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`) and one to make a task (`on: false, off: null`, and `wrap: 'bulletList'` to make one of a plain paragraph).
 
 ## Syntax: tags
 
@@ -135,7 +151,7 @@ A codec is code: keep it total (any string must give a document) and linear (it 
 
 ## Commands, toolbar and keys
 
-A command is a list of operations (`toggleMark`, `toggleBlock`, `toggleWrap`, `setBlock`, `insertNode`, `addMark`, `removeMark`, `sink`, `lift`…), applied as one undo step, or a function on the `EditorContext`. Its button is pressed and enabled according to the operations; `isActive` and `isEnabled` override that. A command that changes nothing (print, export) says `keepsContent: true`: its button stays available in a read-only editor and in the source view. `undo`, `redo`, `select-all` and `toggle-source` exist in every type.
+A command is a list of operations (`toggleMark`, `toggleBlock`, `toggleWrap`, `setBlock`, `insertNode`, `addMark`, `removeMark`, `sink`, `lift`, `toggleAttr`…), applied as one undo step, or a function on the `EditorContext`. Its button is pressed and enabled according to the operations; `isActive` and `isEnabled` override that. A command that changes nothing (print, export) says `keepsContent: true`: its button stays available in a read-only editor and in the source view. `undo`, `redo`, `select-all` and `toggle-source` exist in every type.
 
 ```ts
 commands: [
@@ -169,7 +185,7 @@ inputRules: [
 ],
 ```
 
-`match` is a regular expression source tested against the text before the caret. Chrome types a no-break space (`\u00a0`) after some characters, so accept both. A `setBlock` rule with `keep: true` keeps the matched text and changes the block only; `atEnd: true` applies a rule only where nothing follows the caret.
+`match` is a regular expression source tested against the text before the caret. Chrome types a no-break space (`\u00a0`) after some characters, so accept both. A `setWrapper` rule gives attributes to the block around the textblock (a list item), at the start of its first textblock. A `setBlock` rule with `keep: true` keeps the matched text and changes the block only; `atEnd: true` applies a rule only where nothing follows the caret.
 
 ## Behaviours
 

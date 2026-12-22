@@ -115,3 +115,10 @@ Printing is a capability of a text type, not something `<km-editor>` knows about
 3. **`behaviors.uppercase`** applies to what the user writes (typing, pasting, dropping) and to a block turned into one by a key or a command. The text a command inserts, and what code writes (`apply()` as well as a value), keep their case.
 4. **`behaviors.blockFlow`**: Enter at the end of a block that starts one of the same type gives it the same attributes.
 5. **`ClipboardSpec.keepsCase?(block)`**: whether a block read from the clipboard that goes in whole keeps its case in a block of `behaviors.uppercase`.
+
+## Amendments (KM-26)
+
+Task lists need two additions to the data of a type, both usable by any type.
+
+1. **`{ op: 'toggleAttr', block, attr, on, off }`** switches an attribute of the innermost `block` around each selected textblock: where all have a value other than `off` they get `off`, else those with `off` get `on`; a block whose attribute is `null` is left alone unless `off` is `null`. It applies to nothing (`false`) where there is no such block, unless the operation names one to `wrap` the selection in (a list), as `toggleWrap` does: the new blocks then get `on`. A command made of it alone is a toggle, on where the blocks it switches are all on. Markdown: `toggle-task` (`on: true, off: false`) and `task-list-item` (`on: false, off: null, wrap: 'bulletList'`).
+2. **Input rules: `{ setWrapper }`** gives the block around the textblock the `attrs` of the rule and removes the match, only at the start of that block's first textblock and where those attributes are at their defaults (`[ ] ` in a list item).

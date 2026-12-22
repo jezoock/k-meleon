@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The Markdown type in a browser (KM-11): the input rules while typing, and the paste of HTML (Google Docs, Word, web pages),
 // plain text (read as Markdown), code and URLs, with real events and a real DOM.
@@ -227,6 +227,265 @@ describe('the Markdown type in a browser', () => {
       paste(none, { 'text/plain': 'https://example.com' });
       expect(content(none).querySelector('a')).toBeNull();
       expect(none.value).toBe('x https://example.com');
+    });
+  });
+
+  describe('soft line breaks', () => {
+    /** An editor on a value of several lines, focused at its start. */
+    const linesEditor = async (value: string) => {
+      const editor = await markdownEditor();
+      editor.value = value;
+      await editor.setFocus({ at: 'start' });
+      await nextFrame();
+      return editor;
+    };
+
+    /** Copies everything, as the browser does, and returns what the clipboard got. */
+    const copyAll = async (editor: Editor) => {
+      await editor.runCommand('select-all');
+      const clipboardData = new DataTransfer();
+      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      return { text: clipboardData.getData('text/plain'), html: clipboardData.getData('text/html') };
+    };
+
+    it('shows each line on its own line, with a faint mark only where the text can be edited', async () => {
+      // The mark is part of the theme of the package.
+      const theme = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/dist/css/k-meleon.css' });
+      onTestFinished(() => theme.remove());
+      await new Promise((resolve, reject) => {
+        theme.onload = resolve;
+        theme.onerror = reject;
+        document.head.appendChild(theme);
+      });
+      const editor = await linesEditor('one\ntwo');
+      const paragraph = content(editor).querySelector('p') as HTMLElement;
+      expect(paragraph.getBoundingClientRect().height).toBeGreaterThanOrEqual(2 * parseFloat(getComputedStyle(paragraph).lineHeight) - 1);
+      const mark = () => getComputedStyle(content(editor).querySelector('.km-soft-break') as Element, '::before').content;
+      expect(mark()).toContain('\u21B5');
+      editor.readonly = true;
+      await vi.waitFor(() => expect(mark()).toBe('none'));
+    });
+
+    it('keeps the lines while typing at their ends, and through undo', async () => {
+      const editor = await linesEditor('one\ntwo\nthree');
+      await type('{End}X{ArrowDown}{End}Y');
+      expect(editor.value).toBe('oneX\ntwoY\nthree');
+      await type('{ArrowDown}{Home}Z');
+      expect(editor.value).toBe('oneX\ntwoY\nZthree');
+      await editor.runCommand('undo');
+      await editor.runCommand('undo');
+      await editor.runCommand('undo');
+      expect(editor.value).toBe('one\ntwo\nthree');
+    });
+
+    it('splits the paragraph at the line end on Enter, and joins two lines on Backspace', async () => {
+      const split = await linesEditor('one\ntwo');
+      await type('{End}{Enter}');
+      expect(split.value).toBe('one\n\ntwo');
+
+      const joined = await linesEditor('one\ntwo');
+      await type('{ArrowDown}{Home}{Backspace}');
+      expect(joined.value).toBe('onetwo');
+    });
+
+    it('copies a space in HTML and a line end in plain text, and pastes its own HTML back with the soft break', async () => {
+      const editor = await linesEditor('one\ntwo');
+      const copied = await copyAll(editor);
+      expect(copied.text).toBe('one\ntwo');
+      const parsed = new DOMParser().parseFromString(copied.html, 'text/html');
+      expect(parsed.body.textContent).toBe('one two');
+      expect(parsed.body.querySelector('br')).toBeNull();
+
+      const target = await markdownEditor();
+      paste(target, { 'text/html': copied.html, 'text/plain': copied.text });
+      expect(target.value).toBe('one\ntwo');
+    });
+  });
+
+  describe('loose lists', () => {
+    it('stay loose with a new item, show their items apart, and keep it through copy and paste', async () => {
+      const editor = await markdownEditor();
+      editor.value = '- one\n\n- two';
+      await editor.setFocus({ at: 'end' });
+      await nextFrame();
+      expect(content(editor).querySelector('ul')?.hasAttribute('data-km-loose')).toBe(true);
+      await type('{Enter}three');
+      expect(editor.value).toBe('- one\n\n- two\n\n- three');
+
+      await editor.runCommand('select-all');
+      const clipboardData = new DataTransfer();
+      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      const target = await markdownEditor();
+      paste(target, { 'text/html': clipboardData.getData('text/html') });
+      expect(target.value).toBe('- one\n\n- two\n\n- three');
+    });
+  });
+
+  describe('task lists', () => {
+    const boxes = (editor: Element) => Array.from(content(editor).querySelectorAll<HTMLInputElement>('input[type=checkbox]'));
+    const checked = (editor: Element) => boxes(editor).map(box => box.checked);
+    /** An editor on a value, with the caret at the end. */
+    const taskEditor = async (value: string): Promise<Editor> => {
+      const editor = await markdownEditor();
+      editor.value = value;
+      await nextFrame();
+      await editor.setFocus({ at: 'end' });
+      await nextFrame();
+      return editor;
+    };
+
+    it('are made by typing, and Enter makes a new unchecked task', async () => {
+      const editor = await markdownEditor();
+      await type('- [[ ] one');
+      expect(editor.value).toBe('- [ ] one');
+      expect(checked(editor)).toEqual([false]);
+      await type('{Enter}two');
+      expect(editor.value).toBe('- [ ] one\n- [ ] two');
+      await type('{Enter}{Enter}after');
+      expect(editor.value).toBe('- [ ] one\n- [ ] two\n\nafter');
+
+      const done = await markdownEditor();
+      await type('1. [[x] done{Enter}next');
+      expect(done.value).toBe('1. [x] done\n2. [ ] next');
+      expect(checked(done)).toEqual([true, false]);
+    });
+
+    it('show a checkbox before the text of the item, in place of the bullet', async () => {
+      const editor = await taskEditor('- [ ] one\n- [x] two\n- three');
+      expect(checked(editor)).toEqual([false, true]);
+      const [box] = boxes(editor);
+      const item = box.closest('li') as HTMLElement;
+      const text = item.querySelector('p') as HTMLElement;
+      const at = box.getBoundingClientRect();
+      const line = text.getBoundingClientRect();
+      expect(at.right).toBeLessThanOrEqual(line.left);
+      expect(at.top).toBeGreaterThanOrEqual(line.top - 1);
+      expect(at.bottom).toBeLessThanOrEqual(line.bottom + 1);
+      expect(getComputedStyle(item).listStyleType).toBe('none');
+      expect(getComputedStyle(content(editor).querySelector('li:last-child') as HTMLElement).listStyleType).toBe('disc');
+    });
+
+    it('are checked and unchecked by a click, as one undo step, the caret staying where it is', async () => {
+      const editor = await taskEditor('- [ ] one\n- [ ] two');
+      const inputs = vi.fn();
+      editor.addEventListener('kmInput', inputs);
+      await userEvent.click(boxes(editor)[0]);
+      expect(editor.value).toBe('- [x] one\n- [ ] two');
+      expect(checked(editor)).toEqual([true, false]);
+      expect(inputs).toHaveBeenCalledTimes(1);
+      // The focus and the caret stayed: what is typed goes where it was.
+      await type('!');
+      expect(editor.value).toBe('- [x] one\n- [ ] two!');
+      await type('{Control>}z{/Control}');
+      expect(editor.value).toBe('- [x] one\n- [ ] two');
+      await type('{Control>}z{/Control}');
+      expect(editor.value).toBe('- [ ] one\n- [ ] two');
+      expect(checked(editor)).toEqual([false, false]);
+      await editor.runCommand('redo');
+      expect(checked(editor)).toEqual([true, false]);
+    });
+
+    it('commit a change made without the focus at once', async () => {
+      const editor = await mount<Editor>('<km-editor type="markdown" value="- [ ] one"></km-editor>');
+      await vi.waitFor(() => expect(boxes(editor)).toHaveLength(1));
+      const changes = vi.fn();
+      editor.addEventListener('kmChange', changes);
+      await userEvent.click(boxes(editor)[0]);
+      expect(editor.value).toBe('- [x] one');
+      expect(changes).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('take the keyboard: check the task at the caret, make an item a task or a plain item, Space on the checkbox', async () => {
+      const editor = await taskEditor('- one\n- [ ] two');
+      await type('{Control>}{Alt>}{Enter}{/Alt}{/Control}');
+      expect(editor.value).toBe('- one\n- [x] two');
+      await type('{Control>}{Shift>}9{/Shift}{/Control}');
+      expect(editor.value).toBe('- one\n- two');
+      await type('{Control>}{Shift>}9{/Shift}{/Control}');
+      expect(editor.value).toBe('- one\n- [ ] two');
+      boxes(editor)[0].focus();
+      await userEvent.keyboard(' ');
+      expect(editor.value).toBe('- one\n- [x] two');
+      expect(document.activeElement).toBe(boxes(editor)[0]);
+    });
+
+    it('are made of a plain paragraph by the shortcut and the block type menu', async () => {
+      const editor = await taskEditor('one');
+      await type('{Control>}{Shift>}9{/Shift}{/Control}');
+      expect(editor.value).toBe('- [ ] one');
+      expect(checked(editor)).toEqual([false]);
+      // The caret stayed in the text.
+      await type('!');
+      expect(editor.value).toBe('- [ ] one!');
+
+      const other = await taskEditor('two');
+      expect(await other.runCommand('task-list-item')).toBe(true);
+      expect(other.value).toBe('- [ ] two');
+    });
+
+    it('are checkboxes to assistive technologies, named by the labels', async () => {
+      const editor = await taskEditor('- [x] one');
+      const node = await accessibleNode('input[type=checkbox]');
+      expect(node?.role).toBe('checkbox');
+      expect(node?.name).toBe('Completed, one');
+      expect(String(node?.properties.checked)).toBe('true');
+      editor.labels = { taskCompleted: 'Terminée' };
+      await vi.waitFor(() => expect(boxes(editor)[0].getAttribute('aria-label')).toBe('Terminée, one'));
+    });
+
+    it('are told apart by the first words of their items, kept up to date', async () => {
+      const names = (editor: Element) => boxes(editor).map(box => box.getAttribute('aria-label'));
+      const editor = await taskEditor('- [ ] **buy** milk\n- [ ] one two three four five six\n  seven eight nine\n- [ ] ');
+      expect(names(editor)).toEqual(['Completed, buy milk', 'Completed, one two three four five six seven eight', 'Completed']);
+      await type('call');
+      expect(names(editor)[2]).toBe('Completed, call');
+    });
+
+    it.each(['readonly', 'disabled'] as const)('are not checked in a %s editor', async state => {
+      const editor = await taskEditor('- [ ] one');
+      editor[state] = true;
+      await vi.waitFor(() => expect(boxes(editor)[0].disabled).toBe(true));
+      boxes(editor)[0].click();
+      await userEvent.click(boxes(editor)[0], { force: true });
+      expect(editor.value).toBe('- [ ] one');
+      expect(checked(editor)).toEqual([false]);
+      editor[state] = false;
+      await vi.waitFor(() => expect(boxes(editor)[0].disabled).toBe(false));
+      await userEvent.click(boxes(editor)[0]);
+      expect(editor.value).toBe('- [x] one');
+    });
+
+    it('are copied as GFM renders them in HTML and as Markdown in plain text, and pasted back', async () => {
+      const value = '- [ ] one\n- [x] two\n- three';
+      const editor = await taskEditor(value);
+      await editor.runCommand('select-all');
+      const clipboardData = new DataTransfer();
+      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      const copied = clipboardData.getData('text/html');
+      expect(clipboardData.getData('text/plain')).toBe(value);
+      const items = Array.from(new DOMParser().parseFromString(copied, 'text/html').querySelectorAll('li'));
+      const attributes = items.map(item => Array.from(item.firstElementChild?.attributes ?? [], attribute => attribute.name).sort());
+      expect(items.map(item => item.firstElementChild?.localName)).toEqual(['input', 'input', 'p']);
+      expect(attributes).toEqual([['disabled', 'type'], ['checked', 'disabled', 'type'], []]);
+      expect(copied).not.toContain('<div');
+
+      const target = await markdownEditor();
+      paste(target, { 'text/html': copied, 'text/plain': value });
+      expect(target.value).toBe(value);
+
+      const text = await markdownEditor();
+      paste(text, { 'text/plain': value });
+      expect(text.value).toBe(value);
+    });
+
+    it('are read from the HTML of a GFM rendering, tight or loose', async () => {
+      const editor = await markdownEditor();
+      paste(editor, {
+        'text/html':
+          '<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="" checked=""> done</li><li class="task-list-item"><p><input type="checkbox" disabled=""> open</p></li><li><input type="text" value="x"> plain</li></ul>',
+      });
+      expect(editor.value).toBe('- [x] done\n- [ ] open\n- plain');
     });
   });
 });

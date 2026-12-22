@@ -8,6 +8,7 @@ import type { JsonValue, KmDocument, KmElementNode, KmMark, KmNode } from './doc
 import { fillTemplate } from './format';
 import type { AttrSpec } from './schema';
 import type { TextType } from './text-type';
+import { LAYOUT_ATTRIBUTES, SOFT_BREAK } from './vocabulary';
 
 /**
  * Why `convertTo()` could not start: the target type is not registered (`type-unknown`) or fails to load (`type-load-failed`).
@@ -42,7 +43,8 @@ const isEmpty = (value: JsonValue | undefined): boolean => value === undefined |
 /**
  * The document in terms the target can read, and what it cost: an atom the target does not have becomes text (its `text`
  * template in the source type: a hard break is a line end, an image its alt text), and an attribute the target does not declare
- * is dropped, when it held something that was not the default of the source (`image.title` of a title, not the `1` of a list).
+ * is dropped, when it held something that was not the default of the source (`image.title` of a title, not the `1` of a list)
+ * and is content (not the `tight` of a list).
  * The blocks and marks are left for the engine.
  */
 export const prepareConversion = (source: TextType, target: TextType, document: KmDocument): { document: KmDocument; losses: ContentLoss[] } => {
@@ -62,7 +64,7 @@ export const prepareConversion = (source: TextType, target: TextType, document: 
     to: Readonly<Record<string, AttrSpec>> | undefined,
   ) => {
     for (const [attr, value] of Object.entries(attrs ?? {})) {
-      if (to && attr in to) continue;
+      if ((to && attr in to) || LAYOUT_ATTRIBUTES[name]?.includes(attr)) continue;
       const spec = from?.[attr];
       const isDefault = !!spec && 'default' in spec && JSON.stringify(spec.default) === JSON.stringify(value);
       if (!isEmpty(value) && value !== '' && !isDefault) count('attr', `${name}.${attr}`);
@@ -85,6 +87,12 @@ export const prepareConversion = (source: TextType, target: TextType, document: 
         continue;
       }
       const element = child as KmElementNode;
+      // A soft break the target does not keep is what it renders as, a space: no loss. In plain text, it is a line end.
+      if (element.type === SOFT_BREAK && !target.schema.atoms?.[SOFT_BREAK]) {
+        marksOf(element.marks);
+        result.push({ type: 'text', text: target.mimeType === 'text/plain' ? '\n' : ' ', ...(element.marks?.length ? { marks: element.marks } : {}) });
+        continue;
+      }
       const atom = source.schema.atoms?.[element.type];
       if (atom && !target.schema.atoms?.[element.type]) {
         const text = atom.text === undefined ? '' : fillTemplate(atom.text, element.attrs);

@@ -6,10 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Markdown reads and writes GFM task lists, `- [ ]` and `- [x]`: a checkbox in the rich view, checked by a click or `Mod-Alt-Enter`, a `task-list-item` command (`Mod-Shift-9`, in the block type menu), and the checkboxes in copied and pasted HTML ([docs/types/markdown.md](docs/types/markdown.md#task-lists), KM-26). A `checked` attribute on the standard `listItem`, the `toggleAttr` operation, `setWrapper` input rules and `checkbox` on `prefix` syntax rules, which any text type can use.
+- Markdown reads email autolinks, `<name@example.com>`, as `mailto:` links and writes them back so; the declarative syntax takes `textPrefix` on a mark rule with `textAttr`, which now also writes (KM-26).
+- A `tight` attribute on the standard lists, and `container.tightness` in the declarative syntax (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
+- A standard `softBreak` inline atom, and `whitespace.softBreak: { atom }` in the declarative syntax, which any text type can use (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - `ClipboardSpec.plainWithinBlock`, `pasteIntoEmpty` and `keepsCase` for text types ([ADR 0003](docs/adr/0003-text-type-contract.md), amendments of KM-25).
 
 ### Changed
 
+- Markdown keeps loose lists loose: a list with blank lines between its items is written with them, and the rich view spaces its items apart (KM-26).
+- Markdown keeps soft line breaks: a paragraph wrapped over several lines stays wrapped after an edit, the rich view shows its lines with a faint mark, and a soft break is a space in copied HTML and converted documents ([docs/types/markdown.md](docs/types/markdown.md#soft-line-breaks), KM-26). A value read from Markdown now holds `softBreak` atoms where it held spaces.
 - Automatic capitals (`behaviors.uppercase`) apply to what the user writes, by typing or pasting, and to a block the user turns into one: the text that `apply()` or a command inserts keeps its case (KM-25).
 - Screenplay: the `lyrics` block has an attribute `inSpeech` (default `true`); lyrics with `inSpeech: false` that end a speech are written after a blank line, and printed apart from it (KM-25).
 

@@ -38,10 +38,15 @@ export const STANDARD_LABELS: LabelTable = {
   code: 'Inline code',
   link: 'Link',
   hardBreak: 'Line break',
+  softBreak: 'Soft line break',
   image: 'Image',
   entity: 'Mention',
   // How the keyboard leaves an editor that uses Tab (a description of the editable element).
   leaveEditorHint: 'Press Escape, then Tab to leave the editor.',
+  // The accessible name of the checkbox of a task list item.
+  taskCompleted: 'Completed',
+  // What a conversion to a type without task lists loses (the `checked` attribute of a list item).
+  checked: 'Checkbox',
   // The prompt of a command (the link dialog), and its messages.
   url: 'URL',
   title: 'Title',

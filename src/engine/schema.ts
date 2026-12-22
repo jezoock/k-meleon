@@ -10,6 +10,7 @@ import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
 import { isSafeUrl } from '../core/url';
+import { SOFT_BREAK } from '../core/vocabulary';
 
 type AttrSpecs = Readonly<Record<string, AttrSpec>> | undefined;
 
@@ -22,18 +23,42 @@ interface DefaultRendering {
 /** The blocks of the standard vocabulary that keep their type when they are pasted into another block (ProseMirror's `defining`). */
 const DEFINING_BLOCKS: ReadonlySet<string> = new Set(['heading', 'blockquote', 'bulletList', 'orderedList', 'listItem']);
 
+const looseness = (attrs: Attrs): Record<string, string> => (attrs.tight === false ? { 'data-km-loose': '' } : {});
+const tightnessOf = (dom: unknown): { tight: boolean } => ({ tight: !(dom as HTMLElement).hasAttribute('data-km-loose') });
+
+/** The classes of a task list item: the item, its checkbox, and the element that holds its content. */
+export const TASK_ITEM = { item: 'km-task-item', checkbox: 'km-task-checkbox', content: 'km-task-content' };
+
+/**
+ * A list item: a task (`checked` `true` or `false`) with a checkbox before its content, else a plain one. The checkbox of a
+ * rendering cannot be used (as GFM renders it); the one of the rich view is made by `taskItemViews()`.
+ */
+const listItemDOM = (attrs: Attrs): DOMOutputSpec => {
+  if (typeof attrs.checked !== 'boolean') return ['li', 0];
+  const box = { class: TASK_ITEM.checkbox, type: 'checkbox', disabled: '', ...(attrs.checked ? { checked: '' } : {}) };
+  return ['li', { class: TASK_ITEM.item }, ['input', box], ['div', { class: TASK_ITEM.content }, 0]];
+};
+
+/** The checkbox a list item starts with: its own, or that of its first paragraph (GFM's loose task lists). */
+const checkedOf = (dom: unknown): { checked: boolean | null } => {
+  let first = (dom as HTMLElement).firstElementChild;
+  if (first?.localName === 'p') first = first.firstElementChild;
+  return { checked: first?.localName === 'input' && first.getAttribute('type') === 'checkbox' ? first.hasAttribute('checked') : null };
+};
+
 const headingTags = [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}`, attrs: { level } }));
 
 const blockRenderings: Record<string, DefaultRendering> = {
   paragraph: { toDOM: () => ['p', 0], parse: [{ tag: 'p' }] },
   heading: { toDOM: attrs => [`h${attrs.level ?? 1}`, 0], parse: headingTags },
   blockquote: { toDOM: () => ['blockquote', 0], parse: [{ tag: 'blockquote' }] },
-  bulletList: { toDOM: () => ['ul', 0], parse: [{ tag: 'ul' }] },
+  // `data-km-loose`: the items of a loose list (`tight` false) are spaced apart, by the theme and through the clipboard.
+  bulletList: { toDOM: attrs => ['ul', looseness(attrs), 0], parse: [{ tag: 'ul', getAttrs: tightnessOf }] },
   orderedList: {
-    toDOM: attrs => ['ol', attrs.start === undefined || listStart(attrs.start) === 1 ? {} : { start: String(listStart(attrs.start)) }, 0],
-    parse: [{ tag: 'ol', getAttrs: dom => ({ start: listStart((dom as HTMLElement).getAttribute('start') ?? 1) }) }],
+    toDOM: attrs => ['ol', { ...looseness(attrs), ...(attrs.start === undefined || listStart(attrs.start) === 1 ? {} : { start: String(listStart(attrs.start)) }) }, 0],
+    parse: [{ tag: 'ol', getAttrs: dom => ({ ...tightnessOf(dom), start: listStart((dom as HTMLElement).getAttribute('start') ?? 1) }) }],
   },
-  listItem: { toDOM: () => ['li', 0], parse: [{ tag: 'li' }] },
+  listItem: { toDOM: listItemDOM, parse: [{ tag: 'li', getAttrs: checkedOf }] },
   codeBlock: {
     toDOM: attrs => ['pre', ['code', attrs.language ? { class: `language-${attrs.language}` } : {}, 0]],
     // The language comes back from `<pre><code class="language-js">`, as the copy writes it.
@@ -100,6 +125,8 @@ const markRenderings: Record<string, DefaultRendering> = {
 
 const atomRenderings: Record<string, DefaultRendering> = {
   hardBreak: { toDOM: () => ['br'], parse: [{ tag: 'br' }] },
+  // A span around the line end: the rich view shows the line, and a theme can mark it apart from a hard break.
+  softBreak: { toDOM: () => ['span', { 'class': 'km-soft-break', 'data-km-soft-break': '' }, ['br']], parse: [{ tag: 'span[data-km-soft-break]' }] },
   image: {
     toDOM: attrs => [
       'img',
@@ -269,7 +296,8 @@ const compileAtom = (name: string, spec: NonNullable<TextTypeSchema['atoms']>[st
     inline: true,
     group: 'inline',
     atom: true,
-    selectable: true,
+    // The arrow keys go over a soft break as over a line end of text: it is never selected as a thing of its own.
+    selectable: name !== SOFT_BREAK,
     attrs: compileAttrs(spec.attrs),
     toDOM: (node: Node) => render.toDOM(node.attrs),
     parseDOM: guardParse(render.parse, spec.attrs) as TagParseRule[],

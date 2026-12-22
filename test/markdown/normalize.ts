@@ -6,16 +6,16 @@ import { Parser } from 'commonmark';
 import type { Node as CmNode } from 'commonmark';
 import type { KmDocument, KmElementNode, KmNode, KmTextNode } from '../../src/core';
 
-/** A run of inline content: text with its marks, a hard break, or an image. */
-export type Run = { text: string; marks: string[] } | { br: true } | { img: { src: string; alt: string; title: string } };
+/** A run of inline content: text with its marks, a hard or a soft break, or an image. */
+export type Run = { text: string; marks: string[] } | { br: true } | { soft: true } | { img: { src: string; alt: string; title: string } };
 
 /** A block: its kind, what describes it, and its children (blocks or runs). */
 export type Block =
   | { block: 'paragraph'; runs: Run[] }
   | { block: 'heading'; level: number; runs: Run[] }
   | { block: 'blockquote'; children: Block[] }
-  | { block: 'bulletList'; items: Block[][] }
-  | { block: 'orderedList'; start: number; items: Block[][] }
+  | { block: 'bulletList'; loose?: true; tasks?: (boolean | null)[]; items: Block[][] }
+  | { block: 'orderedList'; loose?: true; tasks?: (boolean | null)[]; start: number; items: Block[][] }
   | { block: 'code'; language: string; text: string }
   | { block: 'rule' };
 
@@ -64,6 +64,7 @@ const kmRuns = (nodes: readonly KmNode[] | undefined): Run[] =>
       }
       const element = node as KmElementNode;
       if (element.type === 'hardBreak') return { br: true };
+      if (element.type === 'softBreak') return { soft: true };
       if (element.type === 'image') {
         const attrs = element.attrs ?? {};
         return { img: { src: readable(String(attrs.src)), alt: String(attrs.alt ?? ''), title: String(attrs.title ?? '') } };
@@ -71,6 +72,12 @@ const kmRuns = (nodes: readonly KmNode[] | undefined): Run[] =>
       return { text: '', marks: [] };
     }),
   );
+
+/** The checkboxes of the items of a list (GFM's task lists, which commonmark.js does not read): `null` for a plain item. */
+const tasksOf = (items: KmElementNode[]) => {
+  const tasks = items.map(item => (item.attrs?.checked ?? null) as boolean | null);
+  return tasks.some(task => task !== null) ? { tasks } : {};
+};
 
 const kmBlock = (node: KmElementNode): Block => {
   const attrs = node.attrs ?? {};
@@ -81,9 +88,20 @@ const kmBlock = (node: KmElementNode): Block => {
     case 'blockquote':
       return { block: 'blockquote', children: children.map(kmBlock) };
     case 'bulletList':
-      return { block: 'bulletList', items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)) };
+      return {
+        block: 'bulletList',
+        ...(attrs.tight === false ? { loose: true as const } : {}),
+        ...tasksOf(children),
+        items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)),
+      };
     case 'orderedList':
-      return { block: 'orderedList', start: Number(attrs.start ?? 1), items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)) };
+      return {
+        block: 'orderedList',
+        ...(attrs.tight === false ? { loose: true as const } : {}),
+        ...tasksOf(children),
+        start: Number(attrs.start ?? 1),
+        items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)),
+      };
     case 'codeBlock':
       return { block: 'code', language: String(attrs.language ?? ''), text: (node.content ?? []).map(child => (child as KmTextNode).text).join('') };
     case 'horizontalRule':
@@ -92,6 +110,9 @@ const kmBlock = (node: KmElementNode): Block => {
       return { block: 'paragraph', runs: kmRuns(node.content) };
   }
 };
+
+/** The runs of a text whose line ends are soft breaks (raw HTML, which k-meleon keeps as text). */
+const textRuns = (text: string, marks: string[]): Run[] => text.split('\n').flatMap((line, index): Run[] => [...(index ? [{ soft: true } as const] : []), { text: line, marks }]);
 
 /** The structure of a document of the Markdown type. */
 export const fromDocument = (document: KmDocument): Block[] => (document.content as KmElementNode[]).map(kmBlock);
@@ -116,11 +137,11 @@ const cmRuns = (node: CmNode, marks: string[] = []): Run[] => {
         runs.push({ text: child.literal ?? '', marks: [...marks].sort() });
         break;
       case 'html_inline':
-        // Kept as text by k-meleon, whose line ends are spaces.
-        runs.push({ text: (child.literal ?? '').replace(/\n/g, ' '), marks: [...marks].sort() });
+        // Kept as text by k-meleon, whose line ends are soft breaks.
+        runs.push(...textRuns(child.literal ?? '', [...marks].sort()));
         break;
       case 'softbreak':
-        runs.push({ text: ' ', marks: [...marks].sort() });
+        runs.push({ soft: true });
         break;
       case 'linebreak':
         runs.push({ br: true });
@@ -166,7 +187,9 @@ const cmBlocks = (parent: CmNode): Block[] => {
       case 'list': {
         const items: Block[][] = [];
         for (let item = node.firstChild; item; item = item.next) items.push(nonEmpty(cmBlocks(item)));
-        const data = node.listType === 'ordered' ? { block: 'orderedList' as const, start: node.listStart ?? 1, items } : { block: 'bulletList' as const, items };
+        const loose = node.listTight ? {} : { loose: true as const };
+        const data =
+          node.listType === 'ordered' ? { block: 'orderedList' as const, ...loose, start: node.listStart ?? 1, items } : { block: 'bulletList' as const, ...loose, items };
         blocks.push(data);
         break;
       }
@@ -178,7 +201,7 @@ const cmBlocks = (parent: CmNode): Block[] => {
         break;
       case 'html_block':
         // What k-meleon keeps as text: the literal source, as a paragraph of text.
-        blocks.push({ block: 'paragraph', runs: [{ text: (node.literal ?? '').replace(/\n$/, ''), marks: [] }] });
+        blocks.push({ block: 'paragraph', runs: mergeRuns(textRuns((node.literal ?? '').replace(/\n$/, ''), [])) });
         break;
       default:
         break;

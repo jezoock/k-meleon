@@ -35,6 +35,24 @@ km-editor.--disabled {
     position: relative;
   }
 
+  // A task list item: its checkbox before its content, in place of the bullet (a number stays).
+  ul > li.km-task-item {
+    list-style-type: none;
+  }
+
+  .km-task-checkbox {
+    position: absolute;
+    inset-block-start: calc((1lh - 1em) / 2);
+    inset-inline-start: 0;
+    inline-size: 1em;
+    block-size: 1em;
+    margin: 0;
+  }
+
+  .km-task-content {
+    padding-inline-start: 1.5em;
+  }
+
   // An element of the content that is not editable (an atom) can still be selected as text.
   [draggable][contenteditable='false'] {
     user-select: text;

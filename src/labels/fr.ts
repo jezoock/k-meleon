@@ -31,6 +31,10 @@ export const fr = {
   bulletList: 'Liste à puces',
   orderedList: 'Liste numérotée',
   listItem: 'Élément de liste',
+  taskList: 'Liste de tâches',
+  toggleTask: 'Cocher ou décocher la tâche',
+  taskCompleted: 'Terminée',
+  checked: 'Case à cocher',
   codeBlock: 'Bloc de code',
   horizontalRule: 'Séparateur horizontal',
   bold: 'Gras',
@@ -40,6 +44,7 @@ export const fr = {
   code: 'Code en ligne',
   link: 'Lien',
   hardBreak: 'Saut de ligne',
+  softBreak: 'Retour à la ligne simple',
   image: 'Image',
   entity: 'Mention',
   // The dialog of a command (links).

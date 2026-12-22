@@ -16,6 +16,8 @@
   --km-content-quote-color: var(--km-color-text);
   --km-content-rule-color: var(--km-color-border);
   --km-content-image-radius: #{ds-radius(sm)};
+  --km-content-soft-break-color: var(--km-color-text-muted);
+  --km-content-task-color: var(--km-color-accent);
 }
 
 .km-editor__content {
@@ -77,8 +79,18 @@
     padding-inline-start: 2em;
   }
 
-  li > p {
+  li > p,
+  li > .km-task-content > p {
     margin-block-end: ds-spacing-value(1);
+  }
+
+  .km-task-checkbox {
+    accent-color: var(--km-content-task-color);
+  }
+
+  // A loose list (blank lines between its items): the items are spaced apart, as paragraphs are.
+  [data-km-loose] > li:not(:last-child) {
+    margin-block-end: var(--km-content-block-gap);
   }
 
   blockquote {
@@ -128,6 +140,17 @@
 
   strong {
     font-weight: 700;
+  }
+
+  // A soft line break (a line end of the source, a space once rendered): the line breaks, and where the text can be edited a
+  // faint mark at its end tells it from a hard break. The second `content` gives the mark no text for assistive technologies.
+  &[contenteditable='true'] .km-soft-break::before {
+    margin-inline-start: 0.25em;
+    color: var(--km-content-soft-break-color);
+    content: '\21B5';
+    content: '\21B5' / '';
+    opacity: 0.6;
+    user-select: none;
   }
 
   em {

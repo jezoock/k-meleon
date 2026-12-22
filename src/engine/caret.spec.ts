@@ -52,6 +52,28 @@ describe('the caret, between the source and the rich view', () => {
     '**b** b b|',
     '![the alt](the.png) the| the',
     'word word wo|rd word',
+    // Soft line breaks: at the ends of the lines, in marks, and before a line that is escaped.
+    // Task lists: the marker is not text of the rich view.
+    '- [ ] on|e\n- [x] two',
+    '- [ ] one\n- [x] tw|o',
+    '- [x] x| marks the x',
+    '- [x] |x\n- [X] X',
+    '1. [x] 1| x\n2. [ ] x',
+    '- [ ] |a',
+    '- [x]\n  o|n the next line',
+    'one|\ntwo\nthree',
+    'one\n|two\nthree',
+    'one\ntwo\nthr|ee',
+    'a\na\na|\na',
+    'a\na\n|a\na',
+    '**bold\nac|ross** end',
+    '[a link\nover| two](/u)',
+    '- an item\n  on t|wo lines\n- next',
+    '> a quote\n> on t|wo lines',
+    'a\n\\# not a head|ing',
+    // Email autolinks: inside one, after one.
+    'write to <some|one@example.com> today',
+    '<a@b.com> a@b.com| end',
   ])('keeps the caret of %j', marked => {
     expect(roundTrip(markdown, marked)).toBe(marked);
   });

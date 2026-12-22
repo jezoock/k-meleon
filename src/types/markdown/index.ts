@@ -8,15 +8,30 @@ import type { AtomSpec, BlockSpec, CommandSpec, KeyBindings, MarkSpec, SyntaxDef
 
 const level = { type: 'number', default: 1, values: [1, 2, 3, 4, 5, 6] } as const;
 const url = { type: 'string', format: 'url' } as const;
+/** An email address as CommonMark's email autolinks have it. */
+const LABEL = '[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?';
+const EMAIL = `[a-zA-Z0-9.!#$%&'*+/=?^_\`{|}~-]+@${LABEL}(?:\\.${LABEL})*`;
+
+/** A list is loose when a blank line separates two of its items, or two blocks of one. */
+const tightness = { attr: 'tight', loose: '\n\n' };
+
+/** GFM's task list items: `[ ]` or `[x]` and a space before the text of an item. */
+const checkbox = { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } };
 
 const blocks = {
   paragraph: { label: 'paragraph' },
   heading: { attrs: { level }, label: 'heading' },
   blockquote: { content: 'block+', label: 'blockquote' },
-  bulletList: { content: 'listItem+', groups: ['list'], label: 'bulletList' },
-  orderedList: { content: 'listItem+', groups: ['list'], attrs: { start: { type: 'number', default: 1 } }, label: 'orderedList' },
+  bulletList: { content: 'listItem+', groups: ['list'], attrs: { tight: { type: 'boolean', default: true } }, label: 'bulletList' },
+  orderedList: {
+    content: 'listItem+',
+    groups: ['list'],
+    attrs: { start: { type: 'number', default: 1 }, tight: { type: 'boolean', default: true } },
+    label: 'orderedList',
+  },
   // A list item holds blocks, the first of which may be any (`- # Title`, `- ```code```): Markdown does not need a paragraph first.
-  listItem: { content: 'block+', label: 'listItem' },
+  // `checked` is `null` for a plain item, `true` or `false` for a task (a checkbox).
+  listItem: { content: 'block+', attrs: { checked: { type: 'boolean', default: null } }, label: 'listItem' },
   codeBlock: { code: true, attrs: { language: { type: 'string', default: null } }, label: 'codeBlock' },
   horizontalRule: { content: '', label: 'horizontalRule' },
 } satisfies Record<string, BlockSpec>;
@@ -31,6 +46,8 @@ const marks = {
 
 const atoms = {
   hardBreak: { text: '\n', label: 'hardBreak' },
+  // A line end inside a paragraph, kept where it is (`whitespace.softBreak`); it renders as a space.
+  softBreak: { text: '\n' },
   // Its text is its alt text: what an image becomes when its URL is not safe.
   image: { attrs: { src: url, alt: { type: 'string', default: null }, title: { type: 'string', default: null } }, text: '{alt}', label: 'image' },
 } satisfies Record<string, AtomSpec>;
@@ -95,7 +112,8 @@ const syntax = {
       // Only a non-empty item can interrupt a paragraph.
       interrupt: '[-*+][ \\t]+\\S',
       separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
-      container: { block: 'bulletList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, byForm: true },
+      container: { block: 'bulletList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, byForm: true, tightness },
+      checkbox,
       inputRule: true,
     },
     {
@@ -109,7 +127,8 @@ const syntax = {
       // Only a list that starts at 1, and a non-empty item, can interrupt a paragraph.
       interrupt: '1[.)][ \\t]+\\S',
       separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
-      container: { block: 'orderedList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, numbering: 'start', byForm: true },
+      container: { block: 'orderedList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, numbering: 'start', byForm: true, tightness },
+      checkbox,
       inputRule: true,
     },
     { kind: 'fence', block: 'codeBlock', fence: '```', alternatives: ['~~~'], info: 'language', inputRule: true },
@@ -134,6 +153,9 @@ const syntax = {
       readOnly: true,
       priority: 1,
     },
+    // `<name@example.com>` (CommonMark's email autolink): a link to `mailto:` and the address, which is its text. A link that
+    // is just that is written back so.
+    { kind: 'template', mark: 'link', open: '<', close: '>', content: 'raw', textAttr: 'href', textPrefix: 'mailto:', patterns: { href: EMAIL }, priority: 1 },
   ],
   atoms: [
     { kind: 'template', atom: 'hardBreak', template: '\\\n', alternatives: ['  \n'] },
@@ -144,7 +166,7 @@ const syntax = {
     // In destinations, titles and info strings: written only where they must be; every punctuation character is read.
     attribute: { prefix: { char: '\\', chars: '\\<>"[]', read: PUNCTUATION }, entities: 'html' },
   },
-  whitespace: { softBreak: 'space', trimLines: true },
+  whitespace: { softBreak: { atom: 'softBreak' }, trimLines: true },
 } satisfies SyntaxDefinition;
 
 const commands = [
@@ -177,6 +199,11 @@ const commands = [
   { id: 'heading-3', label: 'heading3', run: [{ op: 'toggleBlock', block: 'heading', attrs: { level: 3 } }] },
   { id: 'bullet-list', label: 'bulletList', run: [{ op: 'toggleWrap', block: 'bulletList' }] },
   { id: 'ordered-list', label: 'orderedList', run: [{ op: 'toggleWrap', block: 'orderedList' }] },
+  // Makes the list items at the selection tasks (unchecked), or plain items where they all are tasks. Outside a list, the
+  // selected blocks become a bulleted list of tasks.
+  { id: 'task-list-item', label: 'taskList', run: [{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: false, off: null, wrap: 'bulletList' }] },
+  // Checks or unchecks the tasks at the selection.
+  { id: 'toggle-task', label: 'toggleTask', run: [{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }] },
   { id: 'blockquote', label: 'blockquote', run: [{ op: 'toggleWrap', block: 'blockquote' }] },
   { id: 'code-block', label: 'codeBlock', run: [{ op: 'toggleBlock', block: 'codeBlock' }] },
   { id: 'horizontal-rule', label: 'horizontalRule', run: [{ op: 'insertNode', node: { type: 'horizontalRule' } }] },
@@ -198,6 +225,8 @@ const keymap = {
   'Mod-Alt-3': 'heading-3',
   'Mod-Shift-8': 'bullet-list',
   'Mod-Shift-7': 'ordered-list',
+  'Mod-Shift-9': 'task-list-item',
+  'Mod-Alt-Enter': 'toggle-task',
   'Mod-Shift-b': 'blockquote',
   'Mod-Alt-c': 'code-block',
   'Shift-Enter': 'hard-break',
@@ -221,7 +250,7 @@ const toolbar = [
     label: 'blockType',
     icon: 'heading',
     display: 'menu',
-    items: [{ command: 'paragraph' }, { command: 'heading-1' }, { command: 'heading-2' }, { command: 'heading-3' }],
+    items: [{ command: 'paragraph' }, { command: 'heading-1' }, { command: 'heading-2' }, { command: 'heading-3' }, { command: 'task-list-item' }],
   },
   {
     label: 'blocks',
@@ -257,6 +286,8 @@ const labels = {
   bulletList: 'Bulleted list',
   orderedList: 'Numbered list',
   listItem: 'List item',
+  taskList: 'Task list',
+  toggleTask: 'Check or uncheck the task',
   codeBlock: 'Code block',
   horizontalRule: 'Horizontal rule',
   bold: 'Bold',
@@ -268,6 +299,7 @@ const labels = {
   links: 'Links',
   image: 'Image',
   hardBreak: 'Line break',
+  softBreak: 'Soft line break',
   formatting: 'Formatting',
   blockType: 'Block type',
   blocks: 'Blocks',

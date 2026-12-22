@@ -55,6 +55,35 @@ export type AttrMapping = string | { name: string; prefix?: string };
  * A block written as a line prefix: `# ` (heading), `> ` (blockquote), `- ` and `1. ` (list items). Reading stops at the
  * end of the line for inline content, or at the first line without `continuation` for block content.
  */
+/**
+ * A checkbox at the start of a block's content (GFM's task list items, `- [ ] a`): a marker followed by a space or a tab,
+ * before the text of the first paragraph. Read, it gives the attribute and is not part of the text; before anything else
+ * than a paragraph (`- [ ] # a`), it is text. Written, the marker and a space go before the first paragraph (on a line of
+ * their own where the block does not start with one, or starts with an empty one). The text of a block without the
+ * attribute that would read as a marker is escaped.
+ */
+export interface BlockCheckbox {
+  /** A boolean attribute of the block, `null` by default: `null` for a block without a checkbox. */
+  attr: string;
+  /** The marker written for `false` (`'[ ]'`). */
+  unchecked: string;
+  /** The marker written for `true` (`'[x]'`). */
+  checked: string;
+  /** Other markers read (`[X]`). */
+  alternatives?: { unchecked?: readonly string[]; checked?: readonly string[] };
+}
+
+/** Whether the items of a container are spaced apart (CommonMark's tight and loose lists). */
+export interface ContainerTightness {
+  /**
+   * A boolean attribute of the container, `true` by default: read as `false` when a blank line separates two of its items, or
+   * two blocks of one item.
+   */
+  attr: string;
+  /** What is written between the items of a container whose attribute is `false`: a blank line (`'\n\n'`). */
+  loose: string;
+}
+
 export interface PrefixBlockRule extends RuleBase {
   kind: 'prefix';
   block: string;
@@ -80,7 +109,7 @@ export interface PrefixBlockRule extends RuleBase {
    * a new container, and a container that follows another of the same rule is written with the next form, so that the two read
    * back as two (CommonMark's lists).
    */
-  container?: { block: string; attrs?: Attrs; separator?: Separator; numbering?: string; byForm?: boolean };
+  container?: { block: string; attrs?: Attrs; separator?: Separator; numbering?: string; byForm?: boolean; tightness?: ContainerTightness };
   /**
    * The continuation lines are indented as far as the content of the first line starts, the marker included (CommonMark's
    * list items: `- a` continues with two spaces, `10. a` with four). Replaces `continuation`, which is then only the
@@ -103,6 +132,11 @@ export interface PrefixBlockRule extends RuleBase {
    * (ATX headings: `## foo ##`).
    */
   closing?: string;
+  /**
+   * With block content: a checkbox before the content (GFM's task list items). With `inputRule`, its marker and a space typed
+   * at the start of the block's first paragraph make the checkbox.
+   */
+  checkbox?: BlockCheckbox;
   /** Also applies while typing in the rich view: `## ` at the start of a paragraph makes a heading. */
   inputRule?: boolean;
 }
@@ -273,9 +307,13 @@ export interface TemplateMarkRule extends RuleBase {
   content?: 'inline' | 'raw';
   /**
    * With `content: 'raw'`: the attribute that takes the text between the open and close (an autolink, `<` and `>`: the text
-   * is the `href`). It is the text of the mark too. The `patterns` entry of this attribute says which texts are read.
+   * is the `href`). It is the text of the mark too. The `patterns` entry of this attribute says which texts are read. A rule
+   * that is not `readOnly` also writes: the marked text as it is, where it is the attribute (and no other mark or attribute
+   * of the mark would be lost); another rule of the mark writes the other cases.
    */
   textAttr?: string;
+  /** With `textAttr`: what the attribute has before the text (`mailto:` for an email autolink, `<name@example.com>`). */
+  textPrefix?: string;
 }
 
 /** A rule for a mark. */
@@ -339,8 +377,14 @@ export interface WhitespacePolicy {
   collapse?: boolean;
   /** Line ends in the source are not content (RTF: paragraphs are control words). Default `false`. */
   ignoreNewlines?: boolean;
-  /** A single newline inside a textblock (Markdown soft break) reads as a space, or stays a newline. Default `'newline'`. */
-  softBreak?: 'space' | 'newline';
+  /**
+   * A single newline inside a textblock (Markdown soft break) reads as a space, stays a newline, or reads as the atom named
+   * (`{ atom: 'softBreak' }`), which keeps each line where it is: the atom is written as a newline, and as a space where
+   * the content must stay on one line (a heading). A soft break that would be an empty line (at the start or the end of
+   * the content, or after another line break) is not written; with `trimLines`, the spaces around one are not either. The
+   * atom must be in the schema, and the block separator must not read a single line end. Text rules only. Default `'newline'`.
+   */
+  softBreak?: 'space' | 'newline' | { atom: string };
   /**
    * Spaces and tabs at the start of a line, at the end of the content, and before a line end (but those of a hard break: an atom
    * whose form starts with spaces) are not content (CommonMark's paragraphs). Default `false`.

@@ -199,8 +199,9 @@ describe('paste', () => {
       const markdown = await editorOf('markdown', '');
       await markdown.setFocus();
       paste(markdown, clipboard.data);
-      expect(html(markdown)).toBe('<h2>Plain</h2><p>with <strong>bold</strong> and <code>code</code></p>');
-      expect(markdown.value).toBe('## Plain\n\nwith **bold** and `code`');
+      // The line end inside the paragraph is a soft break: the line stays.
+      expect(html(markdown)).toBe('<h2>Plain</h2><p>with <strong>bold</strong><span><br></span>and <code>code</code></p>');
+      expect(markdown.value).toBe('## Plain\n\nwith **bold**\nand `code`');
     });
 
     it('Markdown into Markdown: the rendering comes through the HTML, with what it holds', async () => {

@@ -11,7 +11,9 @@ import { EditorState, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
 import { ReplaceAroundStep, canJoin, canSplit, findWrapping, liftTarget } from 'prosemirror-transform';
 import type { Attrs, CommandArgs, EditOperation, KmNode, Position } from '../core';
+import { SOFT_BREAK } from '../core/vocabulary';
 import { hasLineEnd, linesSlice, nodesSlice } from './lines';
+import { attrTargets } from './queries';
 
 /**
  * Inserts text between two positions of a textblock. Outside `code` blocks, its line ends separate blocks: one default
@@ -24,6 +26,42 @@ const insertText = (tr: Transaction, text: string, from: number, to: number) => 
     return;
   }
   tr.replace(from, to, linesSlice(tr.doc.type.schema, text, tr.storedMarks ?? $from.marks()));
+};
+
+/**
+ * A line break atom (a hard break) inserted at a caret before a soft break takes its place, as a soft break after a line
+ * break is an empty line. `false`, changing nothing, anywhere else.
+ */
+const replaceSoftBreak = (tr: Transaction, node: Node): boolean => {
+  const soft = tr.doc.type.schema.nodes[SOFT_BREAK];
+  const { empty, $from } = tr.selection;
+  if (!soft || node.type === soft || !empty || $from.nodeAfter?.type !== soft || node.type.spec.leafText?.(node) !== '\n') return false;
+  tr.replaceWith($from.pos, $from.pos + 1, node);
+  tr.setSelection(Selection.near(tr.doc.resolve($from.pos + node.nodeSize)));
+  return true;
+};
+
+/**
+ * The soft breaks of the selected textblocks that are about to become code, as line breaks: ProseMirror turns its line break
+ * atom into a line end of the code, and removes any other atom.
+ */
+const softBreaksToLineBreaks = (tr: Transaction, code: NodeType): void => {
+  const { schema } = tr.doc.type;
+  const soft = schema.nodes[SOFT_BREAK];
+  if (!soft || !code.spec.code) return;
+  const found: number[] = [];
+  for (const { $from, $to } of tr.selection.ranges) {
+    tr.doc.nodesBetween($from.pos, $to.pos, (node, position) => {
+      if (!node.isTextblock) return true;
+      node.forEach((child, offset) => {
+        if (child.type === soft) found.push(position + 1 + offset);
+      });
+      return false;
+    });
+  }
+  // From the end, so that the positions before stay true.
+  const lineBreak = schema.linebreakReplacement;
+  for (const position of found.reverse()) tr.replaceWith(position, position + 1, lineBreak ? lineBreak.create() : schema.text('\n'));
 };
 
 /** The attributes of an operation, overridden by the arguments of the command. */
@@ -353,6 +391,7 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
     case 'insertNode': {
       const node = nodeFromJSON(schema, operation.node);
       if (!node) return false;
+      if (replaceSoftBreak(tr, node)) return true;
       const before = tr.steps.length;
       const slice = nodesSlice([node], tr.selection.$from.parent);
       // One node as ProseMirror places it (an atom in the text, a block after it); text on several lines as blocks.
@@ -418,6 +457,7 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
       if (!type?.isTextblock || !creatable(type, attrs)) return false;
       // Toggled off where every selected textblock is that block already: the default block.
       const off = operation.op === 'toggleBlock' && selectedTextblocks(tr).every(node => node.type === type && attrsMatch(node, attrs));
+      if (!off) softBreaksToLineBreaks(tr, type);
       return runCommand(tr, off ? setBlockType(defaultBlock(schema)) : setBlockType(type, attrs));
     }
     case 'toggleWrap':
@@ -427,6 +467,22 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
     case 'sink': {
       const item = listItemAround(tr.selection.$from, tr.selection.$to);
       return !!item && runCommand(tr, sinkListItem(item));
+    }
+    case 'toggleAttr': {
+      const { block, attr, on, off, wrap: wrapper } = operation;
+      // No block of the type to switch: the selection gets them first, then `on`.
+      if (wrapper && !attrTargets(tr, block, attr, null).length) {
+        if (!toggleWrap(tr, wrapper, null)) return false;
+        const made = attrTargets(tr, block, attr, null);
+        for (const { node, pos } of made) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [attr]: on });
+        return made.length > 0;
+      }
+      const targets = attrTargets(tr, block, attr, off);
+      const all = targets.every(({ node }) => node.attrs[attr] !== off);
+      for (const { node, pos } of targets) {
+        if (all || node.attrs[attr] === off) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [attr]: all ? off : on });
+      }
+      return targets.length > 0;
     }
     case 'setAttrs':
       return setAttrs(tr, { ...operation.attrs, ...args }, mapPosition(tr, operation.at, start), operation.at !== undefined);

@@ -122,11 +122,17 @@ const built = new Map<number, Record<string, string>>();
 const inputs = (size: number): Record<string, string> => built.get(size) ?? (built.set(size, inputsOf(size)).get(size) as Record<string, string>);
 
 describe('reading and writing 200 KB of adversarial Markdown', () => {
-  it.each(Object.keys(inputsOf(100)))('%s', name => {
-    const input = (size: number) => inputs(size)[name];
-    expectLinearTime(input, source => readValue(markdown, source), SIZE, 'read');
-    const documents = new Map<number, ReturnType<typeof readValue>>();
-    const document = (size: number) => documents.get(size) ?? (documents.set(size, readValue(markdown, input(size))).get(size) as ReturnType<typeof readValue>);
-    expectLinearTime(document, value => writeValue(markdown, value), SIZE, 'write');
-  });
+  it.each(Object.keys(inputsOf(100)))(
+    '%s',
+    name => {
+      const input = (size: number) => inputs(size)[name];
+      expectLinearTime(input, source => readValue(markdown, source), SIZE, 'read');
+      const documents = new Map<number, ReturnType<typeof readValue>>();
+      const document = (size: number) => documents.get(size) ?? (documents.set(size, readValue(markdown, input(size))).get(size) as ReturnType<typeof readValue>);
+      expectLinearTime(document, value => writeValue(markdown, value), SIZE, 'write');
+      // A test of growth, not of speed: a paragraph of 100,000 lines, each a node (soft breaks), takes a few seconds on a busy
+      // machine, past the default of 5.
+    },
+    60_000,
+  );
 });

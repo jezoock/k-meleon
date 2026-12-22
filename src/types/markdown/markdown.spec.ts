@@ -97,8 +97,7 @@ describe('the Markdown type', () => {
       expect(JSON.stringify(doc('<div>*x*</div>'))).not.toContain('"div"');
       expect(doc('[ref]: /url').content?.[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: '[ref]: /url' }] });
       expect(doc('| a | b |\n| - | - |').content?.[0].type).toBe('paragraph');
-      expect(doc('- [ ] task').content?.[0].type).toBe('bulletList');
-      expect(JSON.stringify(doc('- [ ] task'))).toContain('[ ] task');
+      expect(JSON.stringify(doc('- [] task'))).toContain('[] task');
     });
 
     it('round-trips what is read as text', () => {

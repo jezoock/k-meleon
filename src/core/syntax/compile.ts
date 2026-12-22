@@ -40,6 +40,10 @@ export interface CompiledSeparator {
   terminates: boolean;
   /** Two separators in a row read as one (a blank line of Markdown): an empty item cannot be written between two others. */
   absorbs: boolean;
+  /** Set by the writer for the blocks of an item of a container with a tightness: no blank line wherever it reads the same. */
+  compact?: boolean;
+  /** Set by the writer for the one item of a loose container: at least one blank line between two of its blocks. */
+  spread?: boolean;
   /** Written instead between a paragraph and a block that starts with block syntax. */
   tight?: string;
 }
@@ -79,7 +83,21 @@ export interface CompiledPrefixRule extends CompiledRuleBase {
   closing?: string;
   /** The children of a block with block content: their separator. */
   separator: CompiledSeparator;
-  container?: { block: string; attrs: Attrs; separator: CompiledSeparator; numbering?: string; byForm: boolean };
+  checkbox?: {
+    attr: string;
+    /** A marker and the spaces after it, if any, at the start of the first line of the content (group 1: a checked one). */
+    read: RegExp;
+    unchecked: string;
+    checked: string;
+  };
+  container?: {
+    block: string;
+    attrs: Attrs;
+    separator: CompiledSeparator;
+    numbering?: string;
+    byForm: boolean;
+    tightness?: { attr: string; loose: string };
+  };
 }
 
 export interface CompiledUnderlineRule extends CompiledRuleBase {
@@ -170,6 +188,9 @@ export interface CompiledTemplateMarkRule extends CompiledRuleBase {
   forms: { open: CompiledTemplate; close: CompiledTemplate }[];
   raw: boolean;
   textAttr?: string;
+  textPrefix: string;
+  /** What the text between the open and close must be, with `textAttr`. */
+  textPattern?: RegExp;
 }
 
 export interface CompiledTagMarkRule extends CompiledRuleBase {
@@ -223,7 +244,8 @@ export interface CompiledSyntax {
   separator: CompiledSeparator;
   wrapper?: { open: CompiledTemplate; close: CompiledTemplate };
   escapes: { text: Escapes; attribute: Escapes; raw: Escapes };
-  whitespace: { collapse: boolean; ignoreNewlines: boolean; softBreak: 'space' | 'newline'; newline: '\n' | '\r\n'; trimLines: boolean };
+  /** `softBreakAtom`: the atom a newline inside a textblock reads as (`softBreak` is then `'space'`, for raw content). */
+  whitespace: { collapse: boolean; ignoreNewlines: boolean; softBreak: 'space' | 'newline'; softBreakAtom?: string; newline: '\n' | '\r\n'; trimLines: boolean };
   /** By priority, then by order. */
   blocks: CompiledBlockRule[];
   marks: CompiledMarkRule[];
@@ -342,13 +364,13 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     attempt(`escapes.${context}`, () => new Escapes(syntax.escapes?.[context], failer(name, `escapes.${context}`)), new Escapes(undefined, failer(name, `escapes.${context}`)));
   const escapes = { text: escapesOf('text'), attribute: escapesOf('attribute'), raw: escapesOf('raw') };
   const ws = syntax.whitespace ?? {};
-  const whitespace = {
+  const whitespace: CompiledSyntax['whitespace'] = {
     collapse: !!ws.collapse,
     ignoreNewlines: !!ws.ignoreNewlines,
-    softBreak: ws.softBreak ?? 'newline',
+    softBreak: typeof ws.softBreak === 'object' ? 'space' : (ws.softBreak ?? 'newline'),
     newline: ws.newline ?? '\n',
     trimLines: !!ws.trimLines,
-  } as const;
+  };
   const separator = attempt(
     'blockSeparator',
     () => compileSeparator(syntax.blockSeparator, '\n', failer(name, 'blockSeparator'), whitespace.ignoreNewlines),
@@ -464,7 +486,15 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           checkFixed(rule.container.attrs, containerKnown, where);
           if (rule.container.numbering && !containerKnown.includes(rule.container.numbering))
             fail(`the numbering attribute "${rule.container.numbering}" is not an attribute of "${rule.container.block}"`);
+          const { tightness } = rule.container;
+          if (tightness) {
+            const spec = containerInfo.attrs[tightness.attr];
+            if (spec?.type !== 'boolean' || spec.default !== true)
+              fail(`the tightness attribute "${tightness.attr}" must be a boolean attribute of "${rule.container.block}" whose default is true`);
+            if (!/\n[ \t]*\n/.test(tightness.loose)) fail('the loose separator of tightness must hold a blank line');
+          }
           container = {
+            tightness,
             block: rule.container.block,
             attrs: rule.container.attrs ?? {},
             separator: compileSeparator(rule.container.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines),
@@ -481,6 +511,21 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           }
         }
         if (rule.closing !== undefined && ([...rule.closing].length !== 1 || content !== 'inline')) fail('closing must be one character, on a block with inline content');
+        let checkbox: CompiledPrefixRule['checkbox'];
+        if (rule.checkbox) {
+          const { attr, unchecked, checked, alternatives } = rule.checkbox;
+          if (content !== 'blocks') fail('checkbox needs block content');
+          const spec = info.attrs[attr];
+          if (spec?.type !== 'boolean' || spec.default !== null) fail(`the checkbox attribute "${attr}" must be a boolean attribute of "${rule.block}" whose default is null`);
+          const forms = [
+            [checked, ...(alternatives?.checked ?? [])],
+            [unchecked, ...(alternatives?.unchecked ?? [])],
+          ];
+          if (forms.flat().some(marker => !marker || marker !== marker.trim() || marker.includes('\n')))
+            fail('a checkbox marker must not be empty, or start or end with whitespace');
+          const [first, second] = forms.map(markers => markers.map(escapeRegExp).join('|'));
+          checkbox = { attr, unchecked, checked, read: new RegExp(`^(?:(${first})|(?:${second}))(?=[ \\t]|$)[ \\t]*`) };
+        }
         if (rule.indentToContent && content !== 'blocks') fail('indentToContent needs block content');
         if (rule.lazy && content !== 'blocks') fail('lazy needs block content');
         return {
@@ -498,6 +543,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           closing: rule.closing,
           separator: compileSeparator(rule.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines),
           container,
+          checkbox,
         };
       }
       case 'underline': {
@@ -617,7 +663,17 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           return { open, close };
         });
         if (rule.textAttr && (rule.content !== 'raw' || !known.includes(rule.textAttr))) fail('textAttr needs raw content and an attribute of the mark');
-        return { ...base, kind: 'template', rule, mark: rule.mark, forms, raw: rule.content === 'raw', textAttr: rule.textAttr };
+        if (rule.textPrefix !== undefined && !rule.textAttr) fail('textPrefix needs textAttr');
+        let textPattern: RegExp | undefined;
+        const pattern = rule.textAttr ? rule.patterns?.[rule.textAttr] : undefined;
+        if (pattern !== undefined) {
+          try {
+            textPattern = new RegExp(`^(?:${pattern})$`, 'u');
+          } catch (error) {
+            fail(`the pattern of "${rule.textAttr}" is not a valid regular expression (${(error as Error).message})`);
+          }
+        }
+        return { ...base, kind: 'template', rule, mark: rule.mark, forms, raw: rule.content === 'raw', textAttr: rule.textAttr, textPrefix: rule.textPrefix ?? '', textPattern };
       }
       case 'tag': {
         const attrMap = compileAttrMap(rule.attrMap);
@@ -670,6 +726,34 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     } satisfies CompiledTagAtomRule;
   };
   const atoms: CompiledAtomRule[] = rulesOf('atoms', syntax.atoms, compileAtomRule);
+
+  // Soft breaks kept as an atom: a rule of its own, written and read as a line end.
+  const softBreakRule = (): void => {
+    if (typeof ws.softBreak !== 'object') return;
+    const where = 'whitespace.softBreak';
+    const fail = failer(name, where);
+    const atom = ws.softBreak?.atom;
+    const info = model.atoms.get(atom);
+    if (!info) return fail(`the schema has no atom "${atom}"`);
+    if (Object.values(info.attrs).some(spec => !('default' in spec))) fail(`the atom "${atom}" must have a default for each attribute`);
+    if (mode === 'markup') fail('a soft break atom is for text rules, not for tag rules (markup)');
+    if (whitespace.ignoreNewlines) fail('with ignoreNewlines, a line end is not content: it cannot be an atom');
+    separator.at.lastIndex = 0;
+    if (separator.at.exec('\n')?.[0] === '\n') fail('the block separator reads a single line end: a line end cannot be a soft break too');
+    whitespace.softBreakAtom = atom;
+    atoms.push({
+      where,
+      priority: 0,
+      index: atoms.length,
+      attrs: {},
+      readOnly: false,
+      kind: 'template',
+      rule: { kind: 'template', atom, template: '\n' },
+      atom,
+      forms: [template('\n', where, [])],
+    });
+  };
+  attempt('whitespace.softBreak', softBreakRule, undefined);
 
   const emphasis = new Map<string, EmphasisChar>();
   const rawDelimiters = new Map<string, CompiledDelimiterRule>();

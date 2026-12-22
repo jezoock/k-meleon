@@ -392,6 +392,7 @@ export class KmEditor {
       ...content,
       resolveType: name => getDefaultRegistry().get(name),
       host: this.hostContainer,
+      checkboxLabel: () => this.labelText('taskCompleted', 'taskCompleted'),
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onPrompt: request => this.showPrompt(request),
@@ -1495,6 +1496,7 @@ export class KmEditor {
     }
     engine.setEditable(!isDisabled && !this.readonly);
     engine.setPlaceholder(this.placeholder);
+    engine.refreshCheckboxes();
     // A disabled editor cannot keep the focus.
     if (isDisabled && content.ownerDocument.activeElement === content) content.blur();
   }
