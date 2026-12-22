@@ -1,6 +1,6 @@
 {
   "name": "k-meleon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An advanced text editor shipped as web components (Stencil), built on dot-stash: plain text first, other kinds of text as plugins.",
   "keywords": [
     "web-components",

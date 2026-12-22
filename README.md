@@ -38,7 +38,7 @@ The package is not published to a registry. A project installs it from a release
 Each release (a tag `v<version>`, see [Releasing](docs/integration.md#releasing)) has the package attached, built: the archive of `npm pack`, `k-meleon-<version>.tgz`. A project installs it by its address, which stays the same for that version:
 
 ```sh
-npm install https://github.com/jezoock/k-meleon/releases/download/v0.1.0/k-meleon-0.1.0.tgz
+npm install https://github.com/jezoock/k-meleon/releases/download/v0.2.0/k-meleon-0.2.0.tgz
 ```
 
 npm writes the address in the `dependencies` of the project and the checksum of the archive in its lockfile. The project then imports the package as in [Integration](docs/integration.md).
