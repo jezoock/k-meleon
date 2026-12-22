@@ -765,6 +765,9 @@ export class TextWriter {
   /** Whether the last block written ends on its own (read right after `writeBlock()` by `writeParts()`). */
   private lastClosed = false;
 
+  /** Whether the last of the blocks joined last does (read right after `writeBlocks()`: a list or a quote then ends so too). */
+  private endsClosed = false;
+
   /** Blocks, separated by a separator. */
   writeBlocks(nodes: readonly KmNode[], separator: CompiledSeparator, depth: number): string {
     return this.join(this.writeParts(nodes, separator, depth), separator, true, depth);
@@ -785,6 +788,7 @@ export class TextWriter {
     }
     const out = parts.map((part, index) => (index ? between[index - 1] + part.text : part.text)).join('');
     this.spaced = spaced;
+    this.endsClosed = !!parts[parts.length - 1]?.closed;
     return out + (terminate && separator.terminates && parts.length ? separator.write : '');
   }
 
@@ -832,7 +836,8 @@ export class TextWriter {
         if (rule.readOnly) continue;
         const written = this.writeRule(rule, node, info, depth, previous);
         if (written === null) continue;
-        this.lastClosed = rule.kind === 'line' || rule.kind === 'fence' || (rule.kind === 'prefix' && rule.content === 'inline');
+        // A block of blocks (a list, a quote) ends as its last block does: no line after a closed one continues it.
+        this.lastClosed = rule.kind === 'line' || rule.kind === 'fence' || (rule.kind === 'prefix' && (rule.content === 'inline' || this.endsClosed));
         return written;
       }
     }

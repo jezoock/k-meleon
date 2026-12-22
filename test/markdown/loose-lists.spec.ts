@@ -35,6 +35,10 @@ describe('reading and writing loose lists', () => {
     ['- ## a\n  b\n- c', [true]],
     ['- a\n  > b\n  ```\n  c\n  ```\n- d', [true]],
     ['> - a\n>\n> - b', [false]],
+    // No line continues a list that ends in a closed block: no blank line is written after it.
+    ['- - ~~~~\n  *=\n<#\n', [true, true]],
+    ['- - ## a\n  b\n- c', [true, true]],
+    ['- > ```\n  > ```\n  b', [true]],
   ])('reads %j with its looseness, and writes it stably', (source, expected) => {
     const document = read(source);
     expect(tightness(document.content)).toEqual(expected);
