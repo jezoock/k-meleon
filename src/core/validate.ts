@@ -437,6 +437,10 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
     };
     for (const [format, value] of Object.entries(type.clipboard?.write ?? {})) content(`clipboard.write["${format}"]`, value);
     (type.clipboard?.read ?? []).forEach((entry, i) => content(`clipboard.read[${i}].as`, entry.as));
+    const { plainWithinBlock, pasteIntoEmpty, keepsCase } = type.clipboard ?? {};
+    if (keepsCase !== undefined && typeof keepsCase !== 'function') report('clipboard.keepsCase', 'is not a function. Give one (block), or remove it.');
+    if (pasteIntoEmpty !== undefined && typeof pasteIntoEmpty !== 'function') report('clipboard.pasteIntoEmpty', 'is not a function. Give one (document, into), or remove it.');
+    if (plainWithinBlock !== undefined && typeof plainWithinBlock !== 'boolean') report('clipboard.plainWithinBlock', 'is not a boolean. Give true or false, or remove it.');
   });
 
   // Input rules: the type's own, then those of the syntax (only when the syntax holds: their problems would repeat its own).

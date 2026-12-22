@@ -3,7 +3,7 @@
 // highlighting). Everything but the escape hatches (codec, command functions, highlighter, plugins) is data.
 
 import type { CommandId, CommandSpec, InputRule, KeyBindings } from './commands';
-import type { Attrs, KmDocument } from './document';
+import type { Attrs, KmDocument, KmElementNode } from './document';
 import type { EditorPlugin } from './plugin';
 import type { Printer } from './print';
 import type { LabelKey, TextTypeSchema } from './schema';
@@ -52,6 +52,22 @@ export interface ClipboardSpec {
   write?: Readonly<Partial<Record<ClipboardFormat, ClipboardContent>>>;
   /** The formats read on paste, by preference: the first one the clipboard has is used. */
   read?: readonly { format: ClipboardFormat; as: ClipboardContent }[];
+  /**
+   * A copy or a cut that lies within one block writes the text of the selection as `text/plain`, without what the syntax adds
+   * (a mark that forces the element, delimiters of emphasis). Default `false`: it is written as `write` says.
+   */
+  plainWithinBlock?: boolean;
+  /**
+   * In a type with a `blockFlow`: what a paste into an empty block puts there, from the document read from the clipboard, so
+   * that the block's place in the flow is kept. `into`: the empty block (its name and attributes) and the text pasted. One
+   * block of the default type then joins the empty block, anything else takes its place, as without this function.
+   */
+  pasteIntoEmpty?: (document: KmDocument, into: { block: string; attrs: Attrs; text: string }) => KmDocument;
+  /**
+   * In a type with `behaviors.uppercase`: whether a block read from the clipboard keeps its case where it goes in whole (a
+   * name that the source forces, `@McCLANE`). Default: it takes capitals, as typed text does.
+   */
+  keepsCase?: (block: KmElementNode) => boolean;
 }
 
 /**
@@ -77,8 +93,8 @@ export interface TextTypeBehaviors {
   blockFlow?: Readonly<Record<string, BlockFlow>>;
   /**
    * Blocks whose text is in capitals (screenplay scene headings, characters, transitions): what the user types or pastes
-   * into one, and the text of a block the user turns into one, is stored in capitals. A value read by the type, and a change
-   * from code, keep their case.
+   * into one, and the text of a block the user turns into one (by a key or a command), is stored in capitals. A value read by
+   * the type, what code writes (`apply()`), and the text a command inserts keep their case.
    */
   uppercase?: readonly string[];
   /** Tab and Shift-Tab indent and outdent lines by `unit`; with `auto`, Enter keeps the indentation (code). */

@@ -8,11 +8,22 @@ All notable changes to this project are documented in this file. The format foll
 
 - A `tight` attribute on the standard lists, and `container.tightness` in the declarative syntax (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - A standard `softBreak` inline atom, and `whitespace.softBreak: { atom }` in the declarative syntax, which any text type can use (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
+- `ClipboardSpec.plainWithinBlock`, `pasteIntoEmpty` and `keepsCase` for text types ([ADR 0003](docs/adr/0003-text-type-contract.md), amendments of KM-25).
 
 ### Changed
 
 - Markdown keeps loose lists loose: a list with blank lines between its items is written with them, and the rich view spaces its items apart (KM-26).
 - Markdown keeps soft line breaks: a paragraph wrapped over several lines stays wrapped after an edit, the rich view shows its lines with a faint mark, and a soft break is a space in copied HTML and converted documents ([docs/types/markdown.md](docs/types/markdown.md#soft-line-breaks), KM-26). A value read from Markdown now holds `softBreak` atoms where it held spaces.
+- Automatic capitals (`behaviors.uppercase`) apply to what the user writes, by typing or pasting, and to a block the user turns into one: the text that `apply()` or a command inserts keeps its case (KM-25).
+- Screenplay: the `lyrics` block has an attribute `inSpeech` (default `true`); lyrics with `inSpeech: false` that end a speech are written after a blank line, and printed apart from it (KM-25).
+
+### Fixed
+
+- Screenplay: copying a part of a line no longer puts the forcing mark (`.`, `@`, `>`, `!`, `~`) in the plain text (KM-25).
+- Screenplay: pasting into an empty character cue, parenthetical or dialogue no longer replaces the block with action or with another element (KM-25).
+- Screenplay: wide characters (CJK, fullwidth, emoji) no longer run past the printed line, and a grapheme cluster is not cut (KM-25).
+- Screenplay: a transition no longer starts a printed page (KM-25).
+- Screenplay: the blank line between a speech and the lyrics that follow it is no longer lost (KM-25).
 
 ## [0.2.0] - 2026-12-22
 

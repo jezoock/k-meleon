@@ -50,13 +50,15 @@
     font-weight: 700;
   }
 
-  // Lyrics and dialogue are one speech.
+  // Lyrics and dialogue are one speech; lyrics that stand apart from what is said before keep their blank line.
   > .km-screenplay__lyrics {
     margin-inline: calc(100% * 10 / 60) calc(100% * 15 / 60);
     font-style: italic;
   }
 
-  > :is(.km-screenplay__character, .km-screenplay__parenthetical, .km-screenplay__dialogue) + .km-screenplay__lyrics,
+  > :is(.km-screenplay__character, .km-screenplay__parenthetical) + .km-screenplay__lyrics,
+  > :is(.km-screenplay__dialogue, .km-screenplay__lyrics) + .km-screenplay__lyrics:not([data-in-speech='false']),
+  > .km-screenplay__dialogue + .km-screenplay__lyrics:has(+ :is(.km-screenplay__parenthetical, .km-screenplay__dialogue)),
   > .km-screenplay__lyrics + :is(.km-screenplay__parenthetical, .km-screenplay__dialogue) {
     margin-block-start: 0;
   }

@@ -26,7 +26,7 @@ The document is a flat list of blocks, one per element, so that Enter and Tab ca
 | Dual dialogue | attr `dual`      | `^` after the name of the second character (`BRICK ^`)                                                                                       | ` ^`                                        |
 | Parenthetical | `parenthetical`  | a line in parentheses after a character                                                                                                      | `(…)`; parentheses are added if it has none |
 | Dialogue      | `dialogue`       | the other lines after a character, up to the blank line                                                                                      | the lines, under their character            |
-| Lyrics        | `lyrics`         | lines that start with `~`, alone or in a speech                                                                                              | `~` before each line                        |
+| Lyrics        | `lyrics`         | lines that start with `~`, alone or in a speech (attr `inSpeech`)                                                                            | `~` before each line                        |
 | Transition    | `transition`     | a line in capitals that ends in `TO:`, alone between blank lines; or `>` forces it                                                           | the text; `> ` first when it is needed      |
 | Centered      | `centered`       | `> text <`                                                                                                                                   | `> text <`                                  |
 | Section       | `section`        | `#` to `######` and a text; attr `level`                                                                                                     | `# text`                                    |
@@ -52,6 +52,12 @@ One block per field, with the key as an attribute (`key`) and the value as its c
 - A boneyard is closed by the **first** `*/`, which must end its line for a block. An opening whose first closing is elsewhere is text, or omitted text within its line.
 - Text that would open or close one, such as a literal `[[` in action, is escaped (`\[[`, `/\*`).
 
+### Lyrics and notes after a speech
+
+A lyric line written **inside** a speech (no blank line) is part of it: the `lyrics` block has the attribute `inSpeech`, and is written without a blank line. Lyrics **apart** from the speech (a blank line before them) have `inSpeech: false`: they stay apart, written with the blank line and printed after it. `inSpeech` is `true` by default, so that a document that does not say (stored before the attribute, or made by `apply()`) is one speech. In the editor, `~` typed in action, and the "Lyrics" command outside a speech, make lyrics apart. Lyrics right under a cue or its parentheticals, or with more dialogue after them, are part of the speech whatever the attribute says, or the character would lose what it says.
+
+A note block after a speech is apart, with its blank line, unless more is said after it: then it is one of the lines of the speech. A note on a line of its own inside a speech, in the source, reads as an inline note of the dialogue.
+
 ### Dual dialogue
 
 The blocks stay flat: the second character has the attribute `dual`. The editor shows the two speeches one under the other, with a `^` mark after the second name; print sets them side by side. The command "Dual dialogue" turns the mark on and off.
@@ -75,7 +81,6 @@ Multi-line action and dialogue are one block with line breaks (Shift+Enter). A s
 - A `.` or `@` mark is dropped from the text even where the line would have been that element without it.
 - A note or a boneyard block opens only where an element starts and closes at the end of a line; elsewhere it is within its line. A note or boneyard over several lines in the middle of a paragraph is text (it is left out in print all the same).
 - The title page is recognised by its keys (above), not by any `key:` line.
-- Lyrics (and a note) right after a speech are part of it, since the blocks are flat: a blank line between them is not kept, and print shows the lyrics under the speech.
 - A note or a boneyard with nothing in it (`[[]]`, `/**/`, or a note of spaces on its own line) is dropped.
 - A section has at most six `#`; `#` or `=` alone, with no text, are action.
 - Emphasis follows the flanking rules of CommonMark: `_` inside a word (`snake_case`) is text.
@@ -116,7 +121,11 @@ In the middle of a block, Enter splits it in two of the same element. **At the s
 
 Backspace right after a conversion undoes it.
 
-**Capitals.** Scene headings, characters and transitions are in capitals: what you type or paste into one, and the text of a block you turn into one, is stored in capitals (`behaviors.uppercase`), not only shown so. Turning it back into action keeps the capitals (undo restores the text). A value that is read, or set by code, keeps its case: `McCLANE` stays `@McCLANE`. `ß` becomes `ẞ`.
+**Capitals.** Scene headings, characters and transitions are in capitals as you write them: what you **type**, **paste** or drop into one, and the text of a block you turn into one (Tab, a shortcut, the picker, an input rule), is stored in capitals (`behaviors.uppercase`), not only shown so. Turning it back into action keeps the capitals (undo restores the text). `ß` becomes `ẞ`.
+
+A paste counts as writing, as in screenwriting software, which capitalizes a pasted cue: text pasted into a cue, a heading or a transition is put in capitals. The elements a paste of Fountain brings in **whole** keep their case where only a mark allows it (`@McCLANE`, `.the ocean`, `> Fade out.`), and so do the extensions of a cue, so that a scene copied and pasted does not change (`clipboard.keepsCase`); `int. house`, which needs no mark, takes capitals.
+
+What **code** writes keeps its case: the `value` and `setValue()`, `setDocument()`, `apply()` (`insertText`, `replace`, `setBlock`…) and the text a command inserts. `McCLANE` stays `@McCLANE`. A command run by `exec()` that turns a block into one of these capitalizes it, as the same command from the toolbar does.
 
 ## Keys
 
@@ -147,7 +156,13 @@ The toolbar has the element picker (a menu that shows the current element: the e
 | `inline-note`, `inline-boneyard`, `bold`, `italic`, `underline`                                                       | the mark, on the selection                          |
 | `print-letter`, `print-a4`                                                                                            | prints                                              |
 
-Copy writes `text/plain` as Fountain, and `text/html` for other applications. Paste reads the plain text as Fountain: a scene pasted into an empty block keeps its elements. HTML is not read, since it does not say which element is which.
+Copy writes `text/plain` as Fountain, and `text/html` for other applications. A **part of one line of a block**, with no emphasis, note or character that needs an escape, is copied as its text alone, without the mark of its element (`.`, `@`, `>`, `!`, `~`) (`clipboard.plainWithinBlock`). Anything else is Fountain: a whole block (`.EXT HOUSE`, `@McCLANE`), several lines, a selection with marks, or one that spans blocks. Paste reads the plain text as Fountain: a scene pasted into an empty block keeps its elements. HTML is not read, since it does not say which element is which.
+
+**Pasting into an empty character cue, parenthetical or dialogue** keeps the flow (`clipboard.pasteIntoEmpty`):
+
+- **One line** is the text of the block, even where it would read as another element elsewhere (`INT. HOUSE`, `CUT TO:`). The forcing mark of the block's own element is dropped (`@McCLANE` into a cue), a note or omitted text is the mark, and a `~` line makes lyrics in a parenthetical or a dialogue.
+- **Several lines** (of the plain text, else of the blocks of the HTML) are read as Fountain. Up to the first character cue, scene heading or other element that ends a speech, what reads as action is what the character says: a line in parentheses is a parenthetical, the others are dialogue. So the cue stays, and the speech does not turn into action. From that element on, everything keeps its element.
+- In an empty **character cue**, the first line is the cue and the lines after it are what it says; text that starts with another element takes the place of the block, as elsewhere.
 
 ## Printing
 
@@ -179,9 +194,10 @@ With `'auto'`, the count goes on from a number of the value: `#7#` is followed b
 
 **Rules.**
 
-- Words wrap at spaces; a word longer than the line is cut.
+- Words wrap at spaces; a word longer than the line is cut. Columns are counted by grapheme cluster: East Asian wide and fullwidth characters and emoji take two, combining marks and zero-width characters none. Where a line is full between two wide characters, it breaks there.
 - One blank line before an element, two before a scene heading, none within a speech or at the top of a page.
 - A scene heading is never the last thing on a page: it goes with what follows it.
+- A transition is never the first thing on a page: the last lines before it go with it, two at least (a speech is split with `(MORE)` and `(CONT'D)`; a block too short to be split, and dual dialogue, go whole). After a `===`, it is where it was put.
 - A character cue is never alone at the foot of a page. A speech that goes over a page ends it with `(MORE)` and starts the next with the cue and `(CONT'D)`, with at least two lines on each side, and never a parenthetical before `(MORE)`.
 - Action splits between lines, with at least two on each side, after the end of a sentence where one is in the last five lines.
 - Dual dialogue is side by side on one page. A pair taller than a page is printed one speech after the other, each with its cue, `(MORE)` and `(CONT'D)`. Transitions are not split.
@@ -194,8 +210,8 @@ With `'auto'`, the count goes on from a number of the value: `#7#` is followed b
 **Differences from the trade, and limits.**
 
 - A4 uses the same 60 characters as US Letter, so that the lines break at the same places on both: its right margin is about 0.77 in.
-- Wide characters (CJK, emoji) count as one column and may run past the line. A font other than a 10 pitch monospace one moves the margins.
-- Scene headings and transitions are printed as they are stored (no forced capitals); a transition may start a page.
+- Wide characters (CJK, emoji) take two columns, but the fonts that draw them are seldom exactly that wide: what is after them on a line, or aligned by them (a transition, centred text), may be off by a little. There are no East Asian line-breaking rules (a line may start with a closing punctuation), and characters of ambiguous width take one column. A font other than a 10 pitch monospace one moves the margins.
+- Scene headings and transitions are printed as they are stored (no forced capitals).
 - A browser may add its own header and footer to a printed page: the margin of `@page` is 0, which removes them in Chromium and Firefox unless the reader changes the margins in the print dialog. Chromium, Firefox and Safari differ in their support of `@page { size }`: choose the same paper in the dialog.
 
 **Font and CSP.** The pages use the font of the editor (`--km-screenplay-font`): load `k-meleon/fonts/courier-prime.css` to print in Courier Prime, or the reader's Courier is used. The stylesheet of the pages is a constructed stylesheet (`document.adoptedStyleSheets`) and the pages have no inline style attribute or event handler, so printing needs no `'unsafe-inline'`.
