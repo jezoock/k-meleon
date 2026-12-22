@@ -52,6 +52,11 @@ export interface ClipboardSpec {
   write?: Readonly<Partial<Record<ClipboardFormat, ClipboardContent>>>;
   /** The formats read on paste, by preference: the first one the clipboard has is used. */
   read?: readonly { format: ClipboardFormat; as: ClipboardContent }[];
+  /**
+   * A copy or a cut that lies within one block writes the text of the selection as `text/plain`, without what the syntax adds
+   * (a mark that forces the element, delimiters of emphasis). Default `false`: it is written as `write` says.
+   */
+  plainWithinBlock?: boolean;
 }
 
 /**

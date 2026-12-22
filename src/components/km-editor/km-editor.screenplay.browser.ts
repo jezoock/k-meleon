@@ -32,6 +32,13 @@ const paste = (editor: Element, data: Record<string, string>) => {
   content(editor).dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
 };
 
+/** What a copy or a cut puts in the clipboard. */
+const copy = (editor: Element, event: 'copy' | 'cut' = 'copy') => {
+  const clipboardData = new DataTransfer();
+  content(editor).dispatchEvent(new ClipboardEvent(event, { clipboardData, bubbles: true, cancelable: true }));
+  return clipboardData;
+};
+
 beforeAll(async () => {
   // The theme: the margins of the page.
   const stylesheet = document.createElement('link');
@@ -284,5 +291,30 @@ describe('the screenplay type in a browser', () => {
     } finally {
       await page.viewport(1280, 800);
     }
+  });
+
+  it.each([
+    ['.THE OCEAN', 'OCEAN'],
+    ['@McCLANE\nHi.', 'McCLANE'],
+    ['> Fade out.', 'out.'],
+    ['!INT. not one', 'not one'],
+    ['~La *la*', 'la'],
+  ])('copies the text alone from within a block of %j', async (value, word) => {
+    const editor = await screenplayEditor(value);
+    await editor.setFocus({ at: 'start' });
+    const block = content(editor).firstElementChild as HTMLElement;
+    const text = block.textContent as string;
+    const from = text.indexOf(word);
+    await type(`${from ? `{ArrowRight>${from}/}` : ''}{Shift>}{ArrowRight>${word.length}/}{/Shift}`);
+    await nextFrame();
+    expect(copy(editor).getData('text/plain')).toBe(word);
+    expect(copy(editor, 'cut').getData('text/plain')).toBe(word);
+  });
+
+  it('copies Fountain over several blocks', async () => {
+    const editor = await screenplayEditor('.THE OCEAN\n\n@McCLANE\nHi.');
+    await type('{Control>}a{/Control}');
+    await nextFrame();
+    expect(copy(editor).getData('text/plain')).toBe('.THE OCEAN\n\n@McCLANE\nHi.');
   });
 });

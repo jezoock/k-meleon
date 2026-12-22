@@ -147,7 +147,7 @@ The toolbar has the element picker (a menu that shows the current element: the e
 | `inline-note`, `inline-boneyard`, `bold`, `italic`, `underline`                                                       | the mark, on the selection                          |
 | `print-letter`, `print-a4`                                                                                            | prints                                              |
 
-Copy writes `text/plain` as Fountain, and `text/html` for other applications. Paste reads the plain text as Fountain: a scene pasted into an empty block keeps its elements. HTML is not read, since it does not say which element is which.
+Copy writes `text/plain` as Fountain, and `text/html` for other applications. A selection **within one block** (a word, or the whole text of a scene heading) is copied as its text alone, without the forcing mark (`.`, `@`, `>`, `!`, `~`) or the delimiters of emphasis; a copy that spans blocks is Fountain (`clipboard.plainWithinBlock`). Paste reads the plain text as Fountain: a scene pasted into an empty block keeps its elements. HTML is not read, since it does not say which element is which.
 
 ## Printing
 

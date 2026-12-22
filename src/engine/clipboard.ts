@@ -85,6 +85,9 @@ const linkSelection = (state: EditorState, url: string): Transaction | undefined
   }
 };
 
+/** Whether a slice of a selection lies within one textblock: it is open on both sides of the only block it holds. */
+const isWithinBlock = ({ content, openStart, openEnd }: Slice): boolean => openStart > 0 && openEnd > 0 && content.childCount === 1 && !!content.firstChild?.isTextblock;
+
 /** The plugin of a text type's clipboard. */
 export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: ResolveType): Plugin => {
   const read = type.clipboard?.read ?? DEFAULT_READ;
@@ -186,6 +189,7 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
       },
       // Copy and cut: the plain text of the selection, as the type writes it.
       clipboardTextSerializer(slice) {
+        if (type.clipboard?.plainWithinBlock && isWithinBlock(slice)) return textOf(slice);
         return written(writeText, slice) ?? textOf(slice);
       },
     },

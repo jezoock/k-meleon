@@ -333,8 +333,10 @@ export const screenplay = {
   toolbar,
   labels,
   print: printScreenplay,
-  // Copying gives Fountain (and HTML for other applications). A paste is read as Fountain: the HTML does not say which element is which.
+  // Copying gives Fountain (and HTML for other applications), but the text alone within a block. A paste is read as Fountain: the
+  // HTML does not say which element is which.
   clipboard: {
+    plainWithinBlock: true,
     write: { 'text/plain': 'source', 'text/html': 'html' },
     read: [{ format: 'text/plain', as: 'source' }],
   },
