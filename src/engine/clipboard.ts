@@ -131,10 +131,13 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
    * Puts a pasted document in. In a type whose blocks flow into one another (screenplay), blocks pasted into an empty one take
    * its place, so that they keep their types; one block of the default type is its text, which the empty block takes.
    */
-  const insert = (state: EditorState, document: KmDocument): Transaction => {
+  const insert = (state: EditorState, read: KmDocument, text: string): Transaction => {
     const { $from, empty } = state.selection;
+    const intoEmpty = !!type.behaviors?.blockFlow && empty && $from.depth === 1 && !$from.parent.content.size;
+    const { name } = $from.parent.type;
+    const document = (intoEmpty && type.clipboard?.pasteIntoEmpty?.(read, { block: name, attrs: $from.parent.attrs, text })) || read;
     const content = document.content as KmDocument['content'];
-    if (type.behaviors?.blockFlow && empty && $from.depth === 1 && !$from.parent.content.size && (content.length > 1 || content[0]?.type !== defaultBlockOf(type))) {
+    if (intoEmpty && (content.length > 1 || content[0]?.type !== defaultBlockOf(type))) {
       const tr = state.tr.replaceWith($from.before(), $from.after(), toEngineDocument(schema, document).node.content);
       return tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map($from.after())), -1));
     }
@@ -176,7 +179,11 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
           // None of the formats it reads: the text of what the engine read.
           document = textDocument(type, slice.content.textBetween(0, slice.content.size, '\n'));
         }
-        view.dispatch(insert(view.state, document).scrollIntoView().setMeta('uiEvent', 'paste'));
+        view.dispatch(
+          insert(view.state, document, data?.getData('text/plain') ?? '')
+            .scrollIntoView()
+            .setMeta('uiEvent', 'paste'),
+        );
         return true;
       },
       // The HTML of a paste, cleaned before the schema reads it (src/engine/paste.ts).

@@ -57,6 +57,12 @@ export interface ClipboardSpec {
    * (a mark that forces the element, delimiters of emphasis). Default `false`: it is written as `write` says.
    */
   plainWithinBlock?: boolean;
+  /**
+   * In a type with a `blockFlow`: what a paste into an empty block puts there, from the document read from the clipboard, so
+   * that the block's place in the flow is kept. `into`: the empty block (its name and attributes) and the text pasted. One
+   * block of the default type then joins the empty block, anything else takes its place, as without this function.
+   */
+  pasteIntoEmpty?: (document: KmDocument, into: { block: string; attrs: Attrs; text: string }) => KmDocument;
 }
 
 /**

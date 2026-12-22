@@ -149,6 +149,12 @@ The toolbar has the element picker (a menu that shows the current element: the e
 
 Copy writes `text/plain` as Fountain, and `text/html` for other applications. A selection **within one block** (a word, or the whole text of a scene heading) is copied as its text alone, without the forcing mark (`.`, `@`, `>`, `!`, `~`) or the delimiters of emphasis; a copy that spans blocks is Fountain (`clipboard.plainWithinBlock`). Paste reads the plain text as Fountain: a scene pasted into an empty block keeps its elements. HTML is not read, since it does not say which element is which.
 
+**Pasting into an empty character cue, parenthetical or dialogue** keeps the flow (`clipboard.pasteIntoEmpty`):
+
+- **One line** is the text of the block, even where it would read as another element elsewhere (`INT. HOUSE`, `CUT TO:`). The forcing mark of the block's own element is dropped (`@McCLANE` into a cue), a note or omitted text is the mark, and a `~` line makes lyrics in a parenthetical or a dialogue.
+- **Several lines** are read as Fountain. Up to the first character cue, scene heading or other element that ends a speech, what reads as action is what the character says: a line in parentheses is a parenthetical, the others are dialogue. So the cue stays, and the speech does not turn into action. From that element on, everything keeps its element.
+- In an empty **character cue**, the first line is the cue and the lines after it are what it says; text that starts with another element takes the place of the block, as elsewhere.
+
 ## Printing
 
 ```ts

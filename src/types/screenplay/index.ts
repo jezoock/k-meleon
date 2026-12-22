@@ -9,6 +9,7 @@
 import type { Attrs, BlockSpec, CommandSpec, InputRule, KeyBindings, MarkSpec, PaperSize, SyntaxDefinition, TextType, TextTypeBehaviors, ToolbarItem } from '../../core';
 import { parseFountain, serializeFountain } from './fountain';
 import type { ScreenplayElement } from './fountain';
+import { pasteIntoSpeech } from './paste';
 import { printScreenplay } from './print';
 
 export type { ScreenplayPrintOptions, SceneNumbers } from './paginate';
@@ -337,6 +338,7 @@ export const screenplay = {
   // HTML does not say which element is which.
   clipboard: {
     plainWithinBlock: true,
+    pasteIntoEmpty: pasteIntoSpeech,
     write: { 'text/plain': 'source', 'text/html': 'html' },
     read: [{ format: 'text/plain', as: 'source' }],
   },

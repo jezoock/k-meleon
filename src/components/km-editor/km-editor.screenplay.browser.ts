@@ -317,4 +317,71 @@ describe('the screenplay type in a browser', () => {
     await nextFrame();
     expect(copy(editor).getData('text/plain')).toBe('.THE OCEAN\n\n@McCLANE\nHi.');
   });
+
+  /** An editor whose caret is in the empty block that follows the cue of JUNE. */
+  const afterCue = async (element: 'dialogue' | 'parenthetical') => {
+    const editor = await screenplayEditor();
+    await type(`{Enter}june{Enter}${element === 'parenthetical' ? '{Tab}' : ''}`);
+    await nextFrame();
+    expect(blocks(editor)).toEqual(['character: JUNE', `${element}: `]);
+    return editor;
+  };
+
+  it.each([
+    ['Hello there.', 'Hello there.'],
+    ['Hello *you*.\n', 'Hello you.'],
+    ['INT. HOUSE', 'INT. HOUSE'],
+    ['CUT TO:', 'CUT TO:'],
+    ['> Fade out.', '> Fade out.'],
+    ['[[softly]]', 'softly'],
+  ])('pastes the line %j into an empty dialogue as its text', async (text, shown) => {
+    const editor = await afterCue('dialogue');
+    paste(editor, { 'text/plain': text });
+    expect(blocks(editor)).toEqual(['character: JUNE', `dialogue: ${shown}`]);
+  });
+
+  it.each([
+    ['Line one.\n\nLine two.', ['dialogue: Line one.', 'dialogue: Line two.']],
+    ['(beat)\n\nWell.', ['parenthetical: (beat)', 'dialogue: Well.']],
+    ['Well.\n(beat)\nYes.', ['dialogue: Well.', 'parenthetical: (beat)', 'dialogue: Yes.']],
+    ['Sure.\n\nBOB\nWhat?\n\nHe goes.', ['dialogue: Sure.', 'character: BOB', 'dialogue: What?', 'action: He goes.']],
+    ['BOB\nHi.', ['character: BOB', 'dialogue: Hi.']],
+  ])('pastes %j into an empty dialogue under its cue', async (text, expected) => {
+    const editor = await afterCue('dialogue');
+    paste(editor, { 'text/plain': text });
+    expect(blocks(editor)).toEqual(['character: JUNE', ...expected]);
+  });
+
+  it('pastes into an empty parenthetical and an empty character cue', async () => {
+    const editor = await afterCue('parenthetical');
+    paste(editor, { 'text/plain': '(low)' });
+    expect(blocks(editor)).toEqual(['character: JUNE', 'parenthetical: (low)']);
+    editor.value = '';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    await type('{Enter}');
+    paste(editor, { 'text/plain': '@McCLANE' });
+    expect(blocks(editor)).toEqual(['character: MCCLANE']);
+    editor.value = '';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    await type('{Enter}');
+    paste(editor, { 'text/plain': 'bob\nHi.' });
+    expect(editor.value).toBe('BOB\nHi.');
+  });
+
+  it('pastes what was copied in the editor, with its HTML, under a cue', async () => {
+    const editor = await screenplayEditor('BOB\n(beat)\nWell.');
+    await editor.setFocus({ at: 'start' });
+    await type('{ArrowDown}{Home}{Shift>}{ArrowDown}{End}{/Shift}');
+    await nextFrame();
+    const data = copy(editor);
+    expect(data.getData('text/html')).toContain('data-pm-slice');
+    editor.value = '';
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    await type('{Enter}june{Enter}');
+    paste(editor, { 'text/plain': data.getData('text/plain'), 'text/html': data.getData('text/html') });
+    expect(editor.value).toBe('JUNE\n(beat)\nWell.');
+  });
 });

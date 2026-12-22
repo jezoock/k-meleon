@@ -437,7 +437,8 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
     };
     for (const [format, value] of Object.entries(type.clipboard?.write ?? {})) content(`clipboard.write["${format}"]`, value);
     (type.clipboard?.read ?? []).forEach((entry, i) => content(`clipboard.read[${i}].as`, entry.as));
-    const { plainWithinBlock } = type.clipboard ?? {};
+    const { plainWithinBlock, pasteIntoEmpty } = type.clipboard ?? {};
+    if (pasteIntoEmpty !== undefined && typeof pasteIntoEmpty !== 'function') report('clipboard.pasteIntoEmpty', 'is not a function. Give one (document, into), or remove it.');
     if (plainWithinBlock !== undefined && typeof plainWithinBlock !== 'boolean') report('clipboard.plainWithinBlock', 'is not a boolean. Give true or false, or remove it.');
   });
 
