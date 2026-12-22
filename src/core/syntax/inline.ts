@@ -782,7 +782,9 @@ const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[],
   // What the least escaped level that keeps the text writes (where no level keeps the marks too).
   let kept: { text: string; actual: SignatureEntry[] } | undefined;
   // With rules that write a mark as its own text (an autolink): so first, else as the other rules write it.
-  for (const literal of writer.rules.textRules.size ? [true, false] : [false]) {
+  // Only where a piece has such a mark: else the two ways write the same, and each level would be tried twice.
+  const own = pieces.some(piece => piece.marks.some(mark => writer.rules.textRules.has(mark.type)));
+  for (const literal of own ? [true, false] : [false]) {
     for (const level of [0, 1, 2] as const) {
       output = render(writer, pieces, level, literal);
       actual = signature(syntax, block, readInline(syntax, block, output));

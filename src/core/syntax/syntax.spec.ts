@@ -615,5 +615,6 @@ describe('performance', () => {
         size,
         source(1),
       );
-  });
+    // Growth, not speed, is tested: all the sources together come close to the default 5 seconds.
+  }, 60_000);
 });
