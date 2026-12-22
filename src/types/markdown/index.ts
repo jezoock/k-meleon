@@ -8,13 +8,20 @@ import type { AtomSpec, BlockSpec, CommandSpec, KeyBindings, MarkSpec, SyntaxDef
 
 const level = { type: 'number', default: 1, values: [1, 2, 3, 4, 5, 6] } as const;
 const url = { type: 'string', format: 'url' } as const;
+/** A list is loose when a blank line separates two of its items, or two blocks of one. */
+const tightness = { attr: 'tight', loose: '\n\n' };
 
 const blocks = {
   paragraph: { label: 'paragraph' },
   heading: { attrs: { level }, label: 'heading' },
   blockquote: { content: 'block+', label: 'blockquote' },
-  bulletList: { content: 'listItem+', groups: ['list'], label: 'bulletList' },
-  orderedList: { content: 'listItem+', groups: ['list'], attrs: { start: { type: 'number', default: 1 } }, label: 'orderedList' },
+  bulletList: { content: 'listItem+', groups: ['list'], attrs: { tight: { type: 'boolean', default: true } }, label: 'bulletList' },
+  orderedList: {
+    content: 'listItem+',
+    groups: ['list'],
+    attrs: { start: { type: 'number', default: 1 }, tight: { type: 'boolean', default: true } },
+    label: 'orderedList',
+  },
   // A list item holds blocks, the first of which may be any (`- # Title`, `- ```code```): Markdown does not need a paragraph first.
   listItem: { content: 'block+', label: 'listItem' },
   codeBlock: { code: true, attrs: { language: { type: 'string', default: null } }, label: 'codeBlock' },
@@ -97,7 +104,7 @@ const syntax = {
       // Only a non-empty item can interrupt a paragraph.
       interrupt: '[-*+][ \\t]+\\S',
       separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
-      container: { block: 'bulletList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, byForm: true },
+      container: { block: 'bulletList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, byForm: true, tightness },
       inputRule: true,
     },
     {
@@ -111,7 +118,7 @@ const syntax = {
       // Only a list that starts at 1, and a non-empty item, can interrupt a paragraph.
       interrupt: '1[.)][ \\t]+\\S',
       separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
-      container: { block: 'orderedList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, numbering: 'start', byForm: true },
+      container: { block: 'orderedList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, numbering: 'start', byForm: true, tightness },
       inputRule: true,
     },
     { kind: 'fence', block: 'codeBlock', fence: '```', alternatives: ['~~~'], info: 'language', inputRule: true },

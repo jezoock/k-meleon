@@ -16,7 +16,8 @@ const GLOBAL_ATTRIBUTES: ReadonlySet<string> = new Set(['title', 'lang', 'dir'])
 const ELEMENT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   a: new Set(['href']),
   img: new Set(['src', 'alt', 'width', 'height']),
-  ol: new Set(['start', 'reversed']),
+  ol: new Set(['start', 'reversed', 'data-km-loose']),
+  ul: new Set(['data-km-loose']),
   li: new Set(['value']),
   td: new Set(['colspan', 'rowspan']),
   th: new Set(['colspan', 'rowspan', 'scope']),

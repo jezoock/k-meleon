@@ -33,6 +33,8 @@ How the source view and `convertTo()` were built, where the decision left room.
 
 - **Soft line breaks** are part of the document: the standard vocabulary has an inline atom `softBreak`, additive, which only a schema that declares it holds (`markdown`; `plain` and `screenplay` are unchanged). It is not a newline in a text node, because a line end of the text is already what separates blocks (the engine splits text that has one, and `plain` writes one block per line), and because it has a meaning of its own that text cannot carry: a space wherever the source is rendered. So a schema without it takes it as a space (`fitDocument()`, the engine), and `prepareConversion()` turns it into a space, or a line end for a target of `text/plain`, without counting a loss.
 
+- **Loose lists** are part of the document: `bulletList` and `orderedList` of the standard vocabulary have an additive `tight` attribute (default `true`, so a list without it is as before), `false` for CommonMark's loose lists. It says how the source is laid out, not what it holds: `prepareConversion()` drops it for a type that does not declare it without counting a loss.
+
 ## Consequences
 
 - A value survives a round trip in content, not byte for byte: `__a__` reads as bold and is written `**a**` (see the decided questions).

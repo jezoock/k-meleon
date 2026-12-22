@@ -91,6 +91,10 @@ syntax: {
 
 `whitespace.softBreak` says what a single line end inside a textblock is: `'newline'` (the default) keeps it in the text, `'space'` reads it as a space, and `{ atom: 'softBreak' }` reads it as that atom and writes the atom as a line end, so that a paragraph wrapped over several lines stays wrapped. Declare the atom in the schema (`atoms: { softBreak: { text: '\n' } }`) and use a block separator that does not read a single line end (Markdown's blank line). The standard name `softBreak` also gives the rich view its rendering, and makes [conversion](#conversion-between-types) take it as a space.
 
+### Spaced lists
+
+A `prefix` rule with a `container` (`bulletList` around `- `) may say how a list is spaced: `container.tightness: { attr: 'tight', loose: '\n\n' }` reads the boolean attribute `tight` of the container (declare it with `default: true`) as `false` when a blank line separates two items or two blocks of an item, and writes `loose` between the items then. Give the rule's `separator` a `tight` form (`'\n'`), used wherever a blank line is not needed, so that a tight list stays tight.
+
 ## Syntax: tags
 
 For an HTML-like syntax, `kind: 'tag'` rules are read with the HTML parser of the platform (`markup: 'html'`, the default; `'xml'` for well-formed markup only): attributes in any order, unknown ones dropped.

@@ -6,10 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- A `tight` attribute on the standard lists, and `container.tightness` in the declarative syntax (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - A standard `softBreak` inline atom, and `whitespace.softBreak: { atom }` in the declarative syntax, which any text type can use (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 
 ### Changed
 
+- Markdown keeps loose lists loose: a list with blank lines between its items is written with them, and the rich view spaces its items apart (KM-26).
 - Markdown keeps soft line breaks: a paragraph wrapped over several lines stays wrapped after an edit, the rich view shows its lines with a faint mark, and a soft break is a space in copied HTML and converted documents ([docs/types/markdown.md](docs/types/markdown.md#soft-line-breaks), KM-26). A value read from Markdown now holds `softBreak` atoms where it held spaces.
 
 ## [0.2.0] - 2026-12-22

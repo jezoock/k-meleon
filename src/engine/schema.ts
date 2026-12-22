@@ -23,16 +23,20 @@ interface DefaultRendering {
 /** The blocks of the standard vocabulary that keep their type when they are pasted into another block (ProseMirror's `defining`). */
 const DEFINING_BLOCKS: ReadonlySet<string> = new Set(['heading', 'blockquote', 'bulletList', 'orderedList', 'listItem']);
 
+const looseness = (attrs: Attrs): Record<string, string> => (attrs.tight === false ? { 'data-km-loose': '' } : {});
+const tightnessOf = (dom: unknown): { tight: boolean } => ({ tight: !(dom as HTMLElement).hasAttribute('data-km-loose') });
+
 const headingTags = [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}`, attrs: { level } }));
 
 const blockRenderings: Record<string, DefaultRendering> = {
   paragraph: { toDOM: () => ['p', 0], parse: [{ tag: 'p' }] },
   heading: { toDOM: attrs => [`h${attrs.level ?? 1}`, 0], parse: headingTags },
   blockquote: { toDOM: () => ['blockquote', 0], parse: [{ tag: 'blockquote' }] },
-  bulletList: { toDOM: () => ['ul', 0], parse: [{ tag: 'ul' }] },
+  // `data-km-loose`: the items of a loose list (`tight` false) are spaced apart, by the theme and through the clipboard.
+  bulletList: { toDOM: attrs => ['ul', looseness(attrs), 0], parse: [{ tag: 'ul', getAttrs: tightnessOf }] },
   orderedList: {
-    toDOM: attrs => ['ol', attrs.start === undefined || listStart(attrs.start) === 1 ? {} : { start: String(listStart(attrs.start)) }, 0],
-    parse: [{ tag: 'ol', getAttrs: dom => ({ start: listStart((dom as HTMLElement).getAttribute('start') ?? 1) }) }],
+    toDOM: attrs => ['ol', { ...looseness(attrs), ...(attrs.start === undefined || listStart(attrs.start) === 1 ? {} : { start: String(listStart(attrs.start)) }) }, 0],
+    parse: [{ tag: 'ol', getAttrs: dom => ({ ...tightnessOf(dom), start: listStart((dom as HTMLElement).getAttribute('start') ?? 1) }) }],
   },
   listItem: { toDOM: () => ['li', 0], parse: [{ tag: 'li' }] },
   codeBlock: {

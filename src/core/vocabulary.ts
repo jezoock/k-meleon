@@ -13,10 +13,10 @@ export interface StandardBlocks {
   heading: { level: 1 | 2 | 3 | 4 | 5 | 6 };
   /** A quotation, holding blocks. */
   blockquote: NoAttrs;
-  /** A bulleted list of `listItem`. */
-  bulletList: NoAttrs;
-  /** A numbered list of `listItem`, from `start` (1 by default). */
-  orderedList: { start?: number };
+  /** A bulleted list of `listItem`. `tight` (default `true`) is `false` when its items are spaced apart (CommonMark's loose list). */
+  bulletList: { tight?: boolean };
+  /** A numbered list of `listItem`, from `start` (1 by default), `tight` as a bulleted list. */
+  orderedList: { start?: number; tight?: boolean };
   /** An item of a list, holding blocks (a paragraph first). */
   listItem: NoAttrs;
   /** Preformatted code: raw text, no marks; `language` names its language (`js`), if any. */
@@ -59,6 +59,12 @@ export interface StandardAtoms {
 
 /** The name of the soft break atom: what a schema without it takes as a space (a line end where lines are blocks). */
 export const SOFT_BREAK = 'softBreak';
+
+/**
+ * Standard attributes that only say how the source was laid out, by block: a target type that does not have them loses no
+ * content, so `convertTo()` reports no loss.
+ */
+export const LAYOUT_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = { bulletList: ['tight'], orderedList: ['tight'] };
 
 /** A standard block name. */
 export type StandardBlockName = keyof StandardBlocks;

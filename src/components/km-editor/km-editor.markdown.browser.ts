@@ -301,4 +301,23 @@ describe('the Markdown type in a browser', () => {
       expect(target.value).toBe('one\ntwo');
     });
   });
+
+  describe('loose lists', () => {
+    it('stay loose with a new item, show their items apart, and keep it through copy and paste', async () => {
+      const editor = await markdownEditor();
+      editor.value = '- one\n\n- two';
+      await editor.setFocus({ at: 'end' });
+      await nextFrame();
+      expect(content(editor).querySelector('ul')?.hasAttribute('data-km-loose')).toBe(true);
+      await type('{Enter}three');
+      expect(editor.value).toBe('- one\n\n- two\n\n- three');
+
+      await editor.runCommand('select-all');
+      const clipboardData = new DataTransfer();
+      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      const target = await markdownEditor();
+      paste(target, { 'text/html': clipboardData.getData('text/html') });
+      expect(target.value).toBe('- one\n\n- two\n\n- three');
+    });
+  });
 });

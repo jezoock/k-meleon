@@ -28,6 +28,7 @@ registerTextType(markdown);
 | `<https://example.com>`                          | `link`                                | read only: written as an inline link                |
 | `![alt](src "title")`                            | `image` atom (`src`, `alt`, `title`)  | `![alt](src "title")`                               |
 | `-`, `*`, `+` lists; `1.` and `1)` lists, nested | `bulletList`, `orderedList` (`start`) | `- item`, `3. item`; adjacent lists alternate marks |
+| Loose lists (blank lines between items)          | a list with `tight: false`            | a blank line between items                          |
 | Block quotes, with lazy continuation lines       | `blockquote`                          | `> text`                                            |
 | Fenced code, with an info string                 | `codeBlock` (`language`)              | ` ```lang `, a longer fence when the code needs it  |
 | Indented code                                    | `codeBlock`                           | read only: written fenced                           |
@@ -43,6 +44,10 @@ A list item holds blocks, and the first may be any block (`- # Title`).
 A line end inside a paragraph (CommonMark's soft line break) is kept where it is: a paragraph wrapped over several lines stays wrapped after editing. In the document it is the `softBreak` atom. The rich view breaks the line, with a faint `↵` at its end where the text can be edited, which tells it from a hard break (`Shift-Enter`); read-only, it is only the line break.
 
 Everywhere the source is rendered, a soft break is a space, as in CommonMark: the HTML of a copy, and `convertTo()` another type (except `plain`, where it is a line end, as in the plain text of a copy). A line after a soft break that would start a block (`# `, `- `, `1. `, `>`, a fence) is escaped, so that it stays in its paragraph. A block cannot start or end with a soft break: `Enter` next to one splits the paragraph there, a hard break typed before one takes its place, and `Backspace` after one removes it, joining the two lines. A paragraph that becomes a code block keeps its lines.
+
+## Tight and loose lists
+
+A list whose items are separated by blank lines, or whose item holds two blocks with a blank line between them, is loose, as in CommonMark: the list has `tight: false` and is written with a blank line between its items. The rich view spaces its items apart, a new item (`Enter`) keeps it loose, and a list that changes kind keeps its looseness. The lists that the toolbar and the input rules make are tight. Converting to a type without loose lists loses nothing that is content, so it reports no loss.
 
 ## Not supported
 
@@ -63,7 +68,7 @@ The value stays the string that was set until the first edit; after that it is w
 Writing then reading does not always give the same document. It does for the document of any source that is in the canonical form, and the tests check that every case of the differential test is stable once written, but a document is not always written as it is:
 
 - **A mark that Markdown cannot express where it is** is dropped on writing, and its text kept. Emphasis needs a delimiter that can open and close where it is: `**` right after a word character and before punctuation (bold on `(bar)` in `foo(bar)`), around quotes (`"quoted"`), emoji or other punctuation that touches a word, is not read back as bold. The writer first tries more escapes, then writes the text without the mark.
-- **A loose list is written tight.** The blank lines between items, which are not part of the document, are not kept.
+- **Looseness needs something to separate.** A list of one item with one block is written tight. A blank line that only CommonMark's rules require inside an item (between two paragraphs, say) makes its list loose.
 - **A link inside a link** is not supported: a text holds one link, so in `[foo [bar](/u1)](/u2)` the inner link wins on `bar` and the outer one stays on `foo `.
 - **Spaces** at the ends of a line are not kept: they are not content.
 - **A heading is one line**: the soft breaks of a setext heading of several lines are written as spaces.

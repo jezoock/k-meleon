@@ -82,6 +82,11 @@
     margin-block-end: ds-spacing-value(1);
   }
 
+  // A loose list (blank lines between its items): the items are spaced apart, as paragraphs are.
+  [data-km-loose] > li:not(:last-child) {
+    margin-block-end: var(--km-content-block-gap);
+  }
+
   blockquote {
     padding-inline-start: ds-spacing(4);
     color: var(--km-content-quote-color);

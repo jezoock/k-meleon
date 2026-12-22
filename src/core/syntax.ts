@@ -55,6 +55,17 @@ export type AttrMapping = string | { name: string; prefix?: string };
  * A block written as a line prefix: `# ` (heading), `> ` (blockquote), `- ` and `1. ` (list items). Reading stops at the
  * end of the line for inline content, or at the first line without `continuation` for block content.
  */
+/** Whether the items of a container are spaced apart (CommonMark's tight and loose lists). */
+export interface ContainerTightness {
+  /**
+   * A boolean attribute of the container, `true` by default: read as `false` when a blank line separates two of its items, or
+   * two blocks of one item.
+   */
+  attr: string;
+  /** What is written between the items of a container whose attribute is `false`: a blank line (`'\n\n'`). */
+  loose: string;
+}
+
 export interface PrefixBlockRule extends RuleBase {
   kind: 'prefix';
   block: string;
@@ -80,7 +91,7 @@ export interface PrefixBlockRule extends RuleBase {
    * a new container, and a container that follows another of the same rule is written with the next form, so that the two read
    * back as two (CommonMark's lists).
    */
-  container?: { block: string; attrs?: Attrs; separator?: Separator; numbering?: string; byForm?: boolean };
+  container?: { block: string; attrs?: Attrs; separator?: Separator; numbering?: string; byForm?: boolean; tightness?: ContainerTightness };
   /**
    * The continuation lines are indented as far as the content of the first line starts, the marker included (CommonMark's
    * list items: `- a` continues with two spaces, `10. a` with four). Replaces `continuation`, which is then only the

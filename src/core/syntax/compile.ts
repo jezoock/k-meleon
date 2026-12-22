@@ -40,6 +40,10 @@ export interface CompiledSeparator {
   terminates: boolean;
   /** Two separators in a row read as one (a blank line of Markdown): an empty item cannot be written between two others. */
   absorbs: boolean;
+  /** Set by the writer for the blocks of an item of a container with a tightness: no blank line wherever it reads the same. */
+  compact?: boolean;
+  /** Set by the writer for the one item of a loose container: at least one blank line between two of its blocks. */
+  spread?: boolean;
   /** Written instead between a paragraph and a block that starts with block syntax. */
   tight?: string;
 }
@@ -79,7 +83,14 @@ export interface CompiledPrefixRule extends CompiledRuleBase {
   closing?: string;
   /** The children of a block with block content: their separator. */
   separator: CompiledSeparator;
-  container?: { block: string; attrs: Attrs; separator: CompiledSeparator; numbering?: string; byForm: boolean };
+  container?: {
+    block: string;
+    attrs: Attrs;
+    separator: CompiledSeparator;
+    numbering?: string;
+    byForm: boolean;
+    tightness?: { attr: string; loose: string };
+  };
 }
 
 export interface CompiledUnderlineRule extends CompiledRuleBase {
@@ -465,7 +476,15 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           checkFixed(rule.container.attrs, containerKnown, where);
           if (rule.container.numbering && !containerKnown.includes(rule.container.numbering))
             fail(`the numbering attribute "${rule.container.numbering}" is not an attribute of "${rule.container.block}"`);
+          const { tightness } = rule.container;
+          if (tightness) {
+            const spec = containerInfo.attrs[tightness.attr];
+            if (spec?.type !== 'boolean' || spec.default !== true)
+              fail(`the tightness attribute "${tightness.attr}" must be a boolean attribute of "${rule.container.block}" whose default is true`);
+            if (!/\n[ \t]*\n/.test(tightness.loose)) fail('the loose separator of tightness must hold a blank line');
+          }
           container = {
+            tightness,
             block: rule.container.block,
             attrs: rule.container.attrs ?? {},
             separator: compileSeparator(rule.container.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines),

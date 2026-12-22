@@ -9,7 +9,7 @@ const p = (...content: unknown[]) => ({ type: 'paragraph', content });
 const t = (text: string, ...marks: unknown[]) => ({ type: 'text', text, ...(marks.length ? { marks } : {}) });
 const link = (href: string, title: string | null = null) => ({ type: 'link', attrs: { href, title } });
 const doc = (...content: unknown[]) => ({ type: 'doc', content }) as never;
-const list = (start: unknown, ...items: unknown[]) => ({ type: 'orderedList', attrs: { start }, content: items.map(item => ({ type: 'listItem', content: [item] })) });
+const list = (start: unknown, ...items: unknown[]) => ({ type: 'orderedList', attrs: { start, tight: true }, content: items.map(item => ({ type: 'listItem', content: [item] })) });
 
 const write = (value: unknown) => writeValue(markdown, value as never);
 const read = (source: string) => readValue(markdown, source);
@@ -54,13 +54,13 @@ describe('what is written reads back', () => {
   it('a horizontal rule that starts a list item', () => {
     const rule = { type: 'horizontalRule' };
     const item = (...content: unknown[]) => ({ type: 'listItem', content });
-    expect(write(doc({ type: 'bulletList', content: [item(rule)] }))).toBe('- ***');
-    roundTrips(doc({ type: 'bulletList', content: [item(rule)] }));
-    roundTrips(doc({ type: 'bulletList', content: [item(rule, p(t('x')))] }));
-    roundTrips(doc({ type: 'bulletList', content: [item(p(t('a'))), item(rule)] }));
+    expect(write(doc({ type: 'bulletList', attrs: { tight: true }, content: [item(rule)] }))).toBe('- ***');
+    roundTrips(doc({ type: 'bulletList', attrs: { tight: true }, content: [item(rule)] }));
+    roundTrips(doc({ type: 'bulletList', attrs: { tight: true }, content: [item(rule, p(t('x')))] }));
+    roundTrips(doc({ type: 'bulletList', attrs: { tight: true }, content: [item(p(t('a'))), item(rule)] }));
     roundTrips(doc(list(1, rule)));
     // The other marker of a list that follows one: `* ***` would be a thematic break too.
-    roundTrips(doc({ type: 'bulletList', content: [item(p(t('a')))] }, { type: 'bulletList', content: [item(rule)] }));
+    roundTrips(doc({ type: 'bulletList', attrs: { tight: true }, content: [item(p(t('a')))] }, { type: 'bulletList', attrs: { tight: true }, content: [item(rule)] }));
   });
 
   it('a rule between paragraphs is still `---`', () => {

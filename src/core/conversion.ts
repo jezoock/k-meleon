@@ -8,7 +8,7 @@ import type { JsonValue, KmDocument, KmElementNode, KmMark, KmNode } from './doc
 import { fillTemplate } from './format';
 import type { AttrSpec } from './schema';
 import type { TextType } from './text-type';
-import { SOFT_BREAK } from './vocabulary';
+import { LAYOUT_ATTRIBUTES, SOFT_BREAK } from './vocabulary';
 
 /**
  * Why `convertTo()` could not start: the target type is not registered (`type-unknown`) or fails to load (`type-load-failed`).
@@ -43,7 +43,8 @@ const isEmpty = (value: JsonValue | undefined): boolean => value === undefined |
 /**
  * The document in terms the target can read, and what it cost: an atom the target does not have becomes text (its `text`
  * template in the source type: a hard break is a line end, an image its alt text), and an attribute the target does not declare
- * is dropped, when it held something that was not the default of the source (`image.title` of a title, not the `1` of a list).
+ * is dropped, when it held something that was not the default of the source (`image.title` of a title, not the `1` of a list)
+ * and is content (not the `tight` of a list).
  * The blocks and marks are left for the engine.
  */
 export const prepareConversion = (source: TextType, target: TextType, document: KmDocument): { document: KmDocument; losses: ContentLoss[] } => {
@@ -63,7 +64,7 @@ export const prepareConversion = (source: TextType, target: TextType, document: 
     to: Readonly<Record<string, AttrSpec>> | undefined,
   ) => {
     for (const [attr, value] of Object.entries(attrs ?? {})) {
-      if (to && attr in to) continue;
+      if ((to && attr in to) || LAYOUT_ATTRIBUTES[name]?.includes(attr)) continue;
       const spec = from?.[attr];
       const isDefault = !!spec && 'default' in spec && JSON.stringify(spec.default) === JSON.stringify(value);
       if (!isEmpty(value) && value !== '' && !isDefault) count('attr', `${name}.${attr}`);

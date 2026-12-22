@@ -14,8 +14,8 @@ export type Block =
   | { block: 'paragraph'; runs: Run[] }
   | { block: 'heading'; level: number; runs: Run[] }
   | { block: 'blockquote'; children: Block[] }
-  | { block: 'bulletList'; items: Block[][] }
-  | { block: 'orderedList'; start: number; items: Block[][] }
+  | { block: 'bulletList'; loose?: true; items: Block[][] }
+  | { block: 'orderedList'; loose?: true; start: number; items: Block[][] }
   | { block: 'code'; language: string; text: string }
   | { block: 'rule' };
 
@@ -82,9 +82,18 @@ const kmBlock = (node: KmElementNode): Block => {
     case 'blockquote':
       return { block: 'blockquote', children: children.map(kmBlock) };
     case 'bulletList':
-      return { block: 'bulletList', items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)) };
+      return {
+        block: 'bulletList',
+        ...(attrs.tight === false ? { loose: true as const } : {}),
+        items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)),
+      };
     case 'orderedList':
-      return { block: 'orderedList', start: Number(attrs.start ?? 1), items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)) };
+      return {
+        block: 'orderedList',
+        ...(attrs.tight === false ? { loose: true as const } : {}),
+        start: Number(attrs.start ?? 1),
+        items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)),
+      };
     case 'codeBlock':
       return { block: 'code', language: String(attrs.language ?? ''), text: (node.content ?? []).map(child => (child as KmTextNode).text).join('') };
     case 'horizontalRule':
@@ -170,7 +179,9 @@ const cmBlocks = (parent: CmNode): Block[] => {
       case 'list': {
         const items: Block[][] = [];
         for (let item = node.firstChild; item; item = item.next) items.push(nonEmpty(cmBlocks(item)));
-        const data = node.listType === 'ordered' ? { block: 'orderedList' as const, start: node.listStart ?? 1, items } : { block: 'bulletList' as const, items };
+        const loose = node.listTight ? {} : { loose: true as const };
+        const data =
+          node.listType === 'ordered' ? { block: 'orderedList' as const, ...loose, start: node.listStart ?? 1, items } : { block: 'bulletList' as const, ...loose, items };
         blocks.push(data);
         break;
       }

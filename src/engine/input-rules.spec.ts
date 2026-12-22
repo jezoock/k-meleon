@@ -119,17 +119,17 @@ describe('input rules in the rich view', () => {
       for (const marker of ['-', '*', '+']) {
         const typing = session();
         typing.type(`${marker} item`);
-        expect(typing.json, marker).toEqual([block('bulletList', [block('listItem', [block('paragraph', [text('item')])])])]);
+        expect(typing.json, marker).toEqual([block('bulletList', [block('listItem', [block('paragraph', [text('item')])])], { tight: true })]);
       }
     });
 
     it('wraps in an ordered list, with its start number', () => {
       const one = session();
       one.type('1. a');
-      expect(one.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('a')])])], { start: 1 })]);
+      expect(one.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('a')])])], { start: 1, tight: true })]);
       const five = session();
       five.type('5) b');
-      expect(five.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('b')])])], { start: 5 })]);
+      expect(five.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('b')])])], { start: 5, tight: true })]);
     });
 
     it('converts when a no-break space is typed, as Chrome does where a space would collapse', () => {
@@ -138,10 +138,10 @@ describe('input rules in the rich view', () => {
       expect(heading.json).toEqual([block('heading', [text('Title')], { level: 1 })]);
       const bullet = session();
       bullet.type('-\u00a0item');
-      expect(bullet.json).toEqual([block('bulletList', [block('listItem', [block('paragraph', [text('item')])])])]);
+      expect(bullet.json).toEqual([block('bulletList', [block('listItem', [block('paragraph', [text('item')])])], { tight: true })]);
       const numbered = session();
       numbered.type('3.\u00a0c');
-      expect(numbered.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('c')])])], { start: 3 })]);
+      expect(numbered.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('c')])])], { start: 3, tight: true })]);
       const fence = session();
       fence.type('```js\u00a0');
       expect(fence.json).toEqual([block('codeBlock', [], { language: 'js' })]);
@@ -169,7 +169,9 @@ describe('input rules in the rich view', () => {
       typing.key('Enter');
       expect(typing.json.map(node => node.type)).toEqual(['bulletList', 'paragraph']);
       typing.type('- b');
-      expect(typing.json).toEqual([block('bulletList', [block('listItem', [block('paragraph', [text('a')])]), block('listItem', [block('paragraph', [text('b')])])])]);
+      expect(typing.json).toEqual([
+        block('bulletList', [block('listItem', [block('paragraph', [text('a')])]), block('listItem', [block('paragraph', [text('b')])])], { tight: true }),
+      ]);
     });
 
     it('makes an ordered list go on only when the number is the next one', () => {
