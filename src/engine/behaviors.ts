@@ -10,8 +10,14 @@ import { ReplaceAroundStep, canSplit } from 'prosemirror-transform';
 import type { EditorView } from 'prosemirror-view';
 import type { BlockFlow } from '../core';
 
-/** A change that is not the user's (`setValue()` as an undo step): its text keeps its case. */
+/** A change made by code (`setValue()` as an undo step, `apply()`): its text keeps its case. */
 export const FROM_CODE = 'kmFromCode';
+
+/** A change made by a command: the text it inserts keeps its case, a block it turns into one in capitals takes them. */
+export const BY_COMMAND = 'kmByCommand';
+
+/** The nodes of a paste that keep their case (`ClipboardSpec.keepsCase`), a `Set<Node>`: while they are as they came in. */
+export const KEEP_CASE = 'kmKeepCase';
 
 // Capitals
 
@@ -29,14 +35,14 @@ export const toCapitals = (text: string): string =>
 type Range = readonly [from: number, to: number];
 
 /** Puts in capitals the text of the blocks named that lies in the ranges; the selection and the stored marks stay. */
-export const capitalize = (tr: Transaction, blocks: ReadonlySet<string>, ranges: readonly Range[]): void => {
+export const capitalize = (tr: Transaction, blocks: ReadonlySet<string>, ranges: readonly Range[], keep?: ReadonlySet<Node>): void => {
   const found: { from: number; to: number; node: Node; text: string }[] = [];
   const size = tr.doc.content.size;
   for (const [start, end] of ranges) {
     if (end <= start) continue;
     tr.doc.nodesBetween(Math.max(0, start), Math.min(size, end), (node, position) => {
       if (!node.isTextblock) return true;
-      if (!blocks.has(node.type.name)) return false;
+      if (!blocks.has(node.type.name) || keep?.has(node)) return false;
       node.forEach((child, offset) => {
         if (!child.isText) return;
         const at = position + 1 + offset;
@@ -60,8 +66,11 @@ export const capitalize = (tr: Transaction, blocks: ReadonlySet<string>, ranges:
   if (storedMarks) tr.setStoredMarks(storedMarks);
 };
 
-/** Where a transaction wrote: what it inserted, and the whole of a block it turned into one of these from one that is not. */
-const writtenRanges = (tr: Transaction, blocks: ReadonlySet<string>, ranges: Range[]): Range[] => {
+/**
+ * Where a transaction wrote: what it inserted (when `inserted`), and the whole of a block it turned into one of these from one
+ * that is not.
+ */
+const writtenRanges = (tr: Transaction, blocks: ReadonlySet<string>, ranges: Range[], inserted: boolean): Range[] => {
   let result = ranges;
   tr.steps.forEach((step, index) => {
     const map = tr.mapping.maps[index];
@@ -69,7 +78,7 @@ const writtenRanges = (tr: Transaction, blocks: ReadonlySet<string>, ranges: Ran
     let moves = false;
     map.forEach((oldStart, oldEnd, newStart, newEnd) => (moves ||= oldEnd - oldStart !== newEnd - newStart));
     if (moves) result = result.map(([from, to]) => [map.map(from, -1), map.map(to, 1)]);
-    map.forEach((_oldStart, _oldEnd, from, to) => result.push([from, to]));
+    if (inserted) map.forEach((_oldStart, _oldEnd, from, to) => result.push([from, to]));
     if (!(step instanceof ReplaceAroundStep)) return;
     const before = tr.docs[index].nodeAt(step.from);
     const after = (tr.docs[index + 1] ?? tr.doc).nodeAt(step.from);
@@ -79,8 +88,9 @@ const writtenRanges = (tr: Transaction, blocks: ReadonlySet<string>, ranges: Ran
 };
 
 /**
- * Keeps the text the user writes in these blocks in capitals: what is typed or pasted into one, and a block turned into one.
- * Not an undo or a redo, nor a change from code. While an input method composes, it waits for the composition to end (a text
+ * Keeps the text the user writes in these blocks in capitals: what is typed, pasted or dropped into one (a transaction of the
+ * view, which says nothing of where it comes from), and a block turned into one, by a key or a command too. Not an undo or a
+ * redo, not the text a command inserts (`BY_COMMAND`), nor a change from code (`FROM_CODE`). While an input method composes, it waits for the composition to end (a text
  * changed under it would be typed twice).
  */
 export const capitalsPlugin = (names: readonly string[]): Plugin => {
@@ -92,16 +102,20 @@ export const capitalsPlugin = (names: readonly string[]): Plugin => {
     state: {
       init: () => [],
       apply(tr, pending) {
-        if (tr.getMeta(key) === 'done' || tr.getMeta(FROM_CODE) || isHistoryTransaction(tr)) return [];
+        if (tr.getMeta(key) === 'done' || isHistoryTransaction(tr)) return [];
         if (!tr.docChanged) return pending;
-        return writtenRanges(tr, blocks, pending.slice());
+        // What a plugin appends to a change comes from where that change does.
+        const origin = (tr.getMeta('appendedTransaction') as Transaction | undefined) ?? tr;
+        // What waits for the end of a composition only moves with a change from code.
+        if (origin.getMeta(FROM_CODE)) return pending.map(([from, to]): Range => [tr.mapping.map(from, -1), tr.mapping.map(to, 1)]);
+        return writtenRanges(tr, blocks, pending.slice(), !origin.getMeta(BY_COMMAND));
       },
     },
-    appendTransaction(_transactions, _previous, state) {
+    appendTransaction(transactions, _previous, state) {
       const pending = key.getState(state) as Range[];
       if (!pending.length || view?.composing) return null;
       const tr = state.tr;
-      capitalize(tr, blocks, pending);
+      capitalize(tr, blocks, pending, transactions.map(done => done.getMeta(KEEP_CASE) as Set<Node> | undefined).find(Boolean));
       return tr.setMeta(key, 'done');
     },
     view(editorView) {
@@ -147,12 +161,13 @@ const flowAt = (schema: Schema, flow: Readonly<Record<string, BlockFlow>>, tr: T
     return true;
   }
   if ($from.parentOffset === 0) {
-    const empty = $from.parent.type.createAndFill();
+    const empty = $from.parent.type.createAndFill(entry.enter === $from.parent.type.name ? $from.parent.attrs : null);
     if (!empty || !$from.node(-1).canReplaceWith($from.index(-1), $from.index(-1), empty.type)) return false;
     tr.insert($from.before(), empty);
     return true;
   }
-  const after = $from.parentOffset === size ? [{ type }] : undefined;
+  // A block of the same type goes on as the one before it, with its attributes.
+  const after = $from.parentOffset === size ? [{ type, attrs: type === $from.parent.type ? $from.parent.attrs : null }] : undefined;
   if (!canSplit(tr.doc, $from.pos, 1, after)) return false;
   tr.split($from.pos, 1, after);
   return true;

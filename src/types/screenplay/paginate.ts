@@ -80,7 +80,7 @@ const ITALIC = 2;
 const UNDERLINE = 4;
 const STYLES: Readonly<Record<string, number>> = { bold: BOLD, italic: ITALIC, underline: UNDERLINE };
 
-/** Text as characters (code points), each with its emphasis. */
+/** Text as characters (grapheme clusters: what a reader sees as one), each with its emphasis. */
 interface Styled {
   chars: string[];
   styles: number[];
@@ -88,9 +88,30 @@ interface Styled {
 
 const empty = (): Styled => ({ chars: [], styles: [] });
 
+/**
+ * Where `Intl.Segmenter` is not there: a flag, or a character with the combining marks, variation selectors, skin tones and
+ * joined characters after it.
+ */
+const CLUSTER = /\p{RI}\p{RI}|\P{M}?(?:[\p{M}\p{Emoji_Modifier}]|\u200D[^]?)*/gu;
+const ASCII = /^\p{ASCII}*$/u;
+/** What is used of `Intl.Segmenter`, which the libraries of the compiler may not declare. */
+interface Segmenter {
+  segment(text: string): Iterable<{ segment: string }>;
+}
+const Segmenter = (Intl as unknown as { Segmenter?: new () => Segmenter }).Segmenter;
+const SEGMENTER = Segmenter && new Segmenter();
+
+/** The grapheme clusters of a text (which has no CR: an ASCII character is one). */
+export const graphemes = (text: string, segmenter: Segmenter | null | undefined = SEGMENTER): ArrayLike<string> => {
+  if (ASCII.test(text)) return text;
+  if (segmenter) return Array.from(segmenter.segment(text), part => part.segment);
+  return (text.match(CLUSTER) ?? []).filter(Boolean);
+};
+
 const append = (to: Styled, text: string, style: number): void => {
-  for (const char of text) {
-    to.chars.push(char);
+  const clusters = graphemes(text);
+  for (let i = 0; i < clusters.length; i++) {
+    to.chars.push(clusters[i]);
     to.styles.push(style);
   }
 };
@@ -107,9 +128,20 @@ const restyled = (text: Styled, style: number): Styled => ({ chars: text.chars, 
 
 const toString = (text: Styled): string => text.chars.join('');
 
-/** The columns a character takes: a combining mark takes none. */
-const COMBINING = /^\p{M}$/u;
-const widthOf = (char: string): number => (char >= '\u0300' && COMBINING.test(char) ? 0 : 1);
+/** What takes no column on its own: a combining mark, a zero-width joiner or space, a variation selector. */
+const ZERO_WIDTH = /^[\p{M}\p{Default_Ignorable_Code_Point}]+$/u;
+/** East Asian Wide and Fullwidth characters (UAX #11), the emoji aside. */
+const EAST_ASIAN_WIDE =
+  /^[\u1100-\u115f\u2329\u232a\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{16fe0}-\u{16fe4}\u{17000}-\u{18cff}\u{1aff0}-\u{1b2ff}\u{1f200}-\u{1f2ff}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}]/u;
+/** An emoji shown as one: by default, with the emoji variation selector, or as a keycap. */
+const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|\u20E3/u;
+
+/** The columns a character takes: two for a wide one or an emoji, none for a mark on its own. */
+const widthOf = (char: string): number => {
+  if (char.length === 1 && char < '\u0300') return 1;
+  if (ZERO_WIDTH.test(char)) return 0;
+  return EAST_ASIAN_WIDE.test(char) || EMOJI.test(char) ? 2 : 1;
+};
 
 const lengthOf = (text: Styled): number => text.chars.reduce((length, char) => length + widthOf(char), 0);
 
@@ -248,8 +280,8 @@ const slice = (text: Styled, from: number, to: number): Styled => {
 };
 
 /**
- * The lines of one line of text in a width: broken at spaces, a word longer than the width cut. The spaces at the start stay,
- * those where a line is broken go. `rest`: the width of the lines after the first (a hanging indent).
+ * The lines of one line of text in a width of columns: broken at spaces, a word longer than the width cut, and between two wide
+ * characters (Chinese and Japanese have no spaces) where the line is full. The spaces at the start stay, those where a line is broken go. `rest`: the width of the lines after the first (a hanging indent).
  */
 export const wrap = (text: Styled, width: number, rest = width): Styled[] => {
   const lines: Styled[] = [];
@@ -265,10 +297,13 @@ export const wrap = (text: Styled, width: number, rest = width): Styled[] => {
       if (chars[end] === ' ') space = end;
       end++;
     }
+    // A character wider than the width has a line to itself.
+    if (end === start) end++;
     let next = end;
     if (end < chars.length) {
-      // Break at the last space that has text before it, else in the word.
-      if (chars[end] !== ' ' && space > start && slice(text, start, space).chars.length) end = next = space;
+      // Break at the last space that has text before it, else in the word; between two wide characters, where the line is full.
+      const wide = end > start && widthOf(chars[end - 1]) === 2 && widthOf(chars[end]) === 2;
+      if (!wide && chars[end] !== ' ' && space > start && slice(text, start, space).chars.length) end = next = space;
       while (next < chars.length && chars[next] === ' ') next++;
     }
     lines.push(slice(text, start, end));
@@ -432,10 +467,26 @@ const unitsOf = (blocks: readonly KmElementNode[], options: Required<PaginateOpt
     previous = paired ? null : { ...spoken, name };
   };
 
-  for (const node of blocks) {
+  // Notes, omitted text, sections and synopses are not printed, and interrupt nothing.
+  const printedBlocks = blocks.filter(({ type }) => type !== 'note' && type !== 'boneyard' && type !== 'section' && type !== 'synopsis');
+  // Lyrics apart (`inSpeech: false`) stay in a speech when they are the first thing said, or something more is said after them.
+  const stays = new Set<KmElementNode>();
+  let unsaid = false;
+  for (const node of printedBlocks) {
+    if (node.type === 'lyrics' && (unsaid || node.attrs?.inSpeech !== false)) stays.add(node);
+    unsaid = node.type === 'character' || (unsaid && node.type === 'parenthetical');
+  }
+  let ahead = false;
+  for (let i = printedBlocks.length - 1; i >= 0; i--) {
+    const node = printedBlocks[i];
+    if (node.type === 'lyrics') {
+      if (ahead) stays.add(node);
+      ahead ||= stays.has(node);
+    } else ahead = node.type === 'dialogue' || node.type === 'parenthetical';
+  }
+
+  for (const node of printedBlocks) {
     const element = node.type;
-    // Notes, omitted text, sections and synopses are not printed, and interrupt nothing.
-    if (element === 'note' || element === 'boneyard' || element === 'section' || element === 'synopsis') continue;
     if (element === 'pageBreak') {
       end();
       push({ kind: 'break' });
@@ -448,7 +499,7 @@ const unitsOf = (blocks: readonly KmElementNode[], options: Required<PaginateOpt
       speech = { name: oneLine(text), dual: !!node.attrs?.dual, parts: [], said: [] };
       continue;
     }
-    if (speech && (element === 'parenthetical' || element === 'dialogue' || element === 'lyrics')) {
+    if (speech && (element === 'parenthetical' || element === 'dialogue' || (element === 'lyrics' && stays.has(node)))) {
       speech.parts.push({ kind: element, text });
       continue;
     }
@@ -565,14 +616,29 @@ const minimum = (unit: Exclude<Unit, { kind: 'break' }>, linesPerPage: number): 
 };
 
 const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: string): ScreenplayPage[] => {
+  // A transition does not start a page: what is before it keeps room for it (and for those that follow it) after its last lines.
+  const tails = new Array<number>(units.length).fill(0);
+  let following = 0;
+  for (let i = units.length - 1; i >= 0; i--) {
+    const unit = units[i];
+    if (unit.kind === 'transition') following += unit.space + unit.lines.length;
+    else {
+      tails[i] = following;
+      following = 0;
+    }
+  }
   // The lines a unit needs where it starts: a scene heading takes the start of what follows it with it.
   const keep = new Array<number>(units.length).fill(0);
   for (let i = units.length - 1; i >= 0; i--) {
     const unit = units[i];
     if (unit.kind === 'break') continue;
     const next = units[i + 1];
-    if (unit.kind !== 'heading') keep[i] = minimum(unit, linesPerPage);
-    else {
+    if (unit.kind !== 'heading') {
+      const least = minimum(unit, linesPerPage);
+      const whole = unit.kind === 'speech' ? unit.cue.length + unit.said.length : unit.lines.length;
+      // A unit that is not split takes the transition after it with it.
+      keep[i] = least >= whole && least + tails[i] <= linesPerPage ? least + tails[i] : least;
+    } else {
       const together = unit.lines.length + (next && next.kind !== 'break' ? next.space + keep[i + 1] : 0);
       keep[i] = together <= linesPerPage ? together : unit.lines.length;
     }
@@ -604,7 +670,7 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
       // Once per page the speech takes.
       for (;;) {
         const room = linesPerPage - page.length - spaceFor(space) - head.length;
-        if (said.length - from <= room) {
+        if (said.length - from + tails[index] <= room) {
           put([...head, ...said.slice(from).map(entry => entry.line)], space);
           return;
         }
@@ -613,6 +679,10 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
           if (page.length) {
             turn();
             continue;
+          }
+          if (said.length - from <= room) {
+            put([...head, ...said.slice(from).map(entry => entry.line)], space);
+            return;
           }
           // No right split in a whole page: it is cut at its foot.
           count = Math.max(1, Math.min(room - 1, said.length - from - 1));
@@ -629,7 +699,8 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
     for (;;) {
       const room = linesPerPage - page.length - spaceFor(space);
       const rest = lines.length - from;
-      if (rest <= room) {
+      // With room for the transition that follows, or the last lines go on with it.
+      if (rest + tails[index] <= room) {
         put(lines.slice(from), space);
         return;
       }
@@ -640,6 +711,10 @@ const paginateUnits = (units: readonly Unit[], linesPerPage: number, moreLabel: 
         if (page.length) {
           turn();
           continue;
+        }
+        if (rest <= room) {
+          put(lines.slice(from), space);
+          return;
         }
       }
       let count = Math.max(1, most);

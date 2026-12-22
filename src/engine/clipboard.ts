@@ -7,10 +7,11 @@ import type { Schema } from 'prosemirror-model';
 import { Plugin, Selection, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import type { ClipboardContent, KmDocument, TextType } from '../core';
+import type { ClipboardContent, KmDocument, KmElementNode, TextType } from '../core';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
 import { SyntaxDefinitionError } from '../core/syntax/errors';
 import { isSafeUrl } from '../core/url';
+import { KEEP_CASE } from './behaviors';
 import { clipboardSerializer } from './copy';
 import { toEngineDocument } from './document';
 import { cleanPastedHtml } from './paste';
@@ -85,6 +86,25 @@ const linkSelection = (state: EditorState, url: string): Transaction | undefined
   }
 };
 
+/** Whether the selection is a part of the content of one textblock, not the whole of it. */
+const isPartOfBlock = ({ selection: { $from, $to } }: EditorState): boolean =>
+  $from.parent.isTextblock && $from.sameParent($to) && ($from.parentOffset > 0 || $to.parentOffset < $to.parent.content.size);
+
+/** What a syntax may put before and after the text of a block to say what the block is (`.`, `@`, `> `, `~`, `> … <`). */
+const BLOCK_PREFIX = /^(?:[.@!~=#]|>)?\s?$/;
+const BLOCK_SUFFIX = /^(?:\s<)?$/;
+/** A text that starts as a mark does could not be told from one. */
+const STARTS_AS_MARK = /^\s*[.@!~=#>]/;
+
+/** Whether what a syntax wrote of a line of text is that text, with nothing but the mark of its block: no inline syntax. */
+const isBareText = (source: string, text: string): boolean => {
+  const bare = text.trim();
+  const at = source.indexOf(bare);
+  if (at < 0) return false;
+  const prefix = source.slice(0, at).trimStart();
+  return BLOCK_PREFIX.test(prefix) && BLOCK_SUFFIX.test(source.slice(at + bare.length).trimEnd()) && !(prefix && STARTS_AS_MARK.test(bare));
+};
+
 /** The plugin of a text type's clipboard. */
 export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: ResolveType): Plugin => {
   const read = type.clipboard?.read ?? DEFAULT_READ;
@@ -99,6 +119,17 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
     return other && withoutBrokenSyntax(() => writeValue(other, document, { resolveType }));
   };
   const textOf = (slice: Slice) => slice.content.textBetween(0, slice.content.size, '\n');
+
+  /** The plain text of a copy of a part of a line of a block, where the syntax adds nothing to it but the mark of the block. */
+  const partText = (slice: Slice, state: EditorState): string | undefined => {
+    if (!type.clipboard?.plainWithinBlock || !isPartOfBlock(state)) return undefined;
+    const text = textOf(slice);
+    if (text.includes('\n')) return undefined;
+    // Without the attributes of the block (a scene number), which are not of the part.
+    const content = fragmentJSON(slice.content).map(node => ({ ...node, attrs: undefined }));
+    const source = withoutBrokenSyntax(() => writeValue(type, { type: 'doc', content }, { resolveType }));
+    return source !== undefined && isBareText(source, text) ? text : undefined;
+  };
 
   /**
    * Copy and cut, as ProseMirror does them, with the formats of the type: its HTML is not written unless the type asks for it
@@ -128,14 +159,21 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
    * Puts a pasted document in. In a type whose blocks flow into one another (screenplay), blocks pasted into an empty one take
    * its place, so that they keep their types; one block of the default type is its text, which the empty block takes.
    */
-  const insert = (state: EditorState, document: KmDocument): Transaction => {
+  const insert = (state: EditorState, read: KmDocument, text: string): Transaction => {
+    // The blocks of what was read that keep their case where they go in whole (a block made of them does not).
+    const kept = new Set<unknown>(read.content.filter(node => type.clipboard?.keepsCase?.(node as KmElementNode)));
     const { $from, empty } = state.selection;
+    const intoEmpty = !!type.behaviors?.blockFlow && empty && $from.depth === 1 && !$from.parent.content.size;
+    const { name } = $from.parent.type;
+    const document = (intoEmpty && type.clipboard?.pasteIntoEmpty?.(read, { block: name, attrs: $from.parent.attrs, text })) || read;
     const content = document.content as KmDocument['content'];
-    if (type.behaviors?.blockFlow && empty && $from.depth === 1 && !$from.parent.content.size && (content.length > 1 || content[0]?.type !== defaultBlockOf(type))) {
-      const tr = state.tr.replaceWith($from.before(), $from.after(), toEngineDocument(schema, document).node.content);
-      return tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map($from.after())), -1));
+    const { node } = toEngineDocument(schema, document);
+    const keepCase = new Set(content.flatMap((block, index) => (kept.has(block) ? [node.child(index)] : [])));
+    if (intoEmpty && (content.length > 1 || content[0]?.type !== defaultBlockOf(type))) {
+      const tr = state.tr.replaceWith($from.before(), $from.after(), node.content);
+      return tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map($from.after())), -1)).setMeta(KEEP_CASE, keepCase);
     }
-    return state.tr.replaceSelection(sliceOf(schema, document));
+    return state.tr.replaceSelection(Slice.maxOpen(node.content)).setMeta(KEEP_CASE, keepCase);
   };
 
   return new Plugin({
@@ -173,7 +211,9 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
           // None of the formats it reads: the text of what the engine read.
           document = textDocument(type, slice.content.textBetween(0, slice.content.size, '\n'));
         }
-        view.dispatch(insert(view.state, document).scrollIntoView().setMeta('uiEvent', 'paste'));
+        // Without plain text (HTML only): the lines of the blocks the engine read.
+        const text = data?.getData('text/plain') || slice.content.textBetween(0, slice.content.size, '\n');
+        view.dispatch(insert(view.state, document, text).scrollIntoView().setMeta('uiEvent', 'paste'));
         return true;
       },
       // The HTML of a paste, cleaned before the schema reads it (src/engine/paste.ts).
@@ -185,8 +225,8 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
         return sliceOf(schema, readPlainText(text));
       },
       // Copy and cut: the plain text of the selection, as the type writes it.
-      clipboardTextSerializer(slice) {
-        return written(writeText, slice) ?? textOf(slice);
+      clipboardTextSerializer(slice, view) {
+        return partText(slice, view.state) ?? written(writeText, slice) ?? textOf(slice);
       },
     },
   });

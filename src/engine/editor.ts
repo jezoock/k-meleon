@@ -31,7 +31,7 @@ import { inputRulesOf } from '../core/input-rules';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
 import { positionsAt, sourceOffsetsAt } from './caret';
 import type { SourceAccess } from './caret';
-import { FROM_CODE, blockFlowPlugin, capitalsPlugin, usesTab } from './behaviors';
+import { BY_COMMAND, FROM_CODE, blockFlowPlugin, capitalsPlugin, usesTab } from './behaviors';
 import { clipboardPlugin } from './clipboard';
 import { fromEngineDocument, toEngineDocument } from './document';
 import { inputRulesPlugins } from './input-rules';
@@ -487,7 +487,7 @@ export class EditorEngine {
     if (command === 'toggle-source') return !!this.canToggleSource?.() && !!this.onToggleSource?.();
     const tr = this.state.tr;
     if (!this.perform(command, args, tr, 0, false)) return false;
-    this.dispatchStep(tr);
+    this.dispatchStep(tr.setMeta(BY_COMMAND, true));
     return true;
   }
 
@@ -574,7 +574,7 @@ export class EditorEngine {
     if (range.to > doc.content.size) return false;
     const tr = this.state.tr.setSelection(TextSelection.between(doc.resolve(range.from), doc.resolve(range.to)));
     if (!this.perform(command, args, tr, 0, false)) return false;
-    this.dispatchStep(tr);
+    this.dispatchStep(tr.setMeta(BY_COMMAND, true));
     return true;
   }
 
@@ -820,11 +820,11 @@ export class EditorEngine {
     this.view?.updateState(this.state);
   }
 
-  /** Applies edit operations as one transaction (one undo step), as the user; `false`, changing nothing, when one does not apply. */
+  /** Applies edit operations as one transaction (one undo step), as the user (but as code for the automatic capitals); `false`, changing nothing, when one does not apply. */
   apply(operations: readonly EditOperation[], args?: CommandArgs): boolean {
     const tr = this.state.tr;
     if (!applyOperations(tr, operations, args)) return false;
-    this.dispatchStep(tr);
+    this.dispatchStep(tr.setMeta(FROM_CODE, true));
     return true;
   }
 }

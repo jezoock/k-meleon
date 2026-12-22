@@ -9,6 +9,7 @@
 import type { Attrs, BlockSpec, CommandSpec, InputRule, KeyBindings, MarkSpec, PaperSize, SyntaxDefinition, TextType, TextTypeBehaviors, ToolbarItem } from '../../core';
 import { parseFountain, serializeFountain } from './fountain';
 import type { ScreenplayElement } from './fountain';
+import { keepsPastedCase, pasteIntoSpeech } from './paste';
 import { printScreenplay } from './print';
 
 export type { ScreenplayPrintOptions, SceneNumbers } from './paginate';
@@ -27,7 +28,9 @@ const blocks = {
   parenthetical: element('parenthetical', 'parenthetical'),
   dialogue: element('dialogue', 'dialogue'),
   transition: element('transition', 'transition'),
-  lyrics: element('lyrics', 'lyrics'),
+  // `inSpeech`: written under the speech before it; `false`, after the blank line that keeps them apart. Under a cue or its
+  // parentheticals, lyrics are in the speech either way.
+  lyrics: element('lyrics', 'lyrics', { attrs: { inSpeech: { type: 'boolean', default: true } } }, { 'data-in-speech': '{inSpeech}' }),
   centered: element('centered', 'centered'),
   section: element('section', 'section', { attrs: { level: { type: 'number', default: 1, values: [1, 2, 3, 4, 5, 6] } } }, { 'data-level': '{level}' }),
   synopsis: element('synopsis', 'synopsis'),
@@ -95,7 +98,9 @@ const inputRules = [
   { match: '^(#{1,6})[ \\u00a0]', in: ['action'], setBlock: 'section', attrs: { level: { group: 1, as: 'length' } } },
   { match: '^=[ \\u00a0]', in: ['action'], setBlock: 'synopsis' },
   { match: '^===', in: ['action'], setBlock: 'pageBreak', atEnd: true },
-  { match: '^~', in: ['action', 'dialogue'], setBlock: 'lyrics' },
+  // Typed in a dialogue, the lyrics are part of the speech; typed in action, they stand apart.
+  { match: '^~', in: ['action'], setBlock: 'lyrics', attrs: { inSpeech: false } },
+  { match: '^~', in: ['dialogue'], setBlock: 'lyrics', attrs: { inSpeech: true } },
   // `#12#` at the end of a heading: its scene number.
   { match: '[ \\u00a0]?#([0-9A-Za-z.-]+)#', in: ['sceneHeading'], setBlock: 'sceneHeading', attrs: { number: { group: 1 } }, atEnd: true },
   // Bold and italic, as the syntax would make them, but not after `/`: that `*` opens omitted text (`/* … */`).
@@ -112,6 +117,14 @@ const elementCommand = (id: string, block: ScreenplayElement, label: string = bl
   run: context => context.apply([{ op: 'setBlock', block, ...(attrs ? { attrs } : {}) }]) || context.is({ block, ...(attrs ? { attrs } : {}) }),
   isActive: { block, ...(attrs ? { attrs } : {}) },
 });
+
+/** Lyrics: made of what a character says, they stay in the speech. */
+const lyrics: CommandSpec = {
+  ...elementCommand('lyrics', 'lyrics'),
+  run: context =>
+    context.is({ block: 'lyrics' }) ||
+    context.apply([{ op: 'setBlock', block: 'lyrics', attrs: { inSpeech: ['character', 'parenthetical', 'dialogue'].some(block => context.is({ block })) } }]),
+};
 
 /** The fields a title page usually has, by the id of their command. */
 const TITLE_FIELDS = { 'title': 'Title', 'credit': 'Credit', 'author': 'Author', 'source': 'Source', 'draft-date': 'Draft date', 'contact': 'Contact', 'copyright': 'Copyright' };
@@ -183,7 +196,7 @@ const commands: CommandSpec[] = [
   elementCommand('parenthetical', 'parenthetical'),
   elementCommand('dialogue', 'dialogue'),
   elementCommand('transition', 'transition'),
-  elementCommand('lyrics', 'lyrics'),
+  lyrics,
   elementCommand('centered', 'centered'),
   elementCommand('section-1', 'section', 'section1', { level: 1 }),
   elementCommand('section-2', 'section', 'section2', { level: 2 }),
@@ -333,8 +346,12 @@ export const screenplay = {
   toolbar,
   labels,
   print: printScreenplay,
-  // Copying gives Fountain (and HTML for other applications). A paste is read as Fountain: the HTML does not say which element is which.
+  // Copying gives Fountain (and HTML for other applications), but the text alone for a part of a block. A paste is read as Fountain: the
+  // HTML does not say which element is which.
   clipboard: {
+    plainWithinBlock: true,
+    pasteIntoEmpty: pasteIntoSpeech,
+    keepsCase: keepsPastedCase,
     write: { 'text/plain': 'source', 'text/html': 'html' },
     read: [{ format: 'text/plain', as: 'source' }],
   },
