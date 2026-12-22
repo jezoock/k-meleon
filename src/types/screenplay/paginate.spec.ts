@@ -3,7 +3,7 @@ import { expectLinearTime } from '../../../test/helpers/timing';
 import type { KmDocument, PrintOptions } from '../../core';
 import { readValue } from '../../core/format';
 import { screenplay } from './index';
-import { LINES_PER_PAGE, paginateScreenplay, TEXT_WIDTH, wrap } from './paginate';
+import { graphemes, LINES_PER_PAGE, paginateScreenplay, TEXT_WIDTH, wrap } from './paginate';
 import type { PaginateOptions, ScreenplayPage } from './paginate';
 import { printScreenplay } from './print';
 
@@ -35,6 +35,48 @@ describe('the metrics', () => {
     expect(lines('    abc def', 8)).toEqual(['    abc', 'def']);
     // Combining marks take no column.
     expect(lines('e\u0301e\u0301 ab', 2)).toEqual(['e\u0301e\u0301', 'ab']);
+  });
+});
+
+describe('wide characters', () => {
+  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+
+  it.each([
+    ['CJK', '漢'],
+    ['kana', 'あ'],
+    ['Hangul', '한'],
+    ['fullwidth', 'Ａ'],
+    ['emoji', '\u{1F600}'],
+    ['a joined emoji', family],
+    ['a flag', '\u{1F1EB}\u{1F1F7}'],
+    ['an emoji with its variation selector', '\u2764\uFE0F'],
+  ])('counts %s as two columns, one cluster', (_, char) => {
+    expect(textOf(paginate(char.repeat(70))[0])).toEqual([char.repeat(30), char.repeat(30), char.repeat(10)]);
+  });
+
+  it('counts marks and zero-width characters as none', () => {
+    const accented = 'e\u0301'.repeat(60);
+    expect(textOf(paginate(accented)[0])).toEqual([accented]);
+    const joined = 'a\u200D\u200B'.repeat(60);
+    expect(textOf(paginate(joined)[0]).join('')).toBe(joined);
+    expect(textOf(paginate(joined)[0])).toHaveLength(1);
+  });
+
+  it('wraps mixed text at a space, or between two wide characters', () => {
+    expect(textOf(paginate(`${'a'.repeat(58)} 漢字`)[0])).toEqual(['a'.repeat(58), '漢字']);
+    expect(textOf(paginate(`He says ${'漢'.repeat(40)}`)[0])).toEqual([`He says ${'漢'.repeat(26)}`, '漢'.repeat(14)]);
+  });
+
+  it('places wide text on the right and in the centre by its columns', () => {
+    expect(textOf(paginate('> 切る')[0])).toEqual([`${spaces(56)}切る`]);
+    expect(textOf(paginate('> 完 <')[0])).toEqual([`${spaces(29)}完`]);
+  });
+
+  it('has a fallback without Intl.Segmenter', () => {
+    const text = `e\u0301${family}\u{1F1EB}\u{1F1F7}\u{1F44D}\u{1F3FD}漢 a`;
+    const expected = ['e\u0301', family, '\u{1F1EB}\u{1F1F7}', '\u{1F44D}\u{1F3FD}', '漢', ' ', 'a'];
+    expect(Array.from(graphemes(text))).toEqual(expected);
+    expect(Array.from(graphemes(text, null))).toEqual(expected);
   });
 });
 
@@ -297,6 +339,7 @@ describe('growth', () => {
     ['one very long line', (size: number) => 'word '.repeat(size)],
     ['one very long word', (size: number) => 'a'.repeat(size * 4)],
     ['one very long speech', (size: number) => `BOB\n${'Words.\n'.repeat(size)}`],
+    ['one very long line of wide characters', (size: number) => '漢\u{1F600}e\u0301'.repeat(size)],
     ['one very long cue', (size: number) => `@${'A '.repeat(size)}\nx`],
     ['parentheticals', (size: number) => `BOB\n${'(a)\n'.repeat(size)}`],
     ['headings in a row', (size: number) => 'INT. A\n\n'.repeat(size)],

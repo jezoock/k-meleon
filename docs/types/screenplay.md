@@ -189,7 +189,7 @@ With `'auto'`, the count goes on from a number of the value: `#7#` is followed b
 
 **Rules.**
 
-- Words wrap at spaces; a word longer than the line is cut.
+- Words wrap at spaces; a word longer than the line is cut. Columns are counted by grapheme cluster: East Asian wide and fullwidth characters and emoji take two, combining marks and zero-width characters none. Where a line is full between two wide characters, it breaks there.
 - One blank line before an element, two before a scene heading, none within a speech or at the top of a page.
 - A scene heading is never the last thing on a page: it goes with what follows it.
 - A character cue is never alone at the foot of a page. A speech that goes over a page ends it with `(MORE)` and starts the next with the cue and `(CONT'D)`, with at least two lines on each side, and never a parenthetical before `(MORE)`.
@@ -204,7 +204,7 @@ With `'auto'`, the count goes on from a number of the value: `#7#` is followed b
 **Differences from the trade, and limits.**
 
 - A4 uses the same 60 characters as US Letter, so that the lines break at the same places on both: its right margin is about 0.77 in.
-- Wide characters (CJK, emoji) count as one column and may run past the line. A font other than a 10 pitch monospace one moves the margins.
+- Wide characters (CJK, emoji) take two columns, but the fonts that draw them are seldom exactly that wide: what is after them on a line, or aligned by them (a transition, centred text), may be off by a little. There are no East Asian line-breaking rules (a line may start with a closing punctuation), and characters of ambiguous width take one column. A font other than a 10 pitch monospace one moves the margins.
 - Scene headings and transitions are printed as they are stored (no forced capitals); a transition may start a page.
 - A browser may add its own header and footer to a printed page: the margin of `@page` is 0, which removes them in Chromium and Firefox unless the reader changes the margins in the print dialog. Chromium, Firefox and Safari differ in their support of `@page { size }`: choose the same paper in the dialog.
 
