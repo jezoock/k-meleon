@@ -309,6 +309,11 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
       case 'replace':
         if (Array.isArray(op.content)) op.content.forEach((child, i) => nodes(`${path}.content[${i}]`, child));
         return;
+      case 'toggleAttr': {
+        if (!node(`${path}.block`, 'block', op.block)) return;
+        for (const value of [op.on, op.off]) attributes(path, blocks[op.block as string].attrs, { [String(op.attr)]: value }, `the block "${String(op.block)}"`);
+        return;
+      }
       case 'insertText':
       case 'lift':
       case 'sink':
@@ -457,7 +462,16 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
       for (const key of ['atEnd', 'keep'] as const)
         if ((rule as Data)[key] !== undefined && typeof (rule as Data)[key] !== 'boolean') report(`inputRules[${i}].${key}`, 'is not a boolean. Use true, or remove it.');
       if ((rule as Data).keep !== undefined && !('setBlock' in rule)) report(`inputRules[${i}].keep`, 'applies to a setBlock rule only. Remove it.');
-      const target = 'setBlock' in rule ? blocks[rule.setBlock] : 'wrap' in rule ? blocks[rule.wrap] : 'mark' in rule ? marks[rule.mark] : undefined;
+      const target =
+        'setBlock' in rule
+          ? blocks[rule.setBlock]
+          : 'wrap' in rule
+            ? blocks[rule.wrap]
+            : 'setWrapper' in rule
+              ? blocks[rule.setWrapper]
+              : 'mark' in rule
+                ? marks[rule.mark]
+                : undefined;
       for (const attr of Object.keys(rule.attrs ?? {}))
         if (target && !has(target.attrs ?? {}, attr)) report(`inputRules[${i}].attrs.${attr}`, `"${attr}" is not an attribute of what the rule makes. Declare it, or remove it.`);
     });

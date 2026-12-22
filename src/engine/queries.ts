@@ -1,7 +1,7 @@
 // State queries (`StateQuery`): tests of the editor state as data, for `isActive` and `isEnabled`. They read the ProseMirror
 // state, so they belong to the engine; a command or a toolbar only ever sees their result.
 
-import type { Attrs as PmAttrs, Mark } from 'prosemirror-model';
+import type { Attrs as PmAttrs, Mark, Node } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import type { Attrs, CommandSpec, StateQuery } from '../core';
 
@@ -47,6 +47,27 @@ export const matchesQuery = (state: QueryState, query: StateQuery): boolean => {
     if (node.type.name === name && attrsMatch(node.attrs, query.attrs)) return true;
   }
   return false;
+};
+
+/**
+ * The blocks a `toggleAttr` operation switches: the innermost block of the type around each selected textblock, without those
+ * whose attribute is `null`, unless `off` is `null`.
+ */
+export const attrTargets = (state: QueryState, block: string, attr: string, off: unknown): { node: Node; pos: number }[] => {
+  const type = state.doc.type.schema.nodes[block];
+  if (!type?.spec.attrs?.[attr]) return [];
+  const found = new Map<number, Node>();
+  for (const { $from, $to } of state.selection.ranges) {
+    state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+      if (!node.isTextblock) return true;
+      const $pos = state.doc.resolve(pos);
+      let depth = $pos.depth;
+      while (depth > 0 && $pos.node(depth).type !== type) depth--;
+      if (depth > 0) found.set($pos.before(depth), $pos.node(depth));
+      return false;
+    });
+  }
+  return [...found].map(([pos, node]) => ({ pos, node })).filter(({ node }) => off === null || node.attrs[attr] !== null);
 };
 
 /**

@@ -30,6 +30,7 @@ registerTextType(markdown);
 | `![alt](src "title")`                            | `image` atom (`src`, `alt`, `title`)  | `![alt](src "title")`                               |
 | `-`, `*`, `+` lists; `1.` and `1)` lists, nested | `bulletList`, `orderedList` (`start`) | `- item`, `3. item`; adjacent lists alternate marks |
 | Loose lists (blank lines between items)          | a list with `tight: false`            | a blank line between items                          |
+| `- [ ] a`, `- [x] a` (GFM task lists)            | `listItem` with `checked`             | `- [ ] a`, `- [x] a`                                |
 | Block quotes, with lazy continuation lines       | `blockquote`                          | `> text`                                            |
 | Fenced code, with an info string                 | `codeBlock` (`language`)              | ` ```lang `, a longer fence when the code needs it  |
 | Indented code                                    | `codeBlock`                           | read only: written fenced                           |
@@ -50,6 +51,14 @@ Everywhere the source is rendered, a soft break is a space, as in CommonMark: th
 
 A list whose items are separated by blank lines, or whose item holds two blocks with a blank line between them, is loose, as in CommonMark: the list has `tight: false` and is written with a blank line between its items. The rich view spaces its items apart, a new item (`Enter`) keeps it loose, and a list that changes kind keeps its looseness. The lists that the toolbar and the input rules make are tight. Converting to a type without loose lists loses nothing that is content, so it reports no loss.
 
+## Task lists
+
+A list item, bulleted or numbered, whose first paragraph starts with `[ ]`, `[x]` or `[X]` and a space is a task, as in GFM: its `listItem` has `checked` `false` or `true` (`null` is a plain item), and the marker is not part of its text. It is written `[ ]` or `[x]`. Anything else is text: `[]`, `[ x]`, a marker with nothing after it, outside a list item, or before a block that is not a paragraph (`- [ ] # a`). The text of a plain item that would read as a marker is escaped (`- \[ ] a`). A task whose first block is not a paragraph (a heading made from the toolbar) is written with the marker on a line of its own.
+
+In the rich view a task has a checkbox in place of its bullet (a numbered one keeps its number). A click or a tap checks or unchecks it, as one undo step, and the caret stays where it is. The keyboard does the same with `toggle-task` (`Mod-Alt-Enter`) at the caret or on the selected tasks, and `task-list-item` (`Mod-Shift-9`, **Task list** in the block type menu) makes the items at the selection tasks, or plain items when they all are tasks. `Enter` in a task makes a new unchecked one; in an empty task it ends the list, as in any item (an empty nested task becomes a task of the list around). A read-only or disabled editor shows the checkboxes disabled. The checkbox is a native one, named by the `taskCompleted` label; it is not a stop of the `Tab` key, which nests list items, and `Space` checks it when it has the focus (a screen reader can activate it).
+
+A copy writes `<li><input type="checkbox" disabled checked>` in HTML, as GFM renders it, and the marker in plain text; the checkboxes of pasted HTML (GitHub's, say) make tasks. Converting to a type without task lists drops the checkbox, keeps the text, and reports the loss (`listItem.checked`, or the list itself when the type has none).
+
 ## Email autolinks
 
 `<name@example.com>`, with the address grammar of CommonMark, is a link to `mailto:name@example.com` whose text is the address. A link that is just that (its `href` is `mailto:` and its text, with no title and no mark on a part of it) is written back so, whatever it was read or made from; any other link is written `[text](url)`. An address without brackets is text.
@@ -60,7 +69,7 @@ These are not read as their syntax: they are text, and they are written back as 
 
 - **Raw HTML**, blocks and inline (`<div>`, `<span>`, comments): it is literal text, never rendered as HTML. Markdown inside an HTML block is still read.
 - **Reference links and definitions** (`[text][id]`, `[id]: /url`).
-- **Tables** (GFM) and **task lists** (`- [ ]`): a table is paragraphs, a task item an item that starts with `[ ]`.
+- **Tables** (GFM): a table is paragraphs.
 - Bare URLs and email addresses (without `<` and `>`), and autolinks with a scheme that is not safe (below): they are text, with their brackets.
 - Links and images whose text has nested brackets, links inside links, and a destination and title spread over several lines or separated by several spaces.
 
@@ -92,6 +101,7 @@ The input rules apply in the rich view, in a paragraph, and follow the type. A c
 | `- `, `* `, `+ `                                                        | a bullet list (joins the list before it)      |
 | `1. `, `7) `                                                            | an ordered list that starts at that number    |
 | `> `                                                                    | a block quote                                 |
+| `[ ] ` or `[x] ` at the start of a list item                            | a task, unchecked or checked                  |
 | ` ``` ` or `~~~`, optionally with an info string, then Enter or a space | a code block, with its language               |
 | `**bold**`, `__bold__`, `*em*`, `_em_`, `~~strike~~`                    | the mark, when the closing delimiter is typed |
 
@@ -106,7 +116,7 @@ A `*` typed inside a `**` that is still being typed does not close an emphasis. 
 
 ## Copy
 
-Copy and cut write `text/plain`, the Markdown source of the selection, and `text/html`, the rendering of the rich view cleaned to the safe elements and attributes (no class, style or script; a soft break is a space; `data-pm-slice`, the `language-*` class of a code block, `start` of an ordered list and the `href`, `title`, `src` and `alt` of links and images stay). Pasting that into another Markdown editor keeps the marks, the links, the headings, the lists and the code with its language; into `plain`, it is the Markdown source; Markdown source pasted as plain text into a Markdown editor is read as Markdown. In the source view, copy and paste are plain text only.
+Copy and cut write `text/plain`, the Markdown source of the selection, and `text/html`, the rendering of the rich view cleaned to the safe elements and attributes (no class, style or script; a soft break is a space; `data-pm-slice`, the `language-*` class of a code block, `start` of an ordered list, the checkboxes of task lists (disabled) and the `href`, `title`, `src` and `alt` of links and images stay). Pasting that into another Markdown editor keeps the marks, the links, the headings, the lists and the code with its language; into `plain`, it is the Markdown source; Markdown source pasted as plain text into a Markdown editor is read as Markdown. In the source view, copy and paste are plain text only.
 
 ## Source view
 

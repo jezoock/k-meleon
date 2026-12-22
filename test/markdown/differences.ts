@@ -151,4 +151,14 @@ export const differences: Record<string, { reason: string; expected: Block[] }> 
       { block: 'paragraph', runs: [{ text: '[foo]: /url', marks: [] }] },
     ] as Block[],
   },
+  'Task lists / a task list': {
+    reason: 'GFM task lists, which commonmark.js (CommonMark without extensions) reads as text that starts with `[ ]` or `[x]`.',
+    expected: [
+      {
+        block: 'bulletList',
+        tasks: [false, true],
+        items: [[{ block: 'paragraph', runs: [{ text: 'a', marks: [] }] }], [{ block: 'paragraph', runs: [{ text: 'b', marks: [] }] }]],
+      },
+    ] as Block[],
+  },
 };

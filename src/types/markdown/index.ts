@@ -15,6 +15,9 @@ const EMAIL = `[a-zA-Z0-9.!#$%&'*+/=?^_\`{|}~-]+@${LABEL}(?:\\.${LABEL})*`;
 /** A list is loose when a blank line separates two of its items, or two blocks of one. */
 const tightness = { attr: 'tight', loose: '\n\n' };
 
+/** GFM's task list items: `[ ]` or `[x]` and a space before the text of an item. */
+const checkbox = { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } };
+
 const blocks = {
   paragraph: { label: 'paragraph' },
   heading: { attrs: { level }, label: 'heading' },
@@ -27,7 +30,8 @@ const blocks = {
     label: 'orderedList',
   },
   // A list item holds blocks, the first of which may be any (`- # Title`, `- ```code```): Markdown does not need a paragraph first.
-  listItem: { content: 'block+', label: 'listItem' },
+  // `checked` is `null` for a plain item, `true` or `false` for a task (a checkbox).
+  listItem: { content: 'block+', attrs: { checked: { type: 'boolean', default: null } }, label: 'listItem' },
   codeBlock: { code: true, attrs: { language: { type: 'string', default: null } }, label: 'codeBlock' },
   horizontalRule: { content: '', label: 'horizontalRule' },
 } satisfies Record<string, BlockSpec>;
@@ -109,6 +113,7 @@ const syntax = {
       interrupt: '[-*+][ \\t]+\\S',
       separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
       container: { block: 'bulletList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, byForm: true, tightness },
+      checkbox,
       inputRule: true,
     },
     {
@@ -123,6 +128,7 @@ const syntax = {
       interrupt: '1[.)][ \\t]+\\S',
       separator: { write: '\n\n', read: '\\n(?:[ \\t]*\\n)+', tight: '\n' },
       container: { block: 'orderedList', separator: { write: '\n', read: '\\n(?:[ \\t]*\\n)*' }, numbering: 'start', byForm: true, tightness },
+      checkbox,
       inputRule: true,
     },
     { kind: 'fence', block: 'codeBlock', fence: '```', alternatives: ['~~~'], info: 'language', inputRule: true },
@@ -193,6 +199,10 @@ const commands = [
   { id: 'heading-3', label: 'heading3', run: [{ op: 'toggleBlock', block: 'heading', attrs: { level: 3 } }] },
   { id: 'bullet-list', label: 'bulletList', run: [{ op: 'toggleWrap', block: 'bulletList' }] },
   { id: 'ordered-list', label: 'orderedList', run: [{ op: 'toggleWrap', block: 'orderedList' }] },
+  // Makes the list items at the selection tasks (unchecked), or plain items where they all are tasks.
+  { id: 'task-list-item', label: 'taskList', run: [{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: false, off: null }] },
+  // Checks or unchecks the tasks at the selection.
+  { id: 'toggle-task', label: 'toggleTask', run: [{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }] },
   { id: 'blockquote', label: 'blockquote', run: [{ op: 'toggleWrap', block: 'blockquote' }] },
   { id: 'code-block', label: 'codeBlock', run: [{ op: 'toggleBlock', block: 'codeBlock' }] },
   { id: 'horizontal-rule', label: 'horizontalRule', run: [{ op: 'insertNode', node: { type: 'horizontalRule' } }] },
@@ -214,6 +224,8 @@ const keymap = {
   'Mod-Alt-3': 'heading-3',
   'Mod-Shift-8': 'bullet-list',
   'Mod-Shift-7': 'ordered-list',
+  'Mod-Shift-9': 'task-list-item',
+  'Mod-Alt-Enter': 'toggle-task',
   'Mod-Shift-b': 'blockquote',
   'Mod-Alt-c': 'code-block',
   'Shift-Enter': 'hard-break',
@@ -237,7 +249,7 @@ const toolbar = [
     label: 'blockType',
     icon: 'heading',
     display: 'menu',
-    items: [{ command: 'paragraph' }, { command: 'heading-1' }, { command: 'heading-2' }, { command: 'heading-3' }],
+    items: [{ command: 'paragraph' }, { command: 'heading-1' }, { command: 'heading-2' }, { command: 'heading-3' }, { command: 'task-list-item' }],
   },
   {
     label: 'blocks',
@@ -273,6 +285,8 @@ const labels = {
   bulletList: 'Bulleted list',
   orderedList: 'Numbered list',
   listItem: 'List item',
+  taskList: 'Task list',
+  toggleTask: 'Check or uncheck the task',
   codeBlock: 'Code block',
   horizontalRule: 'Horizontal rule',
   bold: 'Bold',

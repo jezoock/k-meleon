@@ -35,6 +35,8 @@ How the source view and `convertTo()` were built, where the decision left room.
 
 - **Loose lists** are part of the document: `bulletList` and `orderedList` of the standard vocabulary have an additive `tight` attribute (default `true`, so a list without it is as before), `false` for CommonMark's loose lists. It says how the source is laid out, not what it holds: `prepareConversion()` drops it for a type that does not declare it without counting a loss.
 
+- **Task list items** are part of the document: `listItem` of the standard vocabulary has an additive `checked` attribute, `true` or `false` for a task (a checkbox), `null` (the default) for a plain item. It is content: a conversion to a type that has list items without it drops it and counts the loss (`attr` `listItem.checked`).
+
 ## Consequences
 
 - A value survives a round trip in content, not byte for byte: `__a__` reads as bold and is written `**a**` (see the decided questions).

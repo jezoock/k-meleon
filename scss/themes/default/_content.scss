@@ -17,6 +17,7 @@
   --km-content-rule-color: var(--km-color-border);
   --km-content-image-radius: #{ds-radius(sm)};
   --km-content-soft-break-color: var(--km-color-text-muted);
+  --km-content-task-color: var(--km-color-accent);
 }
 
 .km-editor__content {
@@ -78,8 +79,13 @@
     padding-inline-start: 2em;
   }
 
-  li > p {
+  li > p,
+  li > .km-task-content > p {
     margin-block-end: ds-spacing-value(1);
+  }
+
+  .km-task-checkbox {
+    accent-color: var(--km-content-task-color);
   }
 
   // A loose list (blank lines between its items): the items are spaced apart, as paragraphs are.

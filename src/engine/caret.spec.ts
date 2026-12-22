@@ -53,6 +53,13 @@ describe('the caret, between the source and the rich view', () => {
     '![the alt](the.png) the| the',
     'word word wo|rd word',
     // Soft line breaks: at the ends of the lines, in marks, and before a line that is escaped.
+    // Task lists: the marker is not text of the rich view.
+    '- [ ] on|e\n- [x] two',
+    '- [ ] one\n- [x] tw|o',
+    '- [x] x| marks the x',
+    '- [x] |x\n- [X] X',
+    '1. [x] 1| x\n2. [ ] x',
+    '- [ ] |a',
     'one|\ntwo\nthree',
     'one\n|two\nthree',
     'one\ntwo\nthr|ee',

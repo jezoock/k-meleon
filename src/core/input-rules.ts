@@ -62,6 +62,21 @@ const prefixRules = (rule: PrefixBlockRule, defaultBlock: string): InputRule[] =
   return rules;
 };
 
+/** The typed markers of a rule's checkbox, each followed by a space, at the start of the first paragraph of the block. */
+const checkboxRules = (rule: PrefixBlockRule, defaultBlock: string): InputRule[] => {
+  const { checkbox } = rule;
+  if (!checkbox) return [];
+  return [false, true].flatMap(checked => {
+    const state = checked ? 'checked' : 'unchecked';
+    return [checkbox[state], ...(checkbox.alternatives?.[state] ?? [])].map(marker => ({
+      match: typedSpaces(`^${escapeRegExp(marker)} `),
+      setWrapper: rule.block,
+      in: [defaultBlock],
+      attrs: { ...rule.attrs, [checkbox.attr]: checked },
+    }));
+  });
+};
+
 /** The rules a syntax implies, from its rules marked `inputRule: true` (prefix, fence and delimiter rules). */
 export const syntaxInputRules = (syntax: SyntaxDefinition): InputRule[] => {
   const defaultBlock = syntax.defaultBlock ?? 'paragraph';
@@ -70,7 +85,7 @@ export const syntaxInputRules = (syntax: SyntaxDefinition): InputRule[] => {
   for (const rule of syntax.blocks ?? []) {
     if (rule.kind !== 'prefix' && rule.kind !== 'fence') continue;
     if (!rule.inputRule || rule.readOnly) continue;
-    if (rule.kind === 'prefix') rules.push(...prefixRules(rule, defaultBlock));
+    if (rule.kind === 'prefix') rules.push(...prefixRules(rule, defaultBlock), ...checkboxRules(rule, defaultBlock));
     else {
       for (const fence of [rule.fence, ...(rule.alternatives ?? [])]) {
         const char = [...fence][0];
@@ -126,7 +141,7 @@ export const inputRuleProblems = (type: TextType, rules: readonly InputRule[] = 
       fail('is not a valid regular expression.');
     }
     const blocks = type.schema.blocks;
-    const names = 'setBlock' in rule ? [rule.setBlock] : 'wrap' in rule ? [rule.wrap] : [];
+    const names = 'setBlock' in rule ? [rule.setBlock] : 'wrap' in rule ? [rule.wrap] : 'setWrapper' in rule ? [rule.setWrapper] : [];
     for (const name of names) if (!(name in blocks)) fail(`names the block "${name}", which the schema does not have.`);
     if ('mark' in rule && !(rule.mark in (type.schema.marks ?? {}))) fail(`names the mark "${rule.mark}", which the schema does not have.`);
     for (const name of rule.in ?? []) if (!(name in blocks)) fail(`applies in the block "${name}", which the schema does not have.`);

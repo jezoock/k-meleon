@@ -14,8 +14,8 @@ export type Block =
   | { block: 'paragraph'; runs: Run[] }
   | { block: 'heading'; level: number; runs: Run[] }
   | { block: 'blockquote'; children: Block[] }
-  | { block: 'bulletList'; loose?: true; items: Block[][] }
-  | { block: 'orderedList'; loose?: true; start: number; items: Block[][] }
+  | { block: 'bulletList'; loose?: true; tasks?: (boolean | null)[]; items: Block[][] }
+  | { block: 'orderedList'; loose?: true; tasks?: (boolean | null)[]; start: number; items: Block[][] }
   | { block: 'code'; language: string; text: string }
   | { block: 'rule' };
 
@@ -73,6 +73,12 @@ const kmRuns = (nodes: readonly KmNode[] | undefined): Run[] =>
     }),
   );
 
+/** The checkboxes of the items of a list (GFM's task lists, which commonmark.js does not read): `null` for a plain item. */
+const tasksOf = (items: KmElementNode[]) => {
+  const tasks = items.map(item => (item.attrs?.checked ?? null) as boolean | null);
+  return tasks.some(task => task !== null) ? { tasks } : {};
+};
+
 const kmBlock = (node: KmElementNode): Block => {
   const attrs = node.attrs ?? {};
   const children = (node.content ?? []) as KmElementNode[];
@@ -85,12 +91,14 @@ const kmBlock = (node: KmElementNode): Block => {
       return {
         block: 'bulletList',
         ...(attrs.tight === false ? { loose: true as const } : {}),
+        ...tasksOf(children),
         items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)),
       };
     case 'orderedList':
       return {
         block: 'orderedList',
         ...(attrs.tight === false ? { loose: true as const } : {}),
+        ...tasksOf(children),
         start: Number(attrs.start ?? 1),
         items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)),
       };

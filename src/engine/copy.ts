@@ -8,6 +8,7 @@ import { DOMSerializer } from 'prosemirror-model';
 import type { Schema } from 'prosemirror-model';
 import { DANGEROUS_TAGS, SAFE_TAGS } from '../core/render';
 import { isSafeUrl } from '../core/url';
+import { TASK_ITEM } from './schema';
 
 /** The attributes any element may keep. */
 const GLOBAL_ATTRIBUTES: ReadonlySet<string> = new Set(['title', 'lang', 'dir']);
@@ -38,6 +39,21 @@ const keeps = (tag: string, name: string, value: string): boolean => {
 };
 
 /**
+ * The checkbox of a task list item, the first element of its `<li>`: kept as GFM renders it (disabled, checked or not), the
+ * one form of `<input>` that is. `false` for any other element.
+ */
+const keepTaskCheckbox = (element: Element): boolean => {
+  const item = element.parentNode as Element | null;
+  if (element.localName !== 'input' || element.getAttribute('type') !== 'checkbox' || item?.localName !== 'li' || item.firstElementChild !== element) return false;
+  for (const { name } of Array.from(element.attributes)) if (name !== 'type' && name !== 'checked') element.removeAttribute(name);
+  element.setAttribute('disabled', '');
+  return true;
+};
+
+/** Cleans the element that holds the content of a task list item: its content takes its place. */
+const unwrapTaskContent = (element: Element): boolean => element.localName === 'div' && element.getAttribute('class') === TASK_ITEM.content;
+
+/**
  * Cleans a tree of elements in place: an element that is not in the allow-list is replaced by its content (one that runs code
  * or loads documents, with it), and the attributes that are not allowed are removed.
  */
@@ -50,6 +66,7 @@ export const cleanClipboardTree = (root: ParentNode): void => {
     }
     const element = child as Element;
     const tag = element.localName.toLowerCase();
+    if (keepTaskCheckbox(element)) continue;
     if (DANGEROUS_TAGS.has(tag)) {
       root.removeChild(element);
       continue;
@@ -57,7 +74,7 @@ export const cleanClipboardTree = (root: ParentNode): void => {
     // A soft break is a space for other applications (CommonMark); the attribute says to a k-meleon editor that it is one.
     if (element.hasAttribute('data-km-soft-break')) element.textContent = ' ';
     cleanClipboardTree(element);
-    if (!SAFE_TAGS.has(tag)) {
+    if (!SAFE_TAGS.has(tag) || unwrapTaskContent(element)) {
       while (element.firstChild) root.insertBefore(element.firstChild, element);
       root.removeChild(element);
       continue;

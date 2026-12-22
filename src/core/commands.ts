@@ -52,6 +52,13 @@ export type EditOperation =
   | { op: 'sink' }
   /** Splits the textblock at the selection; the new block gets `block`, if given (Enter). */
   | { op: 'splitBlock'; block?: string; attrs?: Attrs }
+  /**
+   * Switches an attribute of the innermost `block` around each selected textblock (the list items of the selection): where
+   * every one has a value other than `off`, they all get `off`; else those that have `off` get `on`. A block whose attribute
+   * is `null` is left alone, unless `off` is `null`. `false` where there is no block to switch. A checkbox:
+   * `{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`; a task or a plain item: `on: false, off: null`.
+   */
+  | { op: 'toggleAttr'; block: string; attr: string; on: JsonValue; off: JsonValue }
   /** Sets attributes of the block at `at` (the selected textblock by default). */
   | { op: 'setAttrs'; attrs: Attrs; at?: Position }
   /** Moves the selection; `head` defaults to `anchor`. */
@@ -176,6 +183,13 @@ export type InputRule = {
       keep?: boolean;
     }
   | { /** The textblock is wrapped in this block (`- ` → bullet list). */ wrap: string }
+  | {
+      /**
+       * The block around the textblock gets `attrs`, and the matched text goes (`[ ] ` at the start of a list item makes it a
+       * task). Only for the first textblock of a block of this name whose attributes are still at their defaults.
+       */
+      setWrapper: string;
+    }
   | {
       /** The text of `group` (default 1) is kept, with this mark (`**bold**`). */
       mark: string;

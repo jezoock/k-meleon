@@ -83,6 +83,13 @@ export interface CompiledPrefixRule extends CompiledRuleBase {
   closing?: string;
   /** The children of a block with block content: their separator. */
   separator: CompiledSeparator;
+  checkbox?: {
+    attr: string;
+    /** A marker and the spaces after it, at the start of the content (group 1: a checked one). */
+    read: RegExp;
+    unchecked: string;
+    checked: string;
+  };
   container?: {
     block: string;
     attrs: Attrs;
@@ -504,6 +511,21 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           }
         }
         if (rule.closing !== undefined && ([...rule.closing].length !== 1 || content !== 'inline')) fail('closing must be one character, on a block with inline content');
+        let checkbox: CompiledPrefixRule['checkbox'];
+        if (rule.checkbox) {
+          const { attr, unchecked, checked, alternatives } = rule.checkbox;
+          if (content !== 'blocks') fail('checkbox needs block content');
+          const spec = info.attrs[attr];
+          if (spec?.type !== 'boolean' || spec.default !== null) fail(`the checkbox attribute "${attr}" must be a boolean attribute of "${rule.block}" whose default is null`);
+          const forms = [
+            [checked, ...(alternatives?.checked ?? [])],
+            [unchecked, ...(alternatives?.unchecked ?? [])],
+          ];
+          if (forms.flat().some(marker => !marker || marker !== marker.trim() || marker.includes('\n')))
+            fail('a checkbox marker must not be empty, or start or end with whitespace');
+          const [first, second] = forms.map(markers => markers.map(escapeRegExp).join('|'));
+          checkbox = { attr, unchecked, checked, read: new RegExp(`^(?:(${first})|(?:${second}))[ \\t]+`) };
+        }
         if (rule.indentToContent && content !== 'blocks') fail('indentToContent needs block content');
         if (rule.lazy && content !== 'blocks') fail('lazy needs block content');
         return {
@@ -521,6 +543,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           closing: rule.closing,
           separator: compileSeparator(rule.separator, syntax.blockSeparator ?? '\n', fail, whitespace.ignoreNewlines),
           container,
+          checkbox,
         };
       }
       case 'underline': {

@@ -94,6 +94,20 @@ const wrap =
     return tr;
   };
 
+/** The block around the textblock gets the attributes of the rule, at the start of its first textblock, when it has none of them. */
+const setWrapper =
+  (type: NodeType, rule: InputRule): Handler =>
+  (state, match, start, end) => {
+    const attrs = attributes(rule, match);
+    const $start = state.doc.resolve(start);
+    const depth = $start.depth - 1;
+    if (!attrs || depth < 1 || start !== $start.start()) return null;
+    const node = $start.node(depth);
+    if (node.type !== type || $start.index(depth) !== 0) return null;
+    if (Object.keys(attrs).some(name => node.attrs[name] !== type.spec.attrs?.[name]?.default)) return null;
+    return state.tr.delete(start, end).setNodeMarkup($start.before(depth), undefined, { ...node.attrs, ...attrs });
+  };
+
 /** Whether a list goes on in a new item: the same attributes, but a number (`start`) that follows the items of the list. */
 const continues = (before: { attrs: Attrs; childCount: number }, attrs: Attrs, rule: InputRule): boolean =>
   Object.entries(attrs).every(([name, value]) => {
@@ -144,6 +158,7 @@ const compile = (schema: Schema, rule: InputRule, capitals: ReadonlySet<string>)
   let handler: Handler | undefined;
   if ('setBlock' in rule && schema.nodes[rule.setBlock]) handler = rule.keep ? retype(schema.nodes[rule.setBlock], rule, capitals) : setBlock(schema.nodes[rule.setBlock], rule);
   else if ('wrap' in rule && schema.nodes[rule.wrap]) handler = wrap(schema.nodes[rule.wrap], rule);
+  else if ('setWrapper' in rule && schema.nodes[rule.setWrapper]) handler = setWrapper(schema.nodes[rule.setWrapper], rule);
   else if ('mark' in rule && schema.marks[rule.mark]) handler = mark(schema.marks[rule.mark], rule);
   else if ('text' in rule) handler = text(rule);
   if (!handler) return null;

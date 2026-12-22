@@ -13,6 +13,7 @@ import { ReplaceAroundStep, canJoin, canSplit, findWrapping, liftTarget } from '
 import type { Attrs, CommandArgs, EditOperation, KmNode, Position } from '../core';
 import { SOFT_BREAK } from '../core/vocabulary';
 import { hasLineEnd, linesSlice, nodesSlice } from './lines';
+import { attrTargets } from './queries';
 
 /**
  * Inserts text between two positions of a textblock. Outside `code` blocks, its line ends separate blocks: one default
@@ -466,6 +467,15 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
     case 'sink': {
       const item = listItemAround(tr.selection.$from, tr.selection.$to);
       return !!item && runCommand(tr, sinkListItem(item));
+    }
+    case 'toggleAttr': {
+      const { block, attr, on, off } = operation;
+      const targets = attrTargets(tr, block, attr, off);
+      const all = targets.every(({ node }) => node.attrs[attr] !== off);
+      for (const { node, pos } of targets) {
+        if (all || node.attrs[attr] === off) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [attr]: all ? off : on });
+      }
+      return targets.length > 0;
     }
     case 'setAttrs':
       return setAttrs(tr, { ...operation.attrs, ...args }, mapPosition(tr, operation.at, start), operation.at !== undefined);

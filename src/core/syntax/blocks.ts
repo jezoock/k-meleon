@@ -497,9 +497,32 @@ export class TextReader {
         at = end = probe;
       }
     }
+    // A checkbox before text (not before block syntax): its marker is not part of the content.
+    let box = rule.checkbox?.read.exec(lines[0]) ?? null;
+    if (box) {
+      const rest = lines[0].slice(box[0].length);
+      if (rest.trim() && this.startsBlock(rest, 0, depth + 1, false) !== -1) box = null;
+      else lines[0] = rest;
+    }
     const found: Found | undefined = rule.container?.tightness ? { spaced: false } : undefined;
     const content = this.readBlocks(lines.join('\n'), rule.separator, depth + 1, found);
+    if (box && rule.checkbox) this.addCheckbox(rule.checkbox.attr, box, lines[0], attrs, content);
     return { drafts: [{ type: rule.block, attrs, content }], end, spaced: found?.spaced, open: found?.open };
+  }
+
+  /**
+   * Gives a block the checkbox its marker says, when its content starts with a paragraph (or with a line of its own, after
+   * the marker); else the marker is put back as text (a setext heading).
+   */
+  private addCheckbox(attr: string, marker: RegExpExecArray, line: string, attrs: Record<string, JsonValue>, content: Draft[]) {
+    const { defaultBlock } = this.syntax;
+    const first = content[0];
+    if (first && first.type !== defaultBlock && line.trim()) {
+      first.content = [{ type: 'text', text: marker[0] }, ...(first.content ?? [])];
+      return;
+    }
+    if (first?.type !== defaultBlock) content.unshift({ type: defaultBlock });
+    attrs[attr] = marker[1] !== undefined;
   }
 
   /**
@@ -924,10 +947,21 @@ export class TextWriter {
       }
       return prefix + text;
     }
+    const { checkbox } = rule;
+    const state = checkbox ? attrs[checkbox.attr] : undefined;
+    // Whether the marker of a checkbox goes before the first line of the content, or on a line of its own.
+    const paragraph = node.content?.[0] as KmElementNode | undefined;
+    const inline = typeof state === 'boolean' && paragraph?.type === this.syntax.defaultBlock && /\S/.test(this.writeBlocks([paragraph], separator, depth + 1));
     const body = this.writeBlocks(node.content ?? [], separator, depth + 1);
     const lines = body.split('\n');
     // Blank lines that end the block are not its own: an empty paragraph cannot end it.
     while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
+    if (checkbox && typeof state === 'boolean') {
+      const marker = `${state ? checkbox.checked : checkbox.unchecked} `;
+      if (inline) lines[0] = marker + lines[0];
+      else if (lines.length === 1 && !lines[0].trim()) lines[0] = marker;
+      else lines.unshift(marker);
+    } else if (checkbox && this.syntax.escapes.text.prefix && checkbox.read.test(lines[0])) lines[0] = this.syntax.escapes.text.prefix + lines[0];
     // A line block that would read as one after the prefix (`- ---`) is another form of the line (`- ***`).
     lines[0] = this.lineAfter(prefix, lines[0]);
     const continuation = rule.indentToContent ? ' '.repeat(prefix.length) : (rule.continuation ?? '');

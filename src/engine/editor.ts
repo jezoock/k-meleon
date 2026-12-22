@@ -4,7 +4,6 @@
 
 import type { Node, NodeType, Schema } from 'prosemirror-model';
 import { baseKeymap, chainCommands } from 'prosemirror-commands';
-import { splitListItem } from 'prosemirror-schema-list';
 import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { AllSelection, EditorState, Selection, TextSelection } from 'prosemirror-state';
@@ -38,8 +37,9 @@ import { inputRulesPlugins } from './input-rules';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from './operations';
 import { splitAtSoftBreak } from './soft-breaks';
+import { splitItem, syncCheckboxes, taskItemView } from './task-item';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
-import { activeQuery, markAtSelection, matchesQuery } from './queries';
+import { activeQuery, attrTargets, markAtSelection, matchesQuery } from './queries';
 import type { QueryState } from './queries';
 import { compileSchema } from './schema';
 
@@ -110,6 +110,8 @@ export interface EditorEngineOptions {
   resolveType?(name: string): TextType | undefined;
   /** The `<km-editor>` element: the `host` of the contexts commands get. */
   host?: HTMLElement;
+  /** The accessible name of the checkboxes of task list items, read when they are drawn (`refreshCheckboxes()`). Default `Completed`. */
+  checkboxLabel?(): string;
 }
 
 /** The content of the editor at a moment, to tell later whether it changed (`EditorEngine.snapshot()`). Opaque. */
@@ -238,6 +240,7 @@ export class EditorEngine {
   private readonly mode: EditorMode;
   private readonly resolveType: EditorEngineOptions['resolveType'];
   private readonly host: HTMLElement | undefined;
+  private readonly checkboxLabel: () => string;
   /** The string the content was set to, while the document is the one it gave (ADR 0002: kept until the first edit). */
   private source: { doc: Node; value: string } | undefined;
   /** The last serialization, by document. */
@@ -266,6 +269,7 @@ export class EditorEngine {
     this.mode = options.mode ?? 'rich';
     this.resolveType = options.resolveType;
     this.host = options.host;
+    this.checkboxLabel = options.checkboxLabel ?? (() => 'Completed');
     if (options.document) {
       // A document, not a string: its value is written when read.
       this.state = this.createState(this.convert(options.document));
@@ -414,7 +418,7 @@ export class EditorEngine {
         }),
       );
     const type = this.textType;
-    const splitItems = listItemTypes(this.schema).map(item => splitListItem(item));
+    const splitItems = listItemTypes(this.schema).map(item => splitItem(item));
     return [
       history(),
       // Conversions while typing (and Backspace right after one undoes it): the rules of the type and of its syntax, which follow
@@ -454,8 +458,8 @@ export class EditorEngine {
    * Applies a command's transaction, as the user: an undo step of its own, which neither what was typed before nor what is
    * typed after joins (the history groups the edits made in quick succession).
    */
-  private dispatchStep(tr: Transaction) {
-    this.dispatch(closeHistory(tr.scrollIntoView()));
+  private dispatchStep(tr: Transaction, scroll = true) {
+    this.dispatch(closeHistory(scroll ? tr.scrollIntoView() : tr));
     if (!tr.docChanged) return;
     this.state = this.state.apply(closeHistory(this.state.tr));
     this.view?.updateState(this.state);
@@ -520,8 +524,16 @@ export class EditorEngine {
       const spec = this.commands.get(id);
       const query = spec ? activeQuery(spec) : undefined;
       const isActive = spec?.isActive;
-      const active = typeof isActive === 'function' ? this.evaluate(isActive, this.state.tr, 0) : !!query && matchesQuery(this.state, query);
-      states[id] = { enabled: this.canExec(id), active, toggle: !!query || typeof isActive === 'function' };
+      // A single `toggleAttr`: on where the blocks it switches are all on (not at its `off` value).
+      const [operation] = spec && !isActive && typeof spec.run !== 'function' && spec.run.length === 1 ? spec.run : [];
+      const switched = operation?.op === 'toggleAttr' ? attrTargets(this.state, operation.block, operation.attr, operation.off) : undefined;
+      const active =
+        typeof isActive === 'function'
+          ? this.evaluate(isActive, this.state.tr, 0)
+          : switched
+            ? switched.length > 0 && switched.every(({ node }) => node.attrs[(operation as { attr: string }).attr] !== (operation as { off: unknown }).off)
+            : !!query && matchesQuery(this.state, query);
+      states[id] = { enabled: this.canExec(id), active, toggle: !!query || !!switched || typeof isActive === 'function' };
     }
     return states;
   }
@@ -704,7 +716,22 @@ export class EditorEngine {
       dispatchTransaction: this.dispatch,
       editable: () => this.editable,
       attributes: () => ({ class: 'km-editor__content', ...this.attributes }),
+      nodeViews: this.schema.nodes.listItem?.spec.attrs?.checked
+        ? { listItem: taskItemView({ label: () => this.checkboxLabel(), toggle: position => this.toggleCheckbox(position) }) }
+        : {},
     });
+  }
+
+  /** Updates the checkboxes of the view: whether they can be used (the user can edit), and their name. */
+  refreshCheckboxes(): void {
+    if (this.view) syncCheckboxes(this.view, this.checkboxLabel());
+  }
+
+  /** Checks or unchecks the task that starts at a position, as the user: one undo step. The view does not scroll. */
+  private toggleCheckbox(position: number) {
+    const node = this.state.doc.nodeAt(position);
+    if (typeof node?.attrs.checked !== 'boolean') return;
+    this.dispatchStep(this.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, checked: !node.attrs.checked }).setMeta(BY_COMMAND, true), false);
   }
 
   /** Whether the user can edit (default), or only read and select; the editable element is `contenteditable` or not. */
@@ -712,6 +739,7 @@ export class EditorEngine {
     if (this.editable === editable) return;
     this.editable = editable;
     this.view?.setProps({ editable: () => this.editable });
+    this.refreshCheckboxes();
   }
 
   /** Sets the attributes of the editable element (ARIA, `tabindex`…), besides its class and `contenteditable`; the former ones go. */

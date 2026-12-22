@@ -17,8 +17,12 @@ export interface StandardBlocks {
   bulletList: { tight?: boolean };
   /** A numbered list of `listItem`, from `start` (1 by default), `tight` as a bulleted list. */
   orderedList: { start?: number; tight?: boolean };
-  /** An item of a list, holding blocks (a paragraph first). */
-  listItem: NoAttrs;
+  /**
+   * An item of a list, holding blocks (a paragraph first). `checked` makes it a task with a checkbox (GFM's task lists):
+   * `true` or `false`; `null` (the default) is a plain item. A conversion to a type without it drops the checkbox, keeps
+   * the text and reports the loss.
+   */
+  listItem: { checked?: boolean | null };
   /** Preformatted code: raw text, no marks; `language` names its language (`js`), if any. */
   codeBlock: { language?: string | null };
   /** A thematic break, a leaf. */

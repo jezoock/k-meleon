@@ -55,6 +55,24 @@ export type AttrMapping = string | { name: string; prefix?: string };
  * A block written as a line prefix: `# ` (heading), `> ` (blockquote), `- ` and `1. ` (list items). Reading stops at the
  * end of the line for inline content, or at the first line without `continuation` for block content.
  */
+/**
+ * A checkbox at the start of a block's content (GFM's task list items, `- [ ] a`): a marker followed by a space or a tab,
+ * before the text of the first paragraph. Read, it gives the attribute and is not part of the text; before anything else
+ * than a paragraph (`- [ ] # a`), it is text. Written, the marker and a space go before the first paragraph (on a line of
+ * their own where the block does not start with one, or starts with an empty one). The text of a block without the
+ * attribute that would read as a marker is escaped.
+ */
+export interface BlockCheckbox {
+  /** A boolean attribute of the block, `null` by default: `null` for a block without a checkbox. */
+  attr: string;
+  /** The marker written for `false` (`'[ ]'`). */
+  unchecked: string;
+  /** The marker written for `true` (`'[x]'`). */
+  checked: string;
+  /** Other markers read (`[X]`). */
+  alternatives?: { unchecked?: readonly string[]; checked?: readonly string[] };
+}
+
 /** Whether the items of a container are spaced apart (CommonMark's tight and loose lists). */
 export interface ContainerTightness {
   /**
@@ -114,6 +132,11 @@ export interface PrefixBlockRule extends RuleBase {
    * (ATX headings: `## foo ##`).
    */
   closing?: string;
+  /**
+   * With block content: a checkbox before the content (GFM's task list items). With `inputRule`, its marker and a space typed
+   * at the start of the block's first paragraph make the checkbox.
+   */
+  checkbox?: BlockCheckbox;
   /** Also applies while typing in the rich view: `## ` at the start of a paragraph makes a heading. */
   inputRule?: boolean;
 }

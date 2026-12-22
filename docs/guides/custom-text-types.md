@@ -99,6 +99,10 @@ A `template` mark rule with `content: 'raw'` and `textAttr` reads the text betwe
 
 A `prefix` rule with a `container` (`bulletList` around `- `) may say how a list is spaced: `container.tightness: { attr: 'tight', loose: '\n\n' }` reads the boolean attribute `tight` of the container (declare it with `default: true`) as `false` when a blank line separates two items or two blocks of an item, and writes `loose` between the items then. Give the rule's `separator` a `tight` form (`'\n'`), used wherever a blank line is not needed, so that a tight list stays tight.
 
+### Checkboxes
+
+A `prefix` rule with block content may give its block a checkbox, as GFM's task list items do: `checkbox: { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } }` reads a marker and a space before the first paragraph into the boolean attribute `checked` of the block (declare it with `default: null`, which is a block without a checkbox), and writes it back. With `inputRule: true` the typed marker makes the checkbox. A `listItem` with that attribute gets the checkbox in the rich view; give the type a command to check it (`{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`) and one to make a task (`on: false, off: null`).
+
 ## Syntax: tags
 
 For an HTML-like syntax, `kind: 'tag'` rules are read with the HTML parser of the platform (`markup: 'html'`, the default; `'xml'` for well-formed markup only): attributes in any order, unknown ones dropped.
@@ -147,7 +151,7 @@ A codec is code: keep it total (any string must give a document) and linear (it 
 
 ## Commands, toolbar and keys
 
-A command is a list of operations (`toggleMark`, `toggleBlock`, `toggleWrap`, `setBlock`, `insertNode`, `addMark`, `removeMark`, `sink`, `lift`…), applied as one undo step, or a function on the `EditorContext`. Its button is pressed and enabled according to the operations; `isActive` and `isEnabled` override that. A command that changes nothing (print, export) says `keepsContent: true`: its button stays available in a read-only editor and in the source view. `undo`, `redo`, `select-all` and `toggle-source` exist in every type.
+A command is a list of operations (`toggleMark`, `toggleBlock`, `toggleWrap`, `setBlock`, `insertNode`, `addMark`, `removeMark`, `sink`, `lift`, `toggleAttr`…), applied as one undo step, or a function on the `EditorContext`. Its button is pressed and enabled according to the operations; `isActive` and `isEnabled` override that. A command that changes nothing (print, export) says `keepsContent: true`: its button stays available in a read-only editor and in the source view. `undo`, `redo`, `select-all` and `toggle-source` exist in every type.
 
 ```ts
 commands: [
@@ -181,7 +185,7 @@ inputRules: [
 ],
 ```
 
-`match` is a regular expression source tested against the text before the caret. Chrome types a no-break space (`\u00a0`) after some characters, so accept both. A `setBlock` rule with `keep: true` keeps the matched text and changes the block only; `atEnd: true` applies a rule only where nothing follows the caret.
+`match` is a regular expression source tested against the text before the caret. Chrome types a no-break space (`\u00a0`) after some characters, so accept both. A `setWrapper` rule gives attributes to the block around the textblock (a list item), at the start of its first textblock. A `setBlock` rule with `keep: true` keeps the matched text and changes the block only; `atEnd: true` applies a rule only where nothing follows the caret.
 
 ## Behaviours
 
