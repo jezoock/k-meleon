@@ -1,6 +1,8 @@
 // Performance guards that hold on a slow or busy machine: instead of a budget in milliseconds, an input of a size is timed
 // against the same input four times smaller, in the same run. Linear work takes about four times as long, quadratic work
-// sixteen; the fastest of three runs of each leaves out the pauses of the machine.
+// sixteen. The fastest of a few runs of each counts, the runs of the two inputs taken in turn: a pause of the machine (a
+// collection, another test file) lands on both alike, and the first run of the large input, which also compiles the code
+// it runs, is not the one compared when it is too slow.
 
 import { expect } from 'vitest';
 
@@ -10,37 +12,39 @@ const MAX_GROWTH = 10;
 const FLOOR = 25;
 /** A hang guard, far above what any of these inputs takes. */
 const CEILING = 10_000;
+/** How many times the smaller input is run; the large one is run again after each while the ratio is too high. */
 const RUNS = 3;
 
-const fastest = (work: () => unknown, runs: number): number => {
-  let best = Infinity;
-  for (let i = 0; i < runs; i++) {
-    const start = performance.now();
-    work();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
+const timed = (work: () => unknown): number => {
+  const start = performance.now();
+  work();
+  return performance.now() - start;
 };
 
 /**
- * Checks that `run` takes about linear time on `input(size)`, against `input(size / 4)`. The large input is run again only
- * while the ratio is too high, since a further run can only lower it. When it is done in less than the smallest time the
- * check can fail at (`FLOOR * MAX_GROWTH`), nothing else is timed.
+ * Checks that `run` takes about linear time on `input(size)`, against `input(size / 4)`. When the large input is done in
+ * less than the smallest time the check can fail at (`FLOOR * MAX_GROWTH`), nothing else is timed: run again, it could
+ * only be faster.
  */
 export const expectLinearTime = <T>(input: (size: number) => T, run: (value: T) => unknown, size: number, label = ''): void => {
   const large = input(size);
-  let time = fastest(() => run(large), 1);
+  let time = timed(() => run(large));
   expect(time, `${label} (hang guard)`).toBeLessThan(CEILING);
   if (time < FLOOR * MAX_GROWTH) return;
   const small = input(Math.floor(size / 4));
-  const base = Math.max(
-    fastest(() => run(small), RUNS),
-    FLOOR,
-  );
-  for (let i = 1; i < RUNS && time / base >= MAX_GROWTH; i++)
-    time = Math.min(
-      time,
-      fastest(() => run(large), 1),
+  let base = Infinity;
+  for (let i = 0; i < RUNS; i++) {
+    base = Math.min(
+      base,
+      timed(() => run(small)),
     );
+    // A further run of the large input can only lower the ratio: only while it is too high.
+    if (time / Math.max(base, FLOOR) >= MAX_GROWTH)
+      time = Math.min(
+        time,
+        timed(() => run(large)),
+      );
+  }
+  base = Math.max(base, FLOOR);
   expect(time / base, `${label}: ${base.toFixed(0)} ms, then ${time.toFixed(0)} ms for four times the input`).toBeLessThan(MAX_GROWTH);
 };

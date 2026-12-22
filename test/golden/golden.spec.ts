@@ -388,5 +388,5 @@ describe('the golden outputs of reading and writing', () => {
     if (process.env.GOLDEN_UPDATE) writeFileSync(FILE, JSON.stringify(actual, null, 2) + '\n');
     const expected = JSON.parse(readFileSync(FILE, 'utf8')) as Record<string, string>;
     expect(actual).toEqual(expected);
-  }, 120_000);
+  }, 30_000);
 });
