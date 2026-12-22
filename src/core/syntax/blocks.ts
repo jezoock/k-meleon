@@ -93,6 +93,12 @@ const opensFence = (source: string, start: number, fence: string): boolean => {
   return !source.slice(runEnd, lineEnd(source, runEnd)).includes(char);
 };
 
+/** The first line of a text (`text.split('\n')[0]`, without splitting the rest). */
+const firstLine = (text: string): string => {
+  const newline = text.indexOf('\n');
+  return newline === -1 ? text : text.slice(0, newline);
+};
+
 const lineEnd = (source: string, from: number) => {
   const at = source.indexOf('\n', from);
   return at === -1 ? source.length : at;
@@ -551,7 +557,7 @@ export class TextReader {
     // Reading one line to know what it starts reads the blocks nested in it too: they have no lines after it, so no lazy line to tell.
     if (previous === 'unknown' || this.probing) return 'unknown';
     if (previous === 'text') {
-      if (this.isUnderline(line.split('\n')[0])) return 'closed';
+      if (this.isUnderline(firstLine(line))) return 'closed';
       if (this.startsBlock(line, 0, depth + 1) === -1) return 'text';
     }
     this.probing++;
@@ -754,7 +760,7 @@ export class TextReader {
 // Writing
 
 /** A block written: its text, and the container it was written as, if one (the form of its marker). */
-interface Written {
+export interface Written {
   text: string;
   node: KmElementNode;
   container?: { rule: CompiledPrefixRule; form: number };
@@ -789,6 +795,23 @@ export class TextWriter {
     return this.join(this.writeParts(nodes, separator, depth), separator, true, depth);
   }
 
+  /**
+   * One block written as `writeParts()` writes it after the part `previous`, or `null` for a block it would replace with its
+   * blocks. What it writes depends on the block and on the container `previous` was written as, nothing else: an editor
+   * writes again only the blocks that changed (`writeSyntaxCached()`).
+   */
+  writePart(node: KmElementNode, separator: CompiledSeparator, depth: number, previous?: Written): Written | null {
+    this.lastContainer = undefined;
+    this.lastClosed = false;
+    const written = this.writeBlock(node, separator, depth, previous);
+    return written === null ? null : { text: written, node, container: this.lastContainer, closed: this.lastClosed };
+  }
+
+  /** Written blocks joined as `writeBlocks()` joins them. */
+  joinParts(parts: Written[], separator: CompiledSeparator, depth: number): string {
+    return this.join(parts, separator, true, depth);
+  }
+
   /** Written blocks joined by a separator (`between()`), and ended by it when it ends blocks (and `terminate`). */
   private join(parts: Written[], separator: CompiledSeparator, terminate: boolean, depth: number): string {
     if (separator.absorbs && parts.length > 1) {
@@ -820,7 +843,7 @@ export class TextWriter {
     const apart = separator.compact
       ? previous.node.type !== part.node.type || (!!previous.container && !!part.container && previous.container.form !== part.container.form)
       : previous.node.type === this.syntax.defaultBlock;
-    const interrupts = apart && this.reader.startsBlock(part.text, 0, depth, true) !== -1 && !this.reader.isUnderline(part.text.split('\n')[0]);
+    const interrupts = apart && this.reader.startsBlock(part.text, 0, depth, true) !== -1 && !this.reader.isUnderline(firstLine(part.text));
     return interrupts ? separator.tight : separator.write;
   }
 
@@ -1013,7 +1036,7 @@ export class TextWriter {
     const lineStart = (line: string, interrupting: boolean) =>
       this.reader.startsBlock(line, 0, depth, interrupting) !== -1
         ? this.reader.startsBlock(line, 0, depth, interrupting)
-        : interrupting && this.reader.isUnderline(line.split('\n')[0])
+        : interrupting && this.reader.isUnderline(firstLine(line))
           ? 1
           : -1;
     let written = this.writeTextblock(info, fitted, { blockStart: true, lineStart });

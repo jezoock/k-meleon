@@ -27,12 +27,12 @@ import type {
   TextType,
 } from '../core';
 import { inputRulesOf } from '../core/input-rules';
-import { defaultBlockOf, readValue, writeValue } from '../core/format';
+import { SyntaxWriteCache, defaultBlockOf, readValue, writeValue, writeValueCached } from '../core/format';
 import { positionsAt, sourceOffsetsAt } from './caret';
 import type { SourceAccess } from './caret';
 import { BY_COMMAND, FROM_CODE, blockFlowPlugin, capitalsPlugin, usesTab } from './behaviors';
 import { clipboardPlugin } from './clipboard';
-import { fromEngineDocument, toEngineDocument } from './document';
+import { BlockJsonCache, fromEngineDocument, toEngineDocument } from './document';
 import { inputRulesPlugins } from './input-rules';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from './operations';
@@ -245,6 +245,12 @@ export class EditorEngine {
   private source: { doc: Node; value: string } | undefined;
   /** The last serialization, by document. */
   private written: { doc: Node; value: string } | undefined;
+  /**
+   * What writing the value keeps between edits: the JSON of the blocks, by node, and what the syntax wrote them as. An edit
+   * changes a few blocks; the value is written again from the others as they were (the same string as writing it whole).
+   */
+  private readonly blockJson = new BlockJsonCache();
+  private readonly writeCache = new SyntaxWriteCache();
   /** The plugins of every state of this editor: history, key bindings, clipboard. */
   private plugins: Plugin[] | undefined;
   /** What the user can do: edit (default), or only read and select. */
@@ -342,8 +348,16 @@ export class EditorEngine {
   /** The value of a document of this editor (one it had: the detail of a change), written when read. */
   private valueOf(doc: Node): string {
     if (this.source?.doc === doc) return this.source.value;
-    if (this.written?.doc !== doc) this.written = { doc, value: writeValue(this.textType, fromEngineDocument(doc), { resolveType: this.resolveType }) };
+    if (this.written?.doc !== doc) this.written = { doc, value: this.write(doc) };
     return this.written.value;
+  }
+
+  private write(doc: Node): string {
+    const options = { resolveType: this.resolveType };
+    // A codec is given a copy of its own, as it may change it; the syntax engine changes nothing, so it can be given the
+    // blocks kept from the last time.
+    if (this.textType.codec?.serialize) return writeValue(this.textType, fromEngineDocument(doc), options);
+    return writeValueCached(this.textType, this.blockJson.documentOf(doc), this.writeCache, options);
   }
 
   private parse(value: string): Node {
@@ -816,7 +830,8 @@ export class EditorEngine {
   private sourceAccess(): SourceAccess {
     return {
       read: source => toEngineDocument(this.schema, readValue(this.textType, source, { resolveType: this.resolveType })).node,
-      write: doc => writeValue(this.textType, fromEngineDocument(doc), { resolveType: this.resolveType }),
+      // The document with a sentinel in one block: written from the blocks kept, but that one.
+      write: doc => this.write(doc),
     };
   }
 

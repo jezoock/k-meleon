@@ -203,6 +203,19 @@ export class SchemaModel {
   }
 
   /**
+   * A block of a document as `fitDocument()` fits it when it fits on its own: a block of the schema, with attributes it
+   * allows (its content fitted, nested no deeper than `FIT_DEPTH`). `null` when fitting it depends on what is around it (it
+   * is inline content, or not a valid block, which the document would unwrap or merge with its neighbours). Whether it may
+   * be where it is in the document is the caller's to check (`doc.start.step()`).
+   */
+  fitTopBlock(draft: Draft): KmElementNode | null {
+    if (this.isInline(draft)) return null;
+    const [capped] = this.capDepth([draft], 0);
+    const info = this.blocks.get(capped.type);
+    return info ? this.fitBlock(info, capped, 0) : null;
+  }
+
+  /**
    * Drafts with the blocks nested deeper than `FIT_DEPTH` taken out of what holds them: the blocks that hold no blocks,
    * in order, in their place. Fitting then never nests deeper (no syntax writes that deep: writers flatten earlier).
    */

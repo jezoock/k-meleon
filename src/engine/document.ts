@@ -180,3 +180,24 @@ export const fromEngineDocument = (node: Node): KmDocument => {
   json.content ??= [];
   return json;
 };
+
+/**
+ * The JSON of documents as `fromEngineDocument()` gives it, with the JSON of each block kept, by node: the blocks an edit
+ * did not change are the same nodes, and get the same JSON objects back. For the writers that change nothing (the syntax
+ * engine), which keep what they wrote by object: not to give out (`getDocument()` gives a copy).
+ */
+export class BlockJsonCache {
+  private readonly blocks = new WeakMap<Node, KmNode>();
+
+  documentOf(doc: Node): KmDocument {
+    // A document with attributes or marks of its own: its JSON as a whole (the documents of the schemas have none).
+    if (Object.keys(doc.attrs).length || doc.marks.length) return fromEngineDocument(doc);
+    const content: KmNode[] = [];
+    doc.forEach(child => {
+      let json = this.blocks.get(child);
+      if (!json) this.blocks.set(child, (json = JSON.parse(JSON.stringify(child.toJSON())) as KmNode));
+      content.push(json);
+    });
+    return { type: doc.type.name, content } as KmDocument;
+  }
+}
