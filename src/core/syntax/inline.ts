@@ -35,6 +35,8 @@ export interface InlineRules {
   heads: readonly string[];
   /** The rule a mark is written with, by mark name. */
   markRules: ReadonlyMap<string, readonly (CompiledDelimiterRule | CompiledTemplateMarkRule)[]>;
+  /** The rules that write a mark as its own text (`textAttr`), by mark name. */
+  textRules: ReadonlyMap<string, readonly CompiledTemplateMarkRule[]>;
   atomRules: ReadonlyMap<string, readonly CompiledTemplateAtomRule[]>;
 }
 
@@ -59,6 +61,7 @@ export const inlineRules = (syntax: CompiledSyntax, block: BlockInfo): InlineRul
   const heads: string[] = [];
   const markRules = new Map<string, (CompiledDelimiterRule | CompiledTemplateMarkRule)[]>();
   const atomRules = new Map<string, CompiledTemplateAtomRule[]>();
+  const textRules = new Map<string, CompiledTemplateMarkRule[]>();
   for (const rule of rules) {
     if (rule.kind === 'delimiter') for (const form of rule.forms) add(form.char, rule);
     else if (rule.kind === 'template' && 'mark' in rule) {
@@ -74,14 +77,15 @@ export const inlineRules = (syntax: CompiledSyntax, block: BlockInfo): InlineRul
       }
     }
     if (rule.readOnly) continue;
-    if ('mark' in rule) markRules.set(rule.mark, [...(markRules.get(rule.mark) ?? []), rule]);
+    if (rule.kind === 'template' && 'mark' in rule && rule.textAttr) textRules.set(rule.mark, [...(textRules.get(rule.mark) ?? []), rule]);
+    else if ('mark' in rule) markRules.set(rule.mark, [...(markRules.get(rule.mark) ?? []), rule]);
     else atomRules.set(rule.atom, [...(atomRules.get(rule.atom) ?? []), rule]);
   }
   const emphasis = new Map([...syntax.emphasis].filter(([, entry]) => [...entry.lengths.values()].some(rule => rules.includes(rule))));
   const raw = new Map([...syntax.rawDelimiters].filter(([, rule]) => rules.includes(rule)));
   const escapes = block.code ? syntax.escapes.raw : syntax.escapes.text;
   const stops = new Set([...escapes.starts, ...byChar.keys()]);
-  result = { block, rules, byChar, stops, emphasis, raw, heads: [...new Set(heads)].filter(Boolean), markRules, atomRules };
+  result = { block, rules, byChar, stops, emphasis, raw, heads: [...new Set(heads)].filter(Boolean), markRules, textRules, atomRules };
   byBlock.set(block.name, result);
   return result;
 };
@@ -429,9 +433,8 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         // The text between is an attribute too (an autolink: its URL), where it matches the pattern of the attribute.
         const textValues: Record<string, string> = {};
         if (rule.textAttr) {
-          const pattern = rule.rule.patterns?.[rule.textAttr];
-          if (pattern !== undefined && !new RegExp(`^(?:${pattern})$`, 'u').test(inner)) continue;
-          textValues[rule.textAttr] = inner;
+          if (rule.textPattern && !rule.textPattern.test(inner)) continue;
+          textValues[rule.textAttr] = rule.textPrefix + inner;
         }
         const mark = markOf(rule, { ...match.values, ...close.values, ...textValues });
         if (!mark) continue;
@@ -778,14 +781,17 @@ const writeTiers = (writer: Writer, pieces: Piece[], expected: SignatureEntry[],
   let actual: SignatureEntry[] = [];
   // What the least escaped level that keeps the text writes (where no level keeps the marks too).
   let kept: { text: string; actual: SignatureEntry[] } | undefined;
-  for (const level of [0, 1, 2] as const) {
-    output = render(writer, pieces, level);
-    actual = signature(syntax, block, readInline(syntax, block, output));
-    if (sameSignature(expected, actual)) return { text: output, ok: true };
-    // The text reads back and the marks do not: more escapes may still make them read (`[\[x\]](u)`, a link whose text starts with a bracket).
-    if (sameText(expected, actual)) kept ??= { text: output, actual };
-    // Nothing to escape: another level writes the same.
-    if (!syntax.escapes.text.prefix) break;
+  // With rules that write a mark as its own text (an autolink): so first, else as the other rules write it.
+  for (const literal of writer.rules.textRules.size ? [true, false] : [false]) {
+    for (const level of [0, 1, 2] as const) {
+      output = render(writer, pieces, level, literal);
+      actual = signature(syntax, block, readInline(syntax, block, output));
+      if (sameSignature(expected, actual)) return { text: output, ok: true };
+      // The text reads back and the marks do not: more escapes may still make them read (`[\[x\]](u)`, a link whose text starts with a bracket).
+      if (sameText(expected, actual)) kept ??= { text: output, actual };
+      // Nothing to escape: another level writes the same.
+      if (!syntax.escapes.text.prefix) break;
+    }
   }
   if (kept) {
     output = kept.text;
@@ -909,8 +915,51 @@ const signature = (syntax: CompiledSyntax, block: BlockInfo, drafts: Draft[]): S
 const sameText = (a: SignatureEntry[], b: SignatureEntry[]) => a.length === b.length && a.every((entry, index) => entry.item === b[index].item);
 const sameSignature = (a: SignatureEntry[], b: SignatureEntry[]) => sameText(a, b) && a.every((entry, index) => entry.marks === b[index].marks);
 
+/**
+ * The pieces from `index` written as the text of a mark (`<name@example.com>`), when one of them starts there: all text, with
+ * the same other marks, that is what a rule with `textAttr` reads as the attribute, and no other attribute to lose. Returns
+ * the written form, the other marks and where the pieces after it start, or `null`.
+ */
+const ownText = (writer: Writer, pieces: Piece[], index: number): { text: string; marks: KmMark[]; end: number } | null => {
+  for (const mark of pieces[index].marks) {
+    const rules = writer.rules.textRules.get(mark.type);
+    if (!rules) continue;
+    const key = markKey(mark);
+    const has = (piece: Piece | undefined) => !!piece?.marks.some(other => markKey(other) === key);
+    if (has(pieces[index - 1])) continue;
+    const marks = pieces[index].marks.filter(other => other !== mark);
+    const others = marks.map(markKey).join();
+    let end = index;
+    let value = '';
+    let alike = true;
+    for (; has(pieces[end]); end++) {
+      const { node } = pieces[end];
+      alike &&=
+        node.type === 'text' &&
+        pieces[end].marks
+          .filter(other => markKey(other) !== key)
+          .map(markKey)
+          .join() === others;
+      if (node.type === 'text') value += (node as KmTextNode).text;
+    }
+    if (!alike) continue;
+    const specs = writer.syntax.model.marks.get(mark.type)?.attrs ?? {};
+    for (const rule of rules) {
+      const attr = rule.textAttr as string;
+      if (!fixedMatch(rule.attrs, mark.attrs) || mark.attrs?.[attr] !== rule.textPrefix + value || (rule.textPattern && !rule.textPattern.test(value))) continue;
+      // The other attributes have their defaults, or a rule of fixed values: the form says nothing about them.
+      if (Object.entries(mark.attrs ?? {}).some(([name, held]) => name !== attr && !(name in rule.attrs) && JSON.stringify(held) !== JSON.stringify(specs[name]?.default)))
+        continue;
+      const open = rule.forms[0].open.fill(mark.attrs ?? {});
+      const close = rule.forms[0].close.fill(mark.attrs ?? {});
+      if (open !== null && close !== null) return { text: `${open}${value}${close}`, marks, end };
+    }
+  }
+  return null;
+};
+
 /** Writes pieces: marks nested, text escaped (where needed, or every escapable character with `all`). */
-const render = (writer: Writer, pieces: Piece[], level: 0 | 1 | 2): string => {
+const render = (writer: Writer, pieces: Piece[], level: 0 | 1 | 2, literal: boolean): string => {
   const { syntax, rules, syntaxOf, atomText, options } = writer;
   const parts: Part[] = [];
   const stack: { key: string; written: MarkSyntax }[] = [];
@@ -919,12 +968,16 @@ const render = (writer: Writer, pieces: Piece[], level: 0 | 1 | 2): string => {
     while (end < pieces.length && pieces[end].marks.some(mark => markKey(mark) === key)) end++;
     return end - from;
   };
+  /** Past the pieces written as the text of a mark. */
+  let written = 0;
   pieces.forEach((piece, index) => {
-    const keys = new Set(piece.marks.map(markKey));
+    if (index < written) return;
+    const own = literal ? ownText(writer, pieces, index) : null;
+    const keys = new Set((own ? own.marks : piece.marks).map(markKey));
     let keep = 0;
     while (keep < stack.length && keys.has(stack[keep].key)) keep++;
     while (stack.length > keep) parts.push({ kind: 'syntax', text: (stack.pop() as { written: MarkSyntax }).written.close });
-    const open = piece.marks
+    const open = (own ? own.marks : piece.marks)
       .filter(mark => !stack.some(entry => entry.key === markKey(mark)))
       .map(mark => ({ mark, written: syntaxOf(mark) as MarkSyntax }))
       .filter(entry => !entry.written.raw)
@@ -935,7 +988,10 @@ const render = (writer: Writer, pieces: Piece[], level: 0 | 1 | 2): string => {
       stack.push({ key: markKey(mark), written });
     }
     const raw = piece.marks.map(mark => syntaxOf(mark) as MarkSyntax).find(written => written.raw);
-    if (piece.node.type === 'text') {
+    if (own) {
+      parts.push({ kind: 'syntax', text: own.text });
+      written = own.end;
+    } else if (piece.node.type === 'text') {
       const text = (piece.node as KmTextNode).text;
       if (raw) parts.push(...rawSpan(syntax, raw, text));
       else parts.push({ kind: 'text', text });

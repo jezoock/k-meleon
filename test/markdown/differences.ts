@@ -121,14 +121,6 @@ export const differences: Record<string, { reason: string; expected: Block[] }> 
     reason: 'URL safety: only http, https, mailto and tel are allowed, so an autolink with another scheme is read as text, brackets included.',
     expected: [{ block: 'paragraph', runs: [{ text: '<localhost:5001/foo>', marks: [] }] }] as Block[],
   },
-  'Autolinks / an email address': {
-    reason: 'Email autolinks (<name@host>) are not supported; they stay text.',
-    expected: [{ block: 'paragraph', runs: [{ text: '<foo@bar.example.com>', marks: [] }] }] as Block[],
-  },
-  'Autolinks / an email with special characters': {
-    reason: 'Email autolinks (<name@host>) are not supported; they stay text.',
-    expected: [{ block: 'paragraph', runs: [{ text: '<foo+special@Bar.baz-bar0.com>', marks: [] }] }] as Block[],
-  },
   'Raw HTML / a block tag': {
     reason: 'Raw HTML is not recognised as a block: it is literal text, and Markdown inside it is still read (it is never rendered as HTML).',
     expected: [

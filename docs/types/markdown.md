@@ -26,6 +26,7 @@ registerTextType(markdown);
 | `` `code` ``                                     | `code`                                | the shortest backtick run that fits                 |
 | `[text](url "title")`                            | `link` (`href`, `title`)              | `[text](url)`; `[text](<url with spaces> "t")`      |
 | `<https://example.com>`                          | `link`                                | read only: written as an inline link                |
+| `<name@example.com>`                             | `link` to `mailto:name@example.com`   | `<name@example.com>`                                |
 | `![alt](src "title")`                            | `image` atom (`src`, `alt`, `title`)  | `![alt](src "title")`                               |
 | `-`, `*`, `+` lists; `1.` and `1)` lists, nested | `bulletList`, `orderedList` (`start`) | `- item`, `3. item`; adjacent lists alternate marks |
 | Loose lists (blank lines between items)          | a list with `tight: false`            | a blank line between items                          |
@@ -49,6 +50,10 @@ Everywhere the source is rendered, a soft break is a space, as in CommonMark: th
 
 A list whose items are separated by blank lines, or whose item holds two blocks with a blank line between them, is loose, as in CommonMark: the list has `tight: false` and is written with a blank line between its items. The rich view spaces its items apart, a new item (`Enter`) keeps it loose, and a list that changes kind keeps its looseness. The lists that the toolbar and the input rules make are tight. Converting to a type without loose lists loses nothing that is content, so it reports no loss.
 
+## Email autolinks
+
+`<name@example.com>`, with the address grammar of CommonMark, is a link to `mailto:name@example.com` whose text is the address. A link that is just that (its `href` is `mailto:` and its text, with no title and no mark on a part of it) is written back so, whatever it was read or made from; any other link is written `[text](url)`. An address without brackets is text.
+
 ## Not supported
 
 These are not read as their syntax: they are text, and they are written back as they were read, so a value that uses them is not damaged.
@@ -56,7 +61,7 @@ These are not read as their syntax: they are text, and they are written back as 
 - **Raw HTML**, blocks and inline (`<div>`, `<span>`, comments): it is literal text, never rendered as HTML. Markdown inside an HTML block is still read.
 - **Reference links and definitions** (`[text][id]`, `[id]: /url`).
 - **Tables** (GFM) and **task lists** (`- [ ]`): a table is paragraphs, a task item an item that starts with `[ ]`.
-- Email autolinks (`<name@example.com>`), and autolinks with a scheme that is not safe (below): they are text, with their brackets.
+- Bare URLs and email addresses (without `<` and `>`), and autolinks with a scheme that is not safe (below): they are text, with their brackets.
 - Links and images whose text has nested brackets, links inside links, and a destination and title spread over several lines or separated by several spaces.
 
 The differences from CommonMark, with their reasons, are listed in `test/markdown/differences.ts`.

@@ -8,6 +8,10 @@ import type { AtomSpec, BlockSpec, CommandSpec, KeyBindings, MarkSpec, SyntaxDef
 
 const level = { type: 'number', default: 1, values: [1, 2, 3, 4, 5, 6] } as const;
 const url = { type: 'string', format: 'url' } as const;
+/** An email address as CommonMark's email autolinks have it. */
+const LABEL = '[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?';
+const EMAIL = `[a-zA-Z0-9.!#$%&'*+/=?^_\`{|}~-]+@${LABEL}(?:\\.${LABEL})*`;
+
 /** A list is loose when a blank line separates two of its items, or two blocks of one. */
 const tightness = { attr: 'tight', loose: '\n\n' };
 
@@ -143,6 +147,9 @@ const syntax = {
       readOnly: true,
       priority: 1,
     },
+    // `<name@example.com>` (CommonMark's email autolink): a link to `mailto:` and the address, which is its text. A link that
+    // is just that is written back so.
+    { kind: 'template', mark: 'link', open: '<', close: '>', content: 'raw', textAttr: 'href', textPrefix: 'mailto:', patterns: { href: EMAIL }, priority: 1 },
   ],
   atoms: [
     { kind: 'template', atom: 'hardBreak', template: '\\\n', alternatives: ['  \n'] },

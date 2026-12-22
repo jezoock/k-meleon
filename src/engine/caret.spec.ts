@@ -63,6 +63,9 @@ describe('the caret, between the source and the rich view', () => {
     '- an item\n  on t|wo lines\n- next',
     '> a quote\n> on t|wo lines',
     'a\n\\# not a head|ing',
+    // Email autolinks: inside one, after one.
+    'write to <some|one@example.com> today',
+    '<a@b.com> a@b.com| end',
   ])('keeps the caret of %j', marked => {
     expect(roundTrip(markdown, marked)).toBe(marked);
   });

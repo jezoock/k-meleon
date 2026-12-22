@@ -87,6 +87,10 @@ syntax: {
 
 `{name}` in a template is the attribute `name`. A delimiter opens and closes where CommonMark would let it (`2 * 3 * 4` has no emphasis); `flanking: 'none'` lifts that. The other block rules (`line`, `underline`, `indent`) and the options of each are documented on the types of `SyntaxDefinition` ([`src/core/syntax.ts`](../../src/core/syntax.ts)). [`docs/types/markdown.md`](../types/markdown.md) and [`src/types/markdown/`](../../src/types/markdown) show a large syntax.
 
+### A mark that is its own text
+
+A `template` mark rule with `content: 'raw'` and `textAttr` reads the text between `open` and `close` as an attribute too (`<https://…>`), with `textPrefix` before it in the attribute (`mailto:` for `<name@example.com>`); `patterns` restricts the texts. Unless it is `readOnly`, it also writes a mark whose text is its attribute, as it is, without escapes. Give the mark another rule for the other texts.
+
 ### Line ends inside a paragraph
 
 `whitespace.softBreak` says what a single line end inside a textblock is: `'newline'` (the default) keeps it in the text, `'space'` reads it as a space, and `{ atom: 'softBreak' }` reads it as that atom and writes the atom as a line end, so that a paragraph wrapped over several lines stays wrapped. Declare the atom in the schema (`atoms: { softBreak: { text: '\n' } }`) and use a block separator that does not read a single line end (Markdown's blank line). The standard name `softBreak` also gives the rich view its rendering, and makes [conversion](#conversion-between-types) take it as a space.

@@ -181,6 +181,9 @@ export interface CompiledTemplateMarkRule extends CompiledRuleBase {
   forms: { open: CompiledTemplate; close: CompiledTemplate }[];
   raw: boolean;
   textAttr?: string;
+  textPrefix: string;
+  /** What the text between the open and close must be, with `textAttr`. */
+  textPattern?: RegExp;
 }
 
 export interface CompiledTagMarkRule extends CompiledRuleBase {
@@ -637,7 +640,17 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           return { open, close };
         });
         if (rule.textAttr && (rule.content !== 'raw' || !known.includes(rule.textAttr))) fail('textAttr needs raw content and an attribute of the mark');
-        return { ...base, kind: 'template', rule, mark: rule.mark, forms, raw: rule.content === 'raw', textAttr: rule.textAttr };
+        if (rule.textPrefix !== undefined && !rule.textAttr) fail('textPrefix needs textAttr');
+        let textPattern: RegExp | undefined;
+        const pattern = rule.textAttr ? rule.patterns?.[rule.textAttr] : undefined;
+        if (pattern !== undefined) {
+          try {
+            textPattern = new RegExp(`^(?:${pattern})$`, 'u');
+          } catch (error) {
+            fail(`the pattern of "${rule.textAttr}" is not a valid regular expression (${(error as Error).message})`);
+          }
+        }
+        return { ...base, kind: 'template', rule, mark: rule.mark, forms, raw: rule.content === 'raw', textAttr: rule.textAttr, textPrefix: rule.textPrefix ?? '', textPattern };
       }
       case 'tag': {
         const attrMap = compileAttrMap(rule.attrMap);

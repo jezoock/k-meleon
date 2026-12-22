@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- Markdown reads email autolinks, `<name@example.com>`, as `mailto:` links and writes them back so; the declarative syntax takes `textPrefix` on a mark rule with `textAttr`, which now also writes (KM-26).
 - A `tight` attribute on the standard lists, and `container.tightness` in the declarative syntax (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - A standard `softBreak` inline atom, and `whitespace.softBreak: { atom }` in the declarative syntax, which any text type can use (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - `ClipboardSpec.plainWithinBlock`, `pasteIntoEmpty` and `keepsCase` for text types ([ADR 0003](docs/adr/0003-text-type-contract.md), amendments of KM-25).

@@ -284,9 +284,13 @@ export interface TemplateMarkRule extends RuleBase {
   content?: 'inline' | 'raw';
   /**
    * With `content: 'raw'`: the attribute that takes the text between the open and close (an autolink, `<` and `>`: the text
-   * is the `href`). It is the text of the mark too. The `patterns` entry of this attribute says which texts are read.
+   * is the `href`). It is the text of the mark too. The `patterns` entry of this attribute says which texts are read. A rule
+   * that is not `readOnly` also writes: the marked text as it is, where it is the attribute (and no other mark or attribute
+   * of the mark would be lost); another rule of the mark writes the other cases.
    */
   textAttr?: string;
+  /** With `textAttr`: what the attribute has before the text (`mailto:` for an email autolink, `<name@example.com>`). */
+  textPrefix?: string;
 }
 
 /** A rule for a mark. */
