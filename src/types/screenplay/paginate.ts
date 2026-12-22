@@ -93,7 +93,7 @@ const empty = (): Styled => ({ chars: [], styles: [] });
  * joined characters after it.
  */
 const CLUSTER = /\p{RI}\p{RI}|\P{M}?(?:[\p{M}\p{Emoji_Modifier}]|\u200D[^]?)*/gu;
-const ASCII = /^[\u0000-\u007f]*$/;
+const ASCII = /^\p{ASCII}*$/u;
 /** What is used of `Intl.Segmenter`, which the libraries of the compiler may not declare. */
 interface Segmenter {
   segment(text: string): Iterable<{ segment: string }>;
