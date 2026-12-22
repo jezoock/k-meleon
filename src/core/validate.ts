@@ -310,6 +310,7 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
         if (Array.isArray(op.content)) op.content.forEach((child, i) => nodes(`${path}.content[${i}]`, child));
         return;
       case 'toggleAttr': {
+        if (op.wrap !== undefined) node(`${path}.wrap`, 'block', op.wrap);
         if (!node(`${path}.block`, 'block', op.block)) return;
         for (const value of [op.on, op.off]) attributes(path, blocks[op.block as string].attrs, { [String(op.attr)]: value }, `the block "${String(op.block)}"`);
         return;

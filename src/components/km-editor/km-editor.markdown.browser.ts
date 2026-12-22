@@ -410,6 +410,20 @@ describe('the Markdown type in a browser', () => {
       expect(document.activeElement).toBe(boxes(editor)[0]);
     });
 
+    it('are made of a plain paragraph by the shortcut and the block type menu', async () => {
+      const editor = await taskEditor('one');
+      await type('{Control>}{Shift>}9{/Shift}{/Control}');
+      expect(editor.value).toBe('- [ ] one');
+      expect(checked(editor)).toEqual([false]);
+      // The caret stayed in the text.
+      await type('!');
+      expect(editor.value).toBe('- [ ] one!');
+
+      const other = await taskEditor('two');
+      expect(await other.runCommand('task-list-item')).toBe(true);
+      expect(other.value).toBe('- [ ] two');
+    });
+
     it('are checkboxes to assistive technologies, named by the labels', async () => {
       const editor = await taskEditor('- [x] one');
       const node = await accessibleNode('input[type=checkbox]');

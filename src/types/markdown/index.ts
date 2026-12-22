@@ -199,8 +199,9 @@ const commands = [
   { id: 'heading-3', label: 'heading3', run: [{ op: 'toggleBlock', block: 'heading', attrs: { level: 3 } }] },
   { id: 'bullet-list', label: 'bulletList', run: [{ op: 'toggleWrap', block: 'bulletList' }] },
   { id: 'ordered-list', label: 'orderedList', run: [{ op: 'toggleWrap', block: 'orderedList' }] },
-  // Makes the list items at the selection tasks (unchecked), or plain items where they all are tasks.
-  { id: 'task-list-item', label: 'taskList', run: [{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: false, off: null }] },
+  // Makes the list items at the selection tasks (unchecked), or plain items where they all are tasks. Outside a list, the
+  // selected blocks become a bulleted list of tasks.
+  { id: 'task-list-item', label: 'taskList', run: [{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: false, off: null, wrap: 'bulletList' }] },
   // Checks or unchecks the tasks at the selection.
   { id: 'toggle-task', label: 'toggleTask', run: [{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }] },
   { id: 'blockquote', label: 'blockquote', run: [{ op: 'toggleWrap', block: 'blockquote' }] },

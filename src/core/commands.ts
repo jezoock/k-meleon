@@ -57,8 +57,10 @@ export type EditOperation =
    * every one has a value other than `off`, they all get `off`; else those that have `off` get `on`. A block whose attribute
    * is `null` is left alone, unless `off` is `null`. `false` where there is no block to switch. A checkbox:
    * `{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`; a task or a plain item: `on: false, off: null`.
+   * With `wrap`, where no selected textblock has a `block` around it, the selection is first wrapped in that block (as
+   * `toggleWrap` does: a list), and the new blocks get `on`.
    */
-  | { op: 'toggleAttr'; block: string; attr: string; on: JsonValue; off: JsonValue }
+  | { op: 'toggleAttr'; block: string; attr: string; on: JsonValue; off: JsonValue; wrap?: string }
   /** Sets attributes of the block at `at` (the selected textblock by default). */
   | { op: 'setAttrs'; attrs: Attrs; at?: Position }
   /** Moves the selection; `head` defaults to `anchor`. */

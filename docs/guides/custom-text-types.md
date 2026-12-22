@@ -101,7 +101,7 @@ A `prefix` rule with a `container` (`bulletList` around `- `) may say how a list
 
 ### Checkboxes
 
-A `prefix` rule with block content may give its block a checkbox, as GFM's task list items do: `checkbox: { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } }` reads a marker and a space (or a line end) before the first paragraph into the boolean attribute `checked` of the block (declare it with `default: null`, which is a block without a checkbox), and writes it back. With `inputRule: true` the typed marker makes the checkbox. A `listItem` with that attribute gets the checkbox in the rich view; give the type a command to check it (`{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`) and one to make a task (`on: false, off: null`).
+A `prefix` rule with block content may give its block a checkbox, as GFM's task list items do: `checkbox: { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } }` reads a marker and a space (or a line end) before the first paragraph into the boolean attribute `checked` of the block (declare it with `default: null`, which is a block without a checkbox), and writes it back. With `inputRule: true` the typed marker makes the checkbox. A `listItem` with that attribute gets the checkbox in the rich view; give the type a command to check it (`{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`) and one to make a task (`on: false, off: null`, and `wrap: 'bulletList'` to make one of a plain paragraph).
 
 ## Syntax: tags
 

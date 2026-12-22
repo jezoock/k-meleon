@@ -469,7 +469,14 @@ export const applyOperation = (tr: Transaction, operation: EditOperation, args: 
       return !!item && runCommand(tr, sinkListItem(item));
     }
     case 'toggleAttr': {
-      const { block, attr, on, off } = operation;
+      const { block, attr, on, off, wrap: wrapper } = operation;
+      // No block of the type to switch: the selection gets them first, then `on`.
+      if (wrapper && !attrTargets(tr, block, attr, null).length) {
+        if (!toggleWrap(tr, wrapper, null)) return false;
+        const made = attrTargets(tr, block, attr, null);
+        for (const { node, pos } of made) tr.setNodeMarkup(pos, undefined, { ...node.attrs, [attr]: on });
+        return made.length > 0;
+      }
       const targets = attrTargets(tr, block, attr, off);
       const all = targets.every(({ node }) => node.attrs[attr] !== off);
       for (const { node, pos } of targets) {

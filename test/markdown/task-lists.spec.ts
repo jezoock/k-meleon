@@ -249,7 +249,25 @@ describe('editing task lists', () => {
     expect(engine.getValue()).toBe('- [x] a\n- [ ] b');
     engine.exec('task-list-item');
     expect(engine.getValue()).toBe('- a\n- b');
-    expect(engineAt('a|').canExec('task-list-item')).toBe(false);
+  });
+
+  it('task-list-item makes the blocks outside a list a bulleted list of tasks', () => {
+    for (const [marked, value] of [
+      ['a|', '- [ ] a'],
+      ['|', '- [ ] '],
+      ['> a|', '> - [ ] a'],
+    ]) {
+      const engine = engineAt(marked);
+      expect(engine.commandStates(['task-list-item'])['task-list-item'], marked).toEqual({ enabled: true, active: false, toggle: true });
+      expect(engine.exec('task-list-item'), marked).toBe(true);
+      expect(engine.getValue(), marked).toBe(value);
+    }
+    const several = new EditorEngine({ textType: markdown, value: 'a\n\nb' });
+    several.exec('select-all');
+    several.exec('task-list-item');
+    expect(several.getValue()).toBe('- [ ] a\n- [ ] b');
+    several.exec('undo');
+    expect(several.getValue()).toBe('a\n\nb');
   });
 
   it('a list that changes kind keeps its tasks; lifted out of a list, an item is plain text', () => {
