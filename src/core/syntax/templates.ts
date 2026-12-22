@@ -119,10 +119,32 @@ export class Escapes {
     return out;
   }
 
+  /**
+   * The characters `touches()` looks for, as one regular expression (a native scan, not a loop over the characters): the
+   * replaced ones, the escapable ones, and those above the Unicode threshold. `null` when there are none.
+   */
+  private touchRegex: RegExp | null | undefined;
+
   /** Whether `write()` changes a text at all (to skip work for most text). */
   touches(text: string): boolean {
-    for (const char of text) if (this.replace.has(char) || this.chars.has(char) || (this.unicode && (char.codePointAt(0) as number) > this.unicode.above)) return true;
-    return false;
+    if (this.touchRegex === undefined) {
+      const chars = [...this.replace.keys(), ...this.chars];
+      const code = (char: string) => `\\u{${(char.codePointAt(0) as number).toString(16)}}`;
+      const alternatives = chars.length ? [`[${chars.map(code).join('')}]`] : [];
+      // Above the threshold: any code point past it (a lone surrogate counts as its own code unit, as `for…of` reads it).
+      if (this.unicode && !Number.isNaN(this.unicode.above) && this.unicode.above < 0x10ffff)
+        alternatives.push(`[\\u{${Math.max(0, Math.floor(this.unicode.above) + 1).toString(16)}}-\\u{10ffff}]`);
+      this.touchRegex = alternatives.length ? new RegExp(alternatives.join('|'), 'u') : null;
+    }
+    return !!this.touchRegex && this.touchRegex.test(text);
+  }
+
+  /**
+   * Whether `write()` gives a text back as it is, whatever `needs` says: nothing in it is replaced, encoded or escapable,
+   * and no `&` could be escaped before a character reference.
+   */
+  writesAsIs(text: string): boolean {
+    return !this.touches(text) && !(this.prefix && this.readChars.has('&') && text.includes('&'));
   }
 
   /** The escape at a position of a source: the text it stands for and where it ends; `null` when there is none. */
