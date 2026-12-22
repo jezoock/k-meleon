@@ -110,7 +110,7 @@ export interface EditorEngineOptions {
   resolveType?(name: string): TextType | undefined;
   /** The `<km-editor>` element: the `host` of the contexts commands get. */
   host?: HTMLElement;
-  /** The accessible name of the checkboxes of task list items, read when they are drawn (`refreshCheckboxes()`). Default `Completed`. */
+  /** The label of the checkboxes of task list items, the start of their accessible names (`refreshCheckboxes()`). Default `Completed`. */
   checkboxLabel?(): string;
 }
 

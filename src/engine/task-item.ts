@@ -10,13 +10,17 @@ import type { EditorView, NodeViewConstructor } from 'prosemirror-view';
 import { TASK_ITEM } from './schema';
 
 export interface TaskItemOptions {
-  /** The accessible name of the checkboxes. */
+  /** The label of the checkboxes: the accessible name of each is the label and the first words of its item. */
   label: () => string;
   /** Checks or unchecks the item that starts at a position. */
   toggle: (position: number) => void;
 }
 
 const isTask = (node: Node): boolean => typeof node.attrs.checked === 'boolean';
+
+/** The first words of the first block of an item, which tell its checkbox from the others (a few: a name is read in full). */
+const firstWords = ({ firstChild }: Node): string =>
+  (firstChild?.textBetween(0, Math.min(firstChild.content.size, 200), ' ', ' ') ?? '').split(/\s+/).filter(Boolean).slice(0, 8).join(' ');
 
 /** The view of a list item: the element of a plain item, or of a task with its checkbox. */
 export const taskItemView =
@@ -41,9 +45,11 @@ export const taskItemView =
       const checked = current.attrs.checked === true;
       box.checked = checked;
       box.toggleAttribute('checked', checked);
+      // Kept on the element for the name, which also changes without the item (`syncCheckboxes()`).
+      box.dataset.text = firstWords(current);
+      syncCheckbox(view, box, label());
     };
     show();
-    syncCheckbox(view, box, label());
     // The press keeps the focus and the selection where they are.
     box.addEventListener('mousedown', event => event.preventDefault());
     box.addEventListener('click', event => {
@@ -69,7 +75,8 @@ export const taskItemView =
 
 /** Gives a checkbox its name, and disables it when the user cannot edit. */
 const syncCheckbox = (view: EditorView, box: HTMLInputElement, label: string) => {
-  box.setAttribute('aria-label', label);
+  const { text } = box.dataset;
+  box.setAttribute('aria-label', text ? `${label}, ${text}` : label);
   box.disabled = !view.editable;
 };
 

@@ -428,10 +428,18 @@ describe('the Markdown type in a browser', () => {
       const editor = await taskEditor('- [x] one');
       const node = await accessibleNode('input[type=checkbox]');
       expect(node?.role).toBe('checkbox');
-      expect(node?.name).toBe('Completed');
+      expect(node?.name).toBe('Completed, one');
       expect(String(node?.properties.checked)).toBe('true');
       editor.labels = { taskCompleted: 'Terminée' };
-      await vi.waitFor(() => expect(boxes(editor)[0].getAttribute('aria-label')).toBe('Terminée'));
+      await vi.waitFor(() => expect(boxes(editor)[0].getAttribute('aria-label')).toBe('Terminée, one'));
+    });
+
+    it('are told apart by the first words of their items, kept up to date', async () => {
+      const names = (editor: Element) => boxes(editor).map(box => box.getAttribute('aria-label'));
+      const editor = await taskEditor('- [ ] **buy** milk\n- [ ] one two three four five six\n  seven eight nine\n- [ ] ');
+      expect(names(editor)).toEqual(['Completed, buy milk', 'Completed, one two three four five six seven eight', 'Completed']);
+      await type('call');
+      expect(names(editor)[2]).toBe('Completed, call');
     });
 
     it.each(['readonly', 'disabled'] as const)('are not checked in a %s editor', async state => {
