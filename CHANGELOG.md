@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `ClipboardSpec.plainWithinBlock` and `ClipboardSpec.pasteIntoEmpty` for text types ([ADR 0003](docs/adr/0003-text-type-contract.md), amendments of KM-25).
+
+### Changed
+
+- Automatic capitals (`behaviors.uppercase`) apply to what the user writes, by typing or pasting, and to a block the user turns into one: the text that `apply()` or a command inserts keeps its case (KM-25).
+- Screenplay: the `lyrics` block has an attribute `inSpeech`; lyrics without it that end a speech are written after a blank line, and printed apart from it (KM-25).
+
+### Fixed
+
+- Screenplay: copying a word, or the text of one block, no longer puts the forcing mark (`.`, `@`, `>`, `!`, `~`) in the plain text (KM-25).
+- Screenplay: pasting into an empty character cue, parenthetical or dialogue no longer replaces the block with action or with another element (KM-25).
+- Screenplay: wide characters (CJK, fullwidth, emoji) no longer run past the printed line, and a grapheme cluster is not cut (KM-25).
+- Screenplay: a transition no longer starts a printed page (KM-25).
+- Screenplay: the blank line between a speech and the lyrics that follow it is no longer lost (KM-25).
+
 ## [0.2.0] - 2026-12-22
 
 The screenplay release. The `screenplay` text type edits Fountain like screenwriting software and prints on A4 or US Letter with the layout of the trade. A French label table, an exact caret between the rich view and the source view, and links without a selection consolidate V1.

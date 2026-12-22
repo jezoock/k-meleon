@@ -107,3 +107,10 @@ Printing is a capability of a text type, not something `<km-editor>` knows about
 5. **`behaviors.blockFlow`** and Enter: with a text selection, the selection is deleted and the flow applies at the caret; at the start of a block with text, an empty block of the same type goes before it. (Before, both split the block, which could put action between a character and its dialogue.)
 6. **`CommandSpec.keepsContent`** (`true`): the command changes nothing in the content (print). `<km-toolbar>` keeps its button available in a read-only editor and in the source view, and disables it only in a disabled editor (`ToolbarSpec.commands` carries the flag). In the source view `<km-editor>` runs it on the rich view, which holds the commands of the type. The engine refuses one that changes the document. Validation rejects a value that is not a boolean.
 7. **Input rules**: a `setBlock` rule may make a leaf block (a page break), when the match is all there is in its block; an empty default block follows it, with the caret.
+
+## Amendments (KM-25)
+
+1. **`ClipboardSpec.plainWithinBlock`** (`true`): a copy or a cut that lies within one block writes the text of the selection as `text/plain`, without what the syntax adds. Over several blocks, `write` applies.
+2. **`ClipboardSpec.pasteIntoEmpty?(document, into)`**: in a type with a `blockFlow`, what a paste into an empty block puts there, from the document read from the clipboard, the block and the pasted text. It is a pure function of the document.
+3. **`behaviors.uppercase`** applies to what the user writes (typing, pasting, dropping) and to a block turned into one by a key or a command. The text a command inserts, and what code writes (`apply()` as well as a value), keep their case.
+4. **`behaviors.blockFlow`**: Enter at the end of a block that starts one of the same type gives it the same attributes.
