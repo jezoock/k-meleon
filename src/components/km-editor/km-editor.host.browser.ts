@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { SelectionChangeDetail, ValueChangeDetail } from '../../core';
-import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, clipboardEvent, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The editor as a field of a page: forms, events, states and accessibility (KM-04), with a real keyboard, focus, forms
 // and, in Chromium, the accessibility tree (test/helpers/browser.ts). km-editor.browser.ts tests its content.
@@ -435,7 +435,7 @@ describe('km-editor as a form field', () => {
       expect(content(editor).contains(getSelection()?.anchorNode ?? null)).toBe(true);
 
       const clipboardData = new DataTransfer();
-      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      content(editor).dispatchEvent(clipboardEvent('copy', clipboardData));
       expect(clipboardData.getData('text/plain')).toBe('one\ntwo');
     });
 
@@ -499,12 +499,13 @@ describe('km-editor as a form field', () => {
       const editor = await mount<Editor>('<km-editor placeholder="Write here"></km-editor>');
       await focusEnd(editor);
 
+      // The placeholder is drawn by the view at once; the class of the host comes with the next render, a later frame.
       await userEvent.keyboard('a');
       expect(placeholderOf(editor)).toBe('none');
-      expect(editor.classList.contains('--empty')).toBe(false);
+      await vi.waitFor(() => expect(editor.classList.contains('--empty')).toBe(false));
       await userEvent.keyboard('{Backspace}');
       expect(placeholderOf(editor)).toBe('"Write here"');
-      expect(editor.classList.contains('--empty')).toBe(true);
+      await vi.waitFor(() => expect(editor.classList.contains('--empty')).toBe(true));
 
       // An empty line is content: two blocks.
       await userEvent.keyboard('{Enter}');

@@ -310,7 +310,8 @@ describe('convertTo', () => {
       await userEvent.click(action(editor, 'cancel'));
       const report = await result;
       expect(report).toMatchObject({ applied: false, lossless: false });
-      expect(dialog(editor)).toBeNull();
+      // The result is given before the render that takes the dialog out, which comes with a later frame.
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(editor.type).toBe('markdown');
       expect(editor.value).toBe(SOURCE);
       expect(events.events).toEqual([]);
@@ -329,7 +330,7 @@ describe('convertTo', () => {
       await vi.waitFor(() => expect(dialog(editor)?.style.visibility).toBe('visible'));
       await userEvent.click(action(editor, 'apply'));
       expect(await confirmed).toMatchObject({ applied: true, lossless: false });
-      expect(dialog(editor)).toBeNull();
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(editor.type).toBe('plain');
       expect(editor.value).toBe('a');
     });
@@ -343,7 +344,7 @@ describe('convertTo', () => {
       await vi.waitFor(() => expect(dialog(editor)?.style.visibility).toBe('visible'));
       await userEvent.click(document.getElementById('other') as HTMLElement);
       expect((await result).applied).toBe(false);
-      expect(dialog(editor)).toBeNull();
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(editor.type).toBe('markdown');
     });
 
@@ -383,7 +384,7 @@ describe('convertTo', () => {
       const result = editor.convertTo('plain', { confirm: true });
       await vi.waitFor(() => expect(details).toHaveLength(1));
       // The built-in dialog stays away.
-      expect(dialog(editor)).toBeNull();
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       const [detail] = details;
       expect(detail).toMatchObject({ command: 'convert', label: 'Convert to Plain text', fields: [], editing: false });
       expect(detail.conversion?.message).toBe('Converting to Plain text loses content:');

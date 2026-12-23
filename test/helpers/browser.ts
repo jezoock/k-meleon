@@ -26,6 +26,18 @@ export const hasAccessibilityTree = server.browser === 'chromium';
  */
 export const accessibleNode = (selector: string) => commands.accessibleNode(selector);
 
+/**
+ * A `copy`, `cut` or `paste` event with a `DataTransfer`, as the browser dispatches it on a copy or a paste of the user. A test
+ * makes its own: it cannot read or write the clipboard of the machine in every browser.
+ */
+export const clipboardEvent = (type: 'copy' | 'cut' | 'paste', clipboardData: DataTransfer) => {
+  const event = new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true });
+  // Firefox does not read `clipboardData` from the dictionary of the constructor (it has `data` and `dataType` there): the
+  // event gets an empty `DataTransfer` of its own. The one of the test replaces it, as a property of the event.
+  if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  return event;
+};
+
 /** A component element: the method the Stencil runtime adds to it. */
 type ComponentElement = HTMLElement & { componentOnReady?: () => Promise<unknown> };
 

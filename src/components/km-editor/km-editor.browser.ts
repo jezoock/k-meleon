@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { EditorErrorDetail, ValueChangeDetail } from '../../core';
-import { mount, nextFrame } from '../../../test/helpers/browser';
+import { clipboardEvent, mount, nextFrame } from '../../../test/helpers/browser';
 
 type Editor = HTMLKmEditorElement;
 
@@ -22,7 +22,7 @@ const recordInput = (editor: EventTarget) => {
 const paste = (editor: Element, data: Record<string, string>) => {
   const clipboardData = new DataTransfer();
   Object.entries(data).forEach(([format, value]) => clipboardData.setData(format, value));
-  content(editor)?.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  content(editor)?.dispatchEvent(clipboardEvent('paste', clipboardData));
 };
 
 /** Focuses an editor with the caret at the end, and waits for the selection to reach the engine. */

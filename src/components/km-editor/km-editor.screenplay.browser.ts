@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, clipboardEvent, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The screenplay type in a browser (KM-20): the Enter and Tab flow, the capitals while typing and pasting, the input rules,
 // the element picker and the shortcuts, the source view, the keyboard way out, and a narrow page.
@@ -29,13 +29,13 @@ const type = (keys: string) => userEvent.keyboard(keys);
 const paste = (editor: Element, data: Record<string, string>) => {
   const clipboardData = new DataTransfer();
   Object.entries(data).forEach(([format, value]) => clipboardData.setData(format, value));
-  content(editor).dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  content(editor).dispatchEvent(clipboardEvent('paste', clipboardData));
 };
 
 /** What a copy or a cut puts in the clipboard. */
 const copy = (editor: Element, event: 'copy' | 'cut' = 'copy') => {
   const clipboardData = new DataTransfer();
-  content(editor).dispatchEvent(new ClipboardEvent(event, { clipboardData, bubbles: true, cancelable: true }));
+  content(editor).dispatchEvent(clipboardEvent(event, clipboardData));
   return clipboardData;
 };
 

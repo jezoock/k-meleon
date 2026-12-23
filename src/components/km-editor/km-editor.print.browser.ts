@@ -193,7 +193,8 @@ describe('printing a screenplay', () => {
     const spy = print();
     const button = await vi.waitFor(() => page.getByRole('button', { name: /Print/ }).element() as HTMLElement);
     await userEvent.click(button);
-    await userEvent.click(page.getByRole('menuitem', { name: 'A4' }).element() as HTMLElement);
+    // A locator, not its element: the menu is rendered a frame after the press, and the click waits for it.
+    await userEvent.click(page.getByRole('menuitem', { name: 'A4' }));
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
     expect(containers()[0].classList.contains('km-print--a4')).toBe(true);
     expect(editor.value).toBe('INT. A');
@@ -209,7 +210,8 @@ describe('printing a screenplay', () => {
     await vi.waitFor(() => expect(menuButton().getAttribute('aria-disabled')).toBeNull());
     expect(element().getAttribute('aria-disabled')).toBe('true');
     await userEvent.click(menuButton());
-    await userEvent.click(page.getByRole('menuitem', { name: 'US Letter' }).element() as HTMLElement);
+    // A locator, not its element: the menu is rendered a frame after the press, and the click waits for it.
+    await userEvent.click(page.getByRole('menuitem', { name: 'US Letter' }));
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
     expect(containers()[0].textContent).toBe('INT. A');
     expect(editor.value).toBe('INT. A');
