@@ -116,7 +116,7 @@ const TEXTEDIT = String.raw`{\rtf1\ansi\ansicpg1252\cocoartf2761
 \paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
 \pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
 
-\f0\fs24 \cf0 Groceries for the caf\'e9 \uc0\u9749 \
+\f0\fs24 \cf0 Groceries for the caf\'e9 \uc0\u9749 \uc0\u8232 this week\
 Things to buy, 
 \f1\b urgently
 \f0\b0  or 
@@ -198,7 +198,7 @@ export const FIXTURES: readonly Fixture[] = [
     name: 'TextEdit',
     rtf: TEXTEDIT,
     document: doc(
-      p(t('Groceries for the café ☕')),
+      p(t('Groceries for the café ☕'), br, t('this week')),
       p(t('Things to buy, '), t('urgently', 'bold'), t(' or '), t('later', 'italic'), t(':')),
       ul([p(t('Milk'))], [p(t('Bread'))]),
       ol(1, [p(t('Call '), t('the shop', link('mailto:shop@example.com')))], [p(t('Pay € 12 😊'))]),
@@ -231,33 +231,84 @@ export const FIXTURES: readonly Fixture[] = [
   },
 ];
 
-/** Random documents of the schema, as an editor could make them. */
+/** URLs of links of the random documents: short, long, long in Unicode, at the bound of the reader, past it. */
+export const LONG_URLS = {
+  ascii: `https://e.invalid/${'a'.repeat(4100)}`,
+  cyrillic: `https://e.invalid/${'я'.repeat(650)}`,
+  bound: `https://e.invalid/?${'s'.repeat(8192 - 19)}`,
+  past: `https://e.invalid/?${'s'.repeat(8192 - 18)}`,
+};
+
+/**
+ * Random documents of the schema, as an editor could make them, with what is hard to write: long URLs, controls and line ends
+ * in text, items that start with a list, headings in lists.
+ */
 export const rtfDocuments = (seed: number, count: number): KmDocument[] => {
   const next = random(seed);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)];
   const times = <T>(max: number, make: () => T): T[] => Array.from({ length: 1 + Math.floor(next() * max) }, make);
-  const marks: KmMark[] = [{ type: 'bold' }, { type: 'italic' }, { type: 'underline' }, { type: 'strike' }, link('https://e.invalid/a?b&c'), link('a b{}\\é'), link('#part')];
-  const words = ['a', 'b c', ' ', '\\', '{', '}', '\\par', '\\b ', '\t', 'é', '€', '中', '𝒳', '"', '?', '0', '-1', ';', '\u00a0', '\u2011'];
+  const marks: KmMark[] = [
+    { type: 'bold' },
+    { type: 'italic' },
+    { type: 'underline' },
+    { type: 'strike' },
+    link('https://e.invalid/a?b&c'),
+    link('a b{}\\é'),
+    link('#part'),
+    ...Object.values(LONG_URLS).map(link),
+  ];
+  const words = [
+    'a',
+    'b c',
+    ' ',
+    '\\',
+    '{',
+    '}',
+    '\\par',
+    '\\b ',
+    '\t',
+    'é',
+    '€',
+    '中',
+    '𝒳',
+    '"',
+    '?',
+    '0',
+    '-1',
+    ';',
+    '\u00a0',
+    '\u2011',
+    '\u0000',
+    '\u0007x',
+    '\u007f',
+    '\u0085',
+    '\u2028',
+    '\ud800',
+  ];
   const inline = (heading: boolean): KmNode[] =>
     times(6, () => {
       const chosen = marks
-        .filter(mark => next() < 0.15 && !(heading && mark.type === 'bold'))
+        .filter(mark => next() < 0.12 && !(heading && mark.type === 'bold'))
         .filter((mark, index, all) => all.findIndex(other => other.type === mark.type) === index);
       if (next() < 0.08) return { ...br, ...(chosen.length ? { marks: chosen } : {}) } as KmNode;
       return t(pick(words), ...chosen);
     });
-  const some = (depth: number): KmNode => {
+  const some = (depth: number, inList: boolean): KmNode => {
     const roll = next();
     if (depth < 4 && roll < 0.3) {
       const type = next() < 0.5 ? 'bulletList' : 'orderedList';
       return block(
         type,
-        times(3, () => block('listItem', [block('paragraph', inline(false)), ...(next() < 0.4 ? times(2, () => some(depth + 1)) : [])])),
+        times(3, () => {
+          // An item starts with a paragraph, else with a list or a heading.
+          const first = next() < 0.85 ? block('paragraph', inline(false)) : some(depth + 1, true);
+          return block('listItem', [first, ...(next() < 0.4 ? times(2, () => some(depth + 1, true)) : [])]);
+        }),
         type === 'orderedList' ? { start: Math.floor(next() * 4) } : undefined,
       );
     }
-    if (depth === 0 && roll < 0.45) return block('heading', inline(true), { level: 1 + Math.floor(next() * 6) });
+    if ((depth === 0 || (inList && next() < 0.2)) && roll < 0.45) return block('heading', inline(true), { level: 1 + Math.floor(next() * 6) });
     return block('paragraph', next() < 0.1 ? [] : inline(false));
   };
-  return Array.from({ length: count }, () => doc(...times(5, () => some(0))));
+  return Array.from({ length: count }, () => doc(...times(5, () => some(0, false))));
 };

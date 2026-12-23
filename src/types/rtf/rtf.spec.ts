@@ -111,20 +111,32 @@ describe('what the RTF type writes', () => {
     expect(write(read(value))).toBe(value);
   });
 
-  it('writes each numbered list as a list of its own, which starts at its number, and the bulleted ones as entries of one list', () => {
-    const value = write(doc(ol(3, [p(t('a'))]), p(t('x')), ol(1, [p(t('b')), ul([p(t('c'))])]), ul([p(t('d'))])));
-    expect(value).toContain("{\\list\\listtemplateid2{\\listlevel\\levelnfc0\\levelnfcn0\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat3{\\leveltext\\'02\\'00.;}");
-    expect(value).toContain('\\listid3}');
+  it('writes the numbered lists as entries of one list that start at their number, as the bulleted ones of another', () => {
+    const value = write(doc(ol(3, [p(t('a'))]), p(t('x')), ol(1, [p(t('b')), ol(7, [p(t('c'))])]), ul([p(t('d'))])));
+    expect(value).toContain("{\\list\\listtemplateid2{\\listlevel\\levelnfc0\\levelnfcn0\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat1{\\leveltext\\'02\\'00.;}");
+    expect(value.match(/\\list\\listtemplateid/g)).toHaveLength(2);
     expect(value).toContain(
-      '{\\*\\listoverridetable{\\listoverride\\listid2\\listoverridecount0\\ls1}{\\listoverride\\listid3\\listoverridecount0\\ls2}{\\listoverride\\listid1\\listoverridecount0\\ls3}{\\listoverride\\listid1\\listoverridecount0\\ls4}}',
+      '{\\*\\listoverridetable{\\listoverride\\listid2\\listoverridecount1{\\lfolevel\\listoverridestartat\\levelstartat3}\\ls1}' +
+        '{\\listoverride\\listid2\\listoverridecount1{\\lfolevel\\listoverridestartat\\levelstartat1}\\ls2}' +
+        '{\\listoverride\\listid2\\listoverridecount2{\\lfolevel}{\\lfolevel\\listoverridestartat\\levelstartat7}\\ls3}' +
+        '{\\listoverride\\listid1\\listoverridecount0\\ls4}}',
     );
-    expect(value.match(/\\list\\listtemplateid/g)).toHaveLength(3);
   });
 
   it('writes a start out of the bounds of RTF as the nearest it has', () => {
     expect(body(write(doc(ol(-4, [p(t('a'))]))))).toContain('{\\listtext 0.\\tab}');
     expect(body(write(doc(ol(99999, [p(t('a'))]))))).toContain('{\\listtext 32767.\\tab}');
     expect(body(write(doc(ol(1.5, [p(t('a'))]))))).toContain('{\\listtext 1.\\tab}');
+  });
+
+  it('writes an item that starts with a list with an empty first paragraph, its marker', () => {
+    expect(body(write(doc(ul([p(t('a'))], [ul([p(t('b'))])], [p(t('c'))]))))).toBe(
+      "\\pard\\plain\\fi-360\\li720\\tx720\\ls1\\ilvl0{\\listtext \\u8226\\'95\\tab}a\\par\n" +
+        "\\pard\\plain\\fi-360\\li720\\tx720\\ls1\\ilvl0{\\listtext \\u8226\\'95\\tab}\\par\n" +
+        '\\pard\\plain\\fi-360\\li1440\\tx1440\\ls2\\ilvl1{\\listtext \\u9702o\\tab}b\\par\n' +
+        "\\pard\\plain\\fi-360\\li720\\tx720\\ls1\\ilvl0{\\listtext \\u8226\\'95\\tab}c\\par\n",
+    );
+    expect(read(write(doc(ul([p(t('a'))], [ul([p(t('b'))])], [p(t('c'))]))))).toEqual(doc(ul([p(t('a'))], [p(), ul([p(t('b'))])], [p(t('c'))])));
   });
 
   it('writes a quotation mark of a URL as %22, which ends no field instruction', () => {
@@ -260,6 +272,19 @@ describe('what the RTF type reads', () => {
       doc(p(t('xy', link('#a'), 'underline'))),
     );
     expect(read(rtf1('{\\field{\\*\\fldinst HYPERLINK "https://e.invalid/"}}after'))).toEqual(doc(p(t('after'))));
+  });
+
+  it('keeps the link of a field around another field, puts a link on one paragraph, and reads the line separator as a line break', () => {
+    expect(read(rtf1('{\\field{\\*\\fldinst HYPERLINK "https://e.invalid/"}{\\fldrslt a {\\field{\\*\\fldinst PAGEREF x \\\\h}{\\fldrslt 3}} b}}'))).toEqual(
+      doc(p(t('a 3 b', link('https://e.invalid/')))),
+    );
+    expect(read(rtf1('{\\field{\\*\\fldinst HYPERLINK "https://e.invalid/"}{\\fldrslt a\\par b}}'))).toEqual(doc(p(t('a', link('https://e.invalid/'))), p(t('b'))));
+    expect(read(rtf1('a\\uc0\\u8232 b'))).toEqual(doc(p(t('a'), br, t('b'))));
+  });
+
+  it('reads a start of a list table as one RTF can write', () => {
+    const tables = '{\\*\\listtable{\\list{\\listlevel\\levelnfc0\\levelstartat999999999}\\listid1}}{\\*\\listoverridetable{\\listoverride\\listid1\\ls1}}';
+    expect(read(rtf1(`${tables}\\ls1 a\\par`))).toEqual(doc(ol(32767, [p(t('a'))])));
   });
 
   it('parses the instruction of a field', () => {

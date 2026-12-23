@@ -11,7 +11,7 @@ const WORDS = new Set(
   (
     'rtf ansi ansicpg deff uc fonttbl f froman fcharset stylesheet s snext sbasedon outlinelevel sb sa keepn b fs listtable list ' +
     'listtemplateid listlevel levelnfc levelnfcn leveljc leveljcn levelfollow levelstartat leveltext levelnumbers fi li lin listname ' +
-    'listid listoverridetable listoverride listoverridecount ls pard plain tx ilvl listtext tab par line i ul strike field fldinst fldrslt u'
+    'listid listoverridetable listoverride listoverridecount lfolevel listoverridestartat ls pard plain tx ilvl listtext tab par line i ul strike field fldinst fldrslt u'
   ).split(' '),
 );
 
@@ -28,6 +28,7 @@ const DESTINATIONS = new Set([
   'levelnumbers',
   'listname',
   'listoverride',
+  'lfolevel',
   'listtext',
   'b',
   'i',

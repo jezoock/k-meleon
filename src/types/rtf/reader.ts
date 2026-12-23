@@ -16,8 +16,10 @@ import { charsetCodePage, decodeBytes, isLeadByte } from './code-pages';
 
 /** How deep groups get a state of their own. */
 const MAX_DEPTH = 1024;
-/** The longest field instruction, list marker and style name kept: the rest is dropped. */
-const MAX_INSTRUCTION = 4096;
+/** The longest URL of a link: a longer one is no link, and its text is kept. */
+export const MAX_URL = 8192;
+/** The longest field instruction, list marker and style name kept: the rest is dropped (a field whose instruction is longer is no link). */
+const MAX_INSTRUCTION = 2 * MAX_URL;
 const MAX_MARKER = 64;
 const MAX_STYLE_NAME = 256;
 /** The highest `\ucN`. */
@@ -62,12 +64,26 @@ type Destination =
 
 interface Field {
   instruction: string;
+  /** The instruction was longer than `MAX_INSTRUCTION`. */
+  overflow: boolean;
+  /** Once its result starts: the URL of a `HYPERLINK` field (`null` for another field), and the link, when it is safe. */
+  url?: string | null;
+  link?: string | null;
+  /** A result of the field has its link: a second one is text. */
+  taken?: boolean;
 }
 
 interface StyleRecord {
   kind: 'paragraph' | 'other';
   name: string;
 }
+
+/** Whether two lists of marks are the same: types, and the URL of a link. */
+const marksEqual = (a: readonly KmMark[], b: readonly KmMark[]): boolean =>
+  a.length === b.length && a.every((mark, index) => mark.type === b[index].type && mark.attrs?.href === b[index].attrs?.href);
+
+/** Appends text to a string of at most `max` characters: what does not fit is dropped. */
+const capped = (value: string, text: string, max: number): string => (value.length >= max ? value : value + text.slice(0, max - value.length));
 
 interface ListLevel {
   nfc?: number;
@@ -90,8 +106,11 @@ interface Group {
   para: ParaProps;
   dest: Destination;
   field?: Field;
-  /** In the result of a `HYPERLINK` field: its URL, when it is safe (`isSafeUrl()`). */
+  /** In the result of a `HYPERLINK` field: its URL, when it is safe (`isSafeUrl()`), a number for it, and the paragraph where the
+   * result starts, the only one the link is on. */
   link?: string | null;
+  linkId?: number;
+  linkParagraph?: number;
   /** In the result of a `HYPERLINK` field, safe or not, not underlined around it: underline with a colour or a style is the link's. */
   hyperlink?: boolean;
   /** The destination around `\upr`, which its `\ud` goes back to. */
@@ -111,6 +130,8 @@ interface Group {
 /** A style of the stylesheet, as far as headings need it. */
 interface Style {
   name: string;
+  /** The heading level of its name. */
+  level: number | undefined;
   outline: number | undefined;
   italic: boolean;
   underline: boolean;
@@ -168,6 +189,9 @@ const HEADING_NAME =
 /** A list marker that is a number or a letter (`1.`, `a)`, `iv.`): an item of an ordered list. A bare letter is a bullet (`o`). */
 const ORDERED_MARKER = /^[\s\u00a0]*[([]?(?:(\d{1,9})[.):\]]?|[a-z]{1,3}[.):\]]|[ivxlcdm]{1,8}[.):\]])[\s\u00a0]*$/i;
 
+/** What a URL never holds: every control. */
+// eslint-disable-next-line no-control-regex
+const URL_CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g;
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 /** Characters that are not text: the C0 and C1 controls but tab. */
 // eslint-disable-next-line no-control-regex
@@ -182,7 +206,8 @@ const hexValue = (code: number) => (isDigit(code) ? code - 0x30 : code >= 0x61 &
 
 /** The URL of a `HYPERLINK` field instruction (with its `\l` anchor), or `null` for another field. */
 export const hyperlinkOf = (instruction: string): string | null => {
-  const match = /^\s*HYPERLINK\b([\s\S]*)$/i.exec(instruction);
+  // Controls are not part of a URL (`\tab`, a line end): browsers drop them too.
+  const match = /^\s*HYPERLINK\b([\s\S]*)$/i.exec(instruction.replace(URL_CONTROLS, ''));
   if (!match) return null;
   const args = [...match[1].matchAll(/"([^"]*)"|(\\[a-z])|([^\s"]+)/gi)];
   let url: string | undefined;
@@ -249,6 +274,8 @@ export const readRtf = (source: string): KmDocument => {
   /** The marks of the run, as a key; `null` before its first text. */
   let runKey: string | null = null;
   let runMarks: KmMark[] = [];
+  /** The links of fields read so far. */
+  let links = 0;
 
   // Bytes of `\'hh` not decoded yet, in a code page, and whether the last one starts a character of two bytes.
   let bytes: number[] = [];
@@ -270,26 +297,35 @@ export const readRtf = (source: string): KmDocument => {
   const flushRun = () => {
     if (runText) {
       const text = runText.replace(LONE_SURROGATE, '\ufffd');
-      content.push(runMarks.length ? { type: 'text', text, marks: runMarks } : { type: 'text', text });
+      // Text with the marks of the text before it (two fields that link to the same URL) joins it.
+      const previous = content[content.length - 1];
+      if (previous?.type === 'text' && marksEqual(previous.marks ?? [], runMarks))
+        content[content.length - 1] = { ...(previous as KmTextNode), text: (previous as KmTextNode).text + text };
+      else content.push(runMarks.length ? { type: 'text', text, marks: runMarks } : { type: 'text', text });
     }
     runText = '';
   };
 
-  /** The marks of text in the current group. */
+  /** Whether the current group is in the result of a `HYPERLINK` field, in the paragraph where it starts: a link does not go past it. */
+  const inLink = () => group.linkParagraph === paragraphs.length;
+
+  /** The marks of text in the current group, as a key: short, whatever the length of a URL. */
   const marksKey = (): string => {
-    const { char, link, hyperlink } = group;
+    const { char } = group;
+    const link = inLink() && group.link;
     // Word processors show a link underlined, and coloured or in a character style: that underline is the link's, not a mark.
-    const underline = char.underline && !(hyperlink && char.styled);
-    return `${char.bold ? 'b' : ''}${char.italic ? 'i' : ''}${underline ? 'u' : ''}${char.strike ? 's' : ''}${link ? `|${link}` : ''}`;
+    const underline = char.underline && !(inLink() && group.hyperlink && char.styled);
+    return `${char.bold ? 'b' : ''}${char.italic ? 'i' : ''}${underline ? 'u' : ''}${char.strike ? 's' : ''}${link ? `|${group.linkId}` : ''}`;
   };
 
   const marksOf = (): KmMark[] => {
-    const { char, link, hyperlink } = group;
+    const { char } = group;
+    const link = inLink() && group.link;
     const marks: KmMark[] = [];
     if (link) marks.push({ type: 'link', attrs: { href: link } });
     if (char.bold) marks.push({ type: 'bold' });
     if (char.italic) marks.push({ type: 'italic' });
-    if (char.underline && !(hyperlink && char.styled)) marks.push({ type: 'underline' });
+    if (char.underline && !(inLink() && group.hyperlink && char.styled)) marks.push({ type: 'underline' });
     if (char.strike) marks.push({ type: 'strike' });
     return marks;
   };
@@ -309,14 +345,18 @@ export const readRtf = (source: string): KmDocument => {
         runText += text;
         return;
       }
-      case 'fldinst':
-        if (group.field && group.field.instruction.length < MAX_INSTRUCTION) group.field.instruction += text;
+      case 'fldinst': {
+        const field = group.field;
+        if (!field || field.overflow) return;
+        if (field.instruction.length + text.length > MAX_INSTRUCTION) field.overflow = true;
+        field.instruction = capped(field.instruction, text, MAX_INSTRUCTION);
         return;
+      }
       case 'marker':
-        if (marker.length < MAX_MARKER) marker += text;
+        marker = capped(marker, text, MAX_MARKER);
         return;
       case 'style':
-        if (group.style && group.style.name.length < MAX_STYLE_NAME) group.style.name += text;
+        if (group.style) group.style.name = capped(group.style.name, text, MAX_STYLE_NAME);
         return;
       default:
         return;
@@ -377,7 +417,14 @@ export const readRtf = (source: string): KmDocument => {
         const { style } = closed;
         if (!style || closed.skipped || style.kind !== 'paragraph') return;
         const name = style.name.split(';')[0].trim();
-        styles.set(closed.para.style, { name, outline: closed.para.outline, italic: closed.char.italic, underline: closed.char.underline, strike: closed.char.strike });
+        styles.set(closed.para.style, {
+          name,
+          level: headingLevelOfName(name),
+          outline: closed.para.outline,
+          italic: closed.char.italic,
+          underline: closed.char.underline,
+          strike: closed.char.strike,
+        });
       };
     }
   };
@@ -478,7 +525,7 @@ export const readRtf = (source: string): KmDocument => {
       case 'listlevel':
       case 'lfolevel':
         if ((word === 'levelnfc' || word === 'levelnfcn') && group.level) group.level.nfc = value;
-        else if (word === 'levelstartat' && group.level) group.level.start = value;
+        else if (word === 'levelstartat' && group.level) group.level.start = Math.max(0, Math.min(value, 32767));
         return at;
       case 'override':
         if (!group.override) return at;
@@ -549,19 +596,31 @@ export const readRtf = (source: string): KmDocument => {
       case 'lfolevel':
         // Outside their tables: not content.
         return skipGroup(at);
+      // The link of a field around this one stays on its result: a `PAGEREF` in a `HYPERLINK` is linked.
       case 'field':
-        group.field = { instruction: '' };
-        group.link = null;
-        group.hyperlink = false;
+        group.field = { instruction: '', overflow: false };
         return at;
       case 'fldinst':
-        if (!group.field) group.field = { instruction: '' };
+        if (!group.field) group.field = { instruction: '', overflow: false };
         group.dest = 'fldinst';
         return at;
       case 'fldrslt': {
-        const url = group.field ? hyperlinkOf(group.field.instruction) : null;
-        group.hyperlink = url !== null && !group.char.underline;
-        group.link = url !== null && isSafeUrl(url) ? url : null;
+        const field = group.field;
+        if (!field) return at;
+        // Once a field: `\fldrslt` again does not read the instruction again.
+        if (field.url === undefined) {
+          field.url = hyperlinkOf(field.instruction);
+          // A URL cut by the bound of the instruction, or longer than `MAX_URL`, is no link: never a link to another URL.
+          field.link = field.url !== null && !field.overflow && field.url.length <= MAX_URL && isSafeUrl(field.url) ? field.url : null;
+        }
+        // Another field, a second result of the field, or a link in a link (which no word processor writes): the text keeps the
+        // link it is in. So a URL is on one run of text at most, and what is written is not longer than what was read.
+        if (field.url === null || field.taken || (inLink() && group.link)) return at;
+        field.taken = true;
+        group.hyperlink = !group.char.underline;
+        group.link = field.link;
+        group.linkId = ++links;
+        group.linkParagraph = paragraphs.length;
         return at;
       }
       case 'listtext':
@@ -677,7 +736,11 @@ export const readRtf = (source: string): KmDocument => {
         // A signed 16-bit code unit; written above 32767 by some writers. Then the fallback, which is skipped.
         let code = value < 0 ? value + 65536 : value;
         if (code < 0 || code > 0x10ffff) code = 0xfffd;
-        emit((code > 0xffff ? String.fromCodePoint(code) : String.fromCharCode(code)).replace(CONTROLS, ''));
+        // The line separator is a line break (TextEdit writes it for Shift-Return).
+        if (code === 0x2028) {
+          flushBytes();
+          lineBreak();
+        } else emit((code > 0xffff ? String.fromCodePoint(code) : String.fromCharCode(code)).replace(CONTROLS, ''));
         skip = char.uc;
         return at;
       }
@@ -881,7 +944,7 @@ const buildDocument = (
     const outline = para.outline ?? style?.outline;
     let level: number | undefined;
     if (outline !== undefined) level = outline >= 0 && outline <= 8 ? Math.min(outline + 1, 6) : undefined;
-    else if (style) level = headingLevelOfName(style.name);
+    else if (style) level = style.level;
     if (level !== undefined) {
       // Bold is the heading's, as are the marks its style gives all of its text.
       const drop = new Set(['bold', ...(style?.italic ? ['italic'] : []), ...(style?.underline ? ['underline'] : []), ...(style?.strike ? ['strike'] : [])]);
@@ -893,7 +956,7 @@ const buildDocument = (
         else delete next.marks;
         // Text that now has the marks of the text before it joins it.
         const previous = inline[inline.length - 1];
-        if (next.type === 'text' && previous?.type === 'text' && JSON.stringify(previous.marks ?? []) === JSON.stringify(next.marks ?? []))
+        if (next.type === 'text' && previous?.type === 'text' && marksEqual(previous.marks ?? [], next.marks ?? []))
           inline[inline.length - 1] = { ...(previous as KmTextNode), text: (previous as KmTextNode).text + (next as KmTextNode).text };
         else inline.push(next);
       }

@@ -1,7 +1,7 @@
-// `rtf`: rich text as RTF, the format of word processors. The inline content (marks, line breaks, links, escapes and Unicode)
-// is data, a declarative syntax (docs/adr/0004-declarative-syntax.md); a codec does the rest (writer.ts, reader.ts): writing
-// the header and the properties of each paragraph, which depend on where it is, and reading RTF as Word, LibreOffice, TextEdit,
-// WordPad and Google Docs write it, which no rule can. What is supported and how: docs/types/rtf.md.
+// `rtf`: rich text as RTF, the format of word processors. The inline content (marks, line breaks, escapes and Unicode) is
+// data, a declarative syntax (docs/adr/0004-declarative-syntax.md); a codec does the rest (writer.ts, reader.ts): writing the
+// header, the properties of each paragraph, which depend on where it is, and links, whose URL can be longer than a template
+// takes, and reading RTF as Word, LibreOffice, TextEdit, WordPad and Google Docs write it, which no rule can. What is supported and how: docs/types/rtf.md.
 //
 // Safe by construction, as the HTML type: a value is read into a document of this schema, and written back from that document
 // only. Nothing of a picture, an object, a field instruction, hidden text or a hidden destination is read.
@@ -38,14 +38,13 @@ const atoms = { hardBreak: { text: '\n', label: 'hardBreak' } };
 const unicode = { above: 127, template: '\\u{code}?', units: 'utf16', signed: true } as const;
 const prefix = { char: '\\', chars: '\\{}', when: 'always' } as const;
 
-/** The inline syntax: the writer gives it the content of one paragraph at a time; the reader is the codec's. */
+/** The inline syntax: the writer gives it the content of one paragraph at a time, without links (it writes their fields, whose
+ * URL may be longer than a template takes); the reader is the codec's. */
 const syntax = {
   defaultBlock: 'paragraph',
   // `\par` ends every paragraph; it ends at a space or at the next character that is not a letter.
   blockSeparator: { write: '\\par\n', read: '\\\\par(?![a-z]) ?', terminates: true },
   marks: [
-    // A `HYPERLINK` field: its result is the text, and the link is never written without it.
-    { kind: 'template', mark: 'link', open: '{\\field{\\*\\fldinst{HYPERLINK "{href}"}}{\\fldrslt{', close: '}}}' },
     { kind: 'template', mark: 'bold', open: '{\\b ', close: '}' },
     { kind: 'template', mark: 'italic', open: '{\\i ', close: '}' },
     { kind: 'template', mark: 'underline', open: '{\\ul ', close: '}' },
@@ -54,8 +53,6 @@ const syntax = {
   atoms: [{ kind: 'template', atom: 'hardBreak', template: '\\line ' }],
   escapes: {
     text: { prefix, replace: { '\t': '\\tab ' }, unicode },
-    // A URL in quotes: a quote in it is written as its percent-escape.
-    attribute: { prefix, replace: { '"': '%22' }, unicode },
   },
   // Line ends in RTF source are not content.
   whitespace: { ignoreNewlines: true },
