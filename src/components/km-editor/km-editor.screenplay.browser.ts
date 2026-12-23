@@ -150,6 +150,8 @@ describe('the screenplay type in a browser', () => {
     await type('words');
     const picker = await vi.waitFor(() => page.getByRole('button', { name: /Action/ }).element() as HTMLElement);
     await userEvent.click(picker);
+    // The menu is rendered a frame after the press.
+    await vi.waitFor(() => expect(toolbar.querySelector('[role="menuitemradio"]')).not.toBeNull());
     const items = Array.from(toolbar.querySelectorAll('[role="menuitemradio"]'));
     const names = items.map(item => item.textContent?.replace(/Ctrl\+\d/, '').trim());
     expect(names.slice(0, 14)).toEqual([

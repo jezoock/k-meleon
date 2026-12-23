@@ -247,8 +247,8 @@ describe('km-toolbar in a browser', () => {
       await userEvent.keyboard('{ArrowLeft}');
       expect(document.activeElement).toBe(menuButton(toolbar));
 
-      // The tab stop follows the focus, and there is still one.
-      expect(tabStops(toolbar)).toEqual([menuButton(toolbar)]);
+      // The tab stop follows the focus, and there is still one. The focus moves at once; the `tabindex` comes with a render.
+      await vi.waitFor(() => expect(tabStops(toolbar)).toEqual([menuButton(toolbar)]));
       // A button that cannot be used can be focused, as the toolbar pattern asks.
       button(toolbar, 'undo').focus();
       expect(document.activeElement).toBe(button(toolbar, 'undo'));

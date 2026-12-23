@@ -182,7 +182,8 @@ describe('the link prompt', () => {
       await openDialog(editor);
       await userEvent.click(action(editor, 'remove'));
       await vi.waitFor(() => expect(editor.value).toBe('a site b'));
-      expect(dialog(editor)).toBeNull();
+      // The value changes at once; the dialog goes with the next render.
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(document.activeElement).toBe(content(editor));
     });
 
