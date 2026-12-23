@@ -53,6 +53,8 @@ export interface MarkInfo {
 
 const INVALID = Symbol('invalid');
 
+const NO_MARKS: readonly KmMark[] = [];
+
 /** A value of an attribute, as its spec types it: a string read from a source becomes a number, a boolean, JSON. */
 const coerce = (value: JsonValue | undefined, spec: AttrSpec): JsonValue | typeof INVALID => {
   if (value === undefined) return INVALID;
@@ -201,6 +203,19 @@ export class SchemaModel {
   }
 
   /**
+   * A block of a document as `fitDocument()` fits it when it fits on its own: a block of the schema, with attributes it
+   * allows (its content fitted, nested no deeper than `FIT_DEPTH`). `null` when fitting it depends on what is around it (it
+   * is inline content, or not a valid block, which the document would unwrap or merge with its neighbours). Whether it may
+   * be where it is in the document is the caller's to check (`doc.start.step()`).
+   */
+  fitTopBlock(draft: Draft): KmElementNode | null {
+    if (this.isInline(draft)) return null;
+    const [capped] = this.capDepth([draft], 0);
+    const info = this.blocks.get(capped.type);
+    return info ? this.fitBlock(info, capped, 0) : null;
+  }
+
+  /**
    * Drafts with the blocks nested deeper than `FIT_DEPTH` taken out of what holds them: the blocks that hold no blocks,
    * in order, in their place. Fitting then never nests deeper (no syntax writes that deep: writers flatten earlier).
    */
@@ -287,23 +302,41 @@ export class SchemaModel {
   fitInline(info: BlockInfo, drafts: readonly Draft[]): KmNode[] {
     const result: KmNode[] = [];
     let state: ContentState | null = info.content?.start ?? null;
+    // The canonical set of the marks of the last draft, kept while the next drafts have the same marks (the same objects, in
+    // the same order: readers give every draft of a run of text the marks around it), as the set depends on nothing else.
+    // The nodes share its marks, each in an array of its own. `lastSet` is also what the last text node was given.
+    let lastMarks: readonly KmMark[] | undefined;
+    let lastSet: KmMark[] = [];
+    const setOf = (marks: readonly KmMark[]): KmMark[] => {
+      if (lastMarks !== undefined && (lastMarks === marks || (lastMarks.length === marks.length && lastMarks.every((mark, index) => mark === marks[index])))) return lastSet;
+      lastMarks = marks;
+      return (lastSet = this.markSet(marks, info));
+    };
+    let textSet: KmMark[] | undefined;
     const push = (node: KmNode) => {
       const next = state?.step(node.type) ?? null;
       if (!next) return false;
       state = next;
-      const previous = result[result.length - 1] as KmTextNode | undefined;
-      if (node.type === 'text' && previous?.type === 'text' && JSON.stringify(previous.marks ?? []) === JSON.stringify(node.marks ?? [])) {
-        result[result.length - 1] = { ...previous, text: previous.text + (node as KmTextNode).text };
-      } else result.push(node);
+      result.push(node);
       return true;
     };
-    const pushText = (text: string, marks: KmMark[]) => {
-      if (text) push(marks.length ? { type: 'text', text, marks } : { type: 'text', text });
+    const pushText = (text: string, set: KmMark[]) => {
+      if (!text) return;
+      const next = state?.step('text') ?? null;
+      if (!next) return;
+      state = next;
+      const previous = result[result.length - 1] as KmTextNode | undefined;
+      // Merged into the text before when it has the same marks: the same set, or one that is equal. The text node before
+      // was made here, so it can be changed in place.
+      if (previous?.type === 'text' && (set === textSet || ((previous.marks?.length ?? 0) === set.length && JSON.stringify(previous.marks ?? []) === JSON.stringify(set)))) {
+        previous.text += text;
+      } else result.push(set.length ? { type: 'text', text, marks: set.slice() } : { type: 'text', text });
+      textSet = set;
     };
     const visit = (draft: Draft, outer: readonly KmMark[]) => {
-      const marks = [...outer, ...(draft.marks ?? [])];
+      const marks = outer.length ? [...outer, ...(draft.marks ?? [])] : (draft.marks ?? NO_MARKS);
       if (this.isText(draft)) {
-        pushText(draft.text ?? '', this.markSet(marks, info));
+        pushText(draft.text ?? '', setOf(marks));
         return;
       }
       const atom = this.atoms.get(draft.type);
@@ -312,20 +345,20 @@ export class SchemaModel {
         if (attrs) {
           const node: KmElementNode = { type: atom.name };
           if (Object.keys(atom.attrs).length) node.attrs = attrs;
-          const set = this.markSet(marks, info);
-          if (set.length) node.marks = set;
+          const set = setOf(marks);
+          if (set.length) node.marks = set.slice();
           if (push(node)) return;
         }
         // An atom the block does not allow, or with attributes it does not allow: its text.
-        pushText(this.textOf(draft), this.markSet(marks, info));
+        pushText(this.textOf(draft), setOf(marks));
         return;
       }
       // A soft break where the schema has none: a space, as it renders.
-      if (draft.type === SOFT_BREAK && !this.blocks.has(SOFT_BREAK)) return pushText(' ', this.markSet(marks, info));
+      if (draft.type === SOFT_BREAK && !this.blocks.has(SOFT_BREAK)) return pushText(' ', setOf(marks));
       // A block, or an unknown node, inside inline content: its inline content.
       for (const child of draft.content ?? []) visit(child, marks);
     };
-    for (const draft of drafts) visit(draft, []);
+    for (const draft of drafts) visit(draft, NO_MARKS);
     return result;
   }
 

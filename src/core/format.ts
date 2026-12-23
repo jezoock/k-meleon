@@ -3,8 +3,10 @@
 
 import type { Attrs, JsonValue, KmDocument } from './document';
 import type { SyntaxDefinition, Template } from './syntax';
-import { compileSyntax, readSyntax, writeSyntax } from './syntax/index';
+import { SyntaxWriteCache, compileSyntax, readSyntax, writeSyntax, writeSyntaxCached } from './syntax/index';
 import type { SyntaxOptions } from './syntax/index';
+
+export { SyntaxWriteCache };
 import type { CodecContext, TextType } from './text-type';
 import { SchemaDefinitionError, hasPlaceholder, isDangerousTag, isTagName } from './render';
 import { sanitizeDocument } from './sanitize';
@@ -117,4 +119,14 @@ export const checkSchema = (type: TextType): void => {
 export const writeValue = (type: TextType, document: KmDocument, options: ValueOptions = {}): string => {
   if (type.codec?.serialize) return type.codec.serialize(document, codecContext(type, options));
   return serializeSyntax(type, type.syntax ?? {}, document, options);
+};
+
+/**
+ * Writes a document as `writeValue()` does (the same string), writing again only the blocks that `cache` has not seen, by
+ * object: for an editor, which writes its document after each edit and keeps the JSON of the blocks that did not change.
+ * The cache is for one type; the blocks must not be changed once written.
+ */
+export const writeValueCached = (type: TextType, document: KmDocument, cache: SyntaxWriteCache, options: ValueOptions = {}): string => {
+  if (type.codec?.serialize) return writeValue(type, document, options);
+  return writeSyntaxCached(type, type.syntax ?? {}, document, cache) ?? writeValue(type, document, options);
 };

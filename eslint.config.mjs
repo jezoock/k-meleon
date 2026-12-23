@@ -89,8 +89,8 @@ export default defineConfig(
     },
   },
   {
-    // The mobile test of the examples: Node, with callbacks that Playwright runs in the page (`page.evaluate()`).
-    files: ['scripts/test-examples-mobile.mjs'],
+    // The mobile test of the examples and the benchmark: Node, with callbacks that Playwright runs in the page (`page.evaluate()`).
+    files: ['scripts/test-examples-mobile.mjs', 'scripts/bench.mjs'],
     languageOptions: {
       globals: { ...globals.node, ...globals.browser },
     },

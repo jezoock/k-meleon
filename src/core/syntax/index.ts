@@ -11,9 +11,11 @@
 import type { JsonValue, KmDocument, KmElementNode, KmNode, TextType } from '../index';
 import type { SyntaxDefinition } from '../syntax';
 import { TextReader, TextWriter } from './blocks';
+import type { Written } from './blocks';
 import { compileSyntax } from './compile';
 import type { CompiledCommentRule, CompiledSyntax } from './compile';
 import { MarkupReader, MarkupWriter } from './markup';
+import type { ContentState } from './content';
 import type { BlockInfo, Draft } from './model';
 
 import { SyntaxDefinitionError } from './errors';
@@ -205,6 +207,64 @@ export const writeSyntax = (type: TextType, syntax: SyntaxDefinition, document: 
       body = parts.join(separator.write);
     } else body = writer.writeBlocks(blocks, separator, 0);
   }
+  if (compiled.wrapper) body = compiled.wrapper.open.source + body + compiled.wrapper.close.source;
+  return compiled.whitespace.newline === '\n' ? body : body.replace(/\n/g, compiled.whitespace.newline);
+};
+
+/** What `writeSyntaxCached()` keeps of a block: the block fitted, and what it was written as, by the container written before it. */
+interface CachedBlock {
+  /** `null`: the block does not fit on its own (the document is written whole). */
+  fitted: KmElementNode | null;
+  written: Map<string, Written>;
+}
+
+/**
+ * What a writer of documents keeps of the blocks it wrote, for one text type: an editor writes its document after each edit,
+ * and most of its blocks are the same objects as the last time (it keeps the JSON of the blocks that did not change). The
+ * blocks are held weakly.
+ */
+export class SyntaxWriteCache {
+  readonly blocks = new WeakMap<KmNode, CachedBlock>();
+}
+
+/**
+ * Writes a document as `writeSyntax()` does, writing again only the blocks the cache does not have, by object: the same
+ * string. `null` when it cannot be written so (the syntax has comment rules or markup, or a block does not fit on its own,
+ * or not where it is): then `writeSyntax()` writes it.
+ */
+export const writeSyntaxCached = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, cache: SyntaxWriteCache): string | null => {
+  const compiled = compileSyntax(type, syntax);
+  if (compiled.mode === 'markup' || compiled.blocks.some(rule => rule.kind === 'comment')) return null;
+  const { model, separator } = compiled;
+  const writer = new TextWriter(compiled, new TextReader(compiled));
+  const parts: Written[] = [];
+  let state: ContentState | null = model.doc.start;
+  for (const block of document.content ?? []) {
+    let cached = cache.blocks.get(block);
+    if (!cached) {
+      cached = { fitted: model.fitTopBlock(block as Draft), written: new Map() };
+      cache.blocks.set(block, cached);
+    }
+    const { fitted } = cached;
+    state = fitted && state.step(fitted.type);
+    if (!fitted || !state) return null;
+    // A container without items is written with what the block before it left (writeBlock()): not on its own.
+    if (!fitted.content?.length && compiled.blocks.some(rule => rule.kind === 'prefix' && rule.container?.block === fitted.type)) return null;
+    // What a block is written as depends on the container written before it (a list after a list changes its marker).
+    const previous = parts[parts.length - 1] as Written | undefined;
+    const key = previous?.container ? `${compiled.blocks.indexOf(previous.container.rule)}:${previous.container.form}` : '';
+    let written = cached.written.get(key);
+    if (!written) {
+      const part = writer.writePart(fitted, separator, 0, previous);
+      if (!part) return null;
+      cached.written.set(key, (written = part));
+    }
+    parts.push(written);
+  }
+  // A document the content expression needs more blocks for (an empty one): fitting it adds them.
+  const fill = state.fill(model.creatable);
+  if (fill?.length) return null;
+  let body = writer.joinParts(parts, separator, 0);
   if (compiled.wrapper) body = compiled.wrapper.open.source + body + compiled.wrapper.close.source;
   return compiled.whitespace.newline === '\n' ? body : body.replace(/\n/g, compiled.whitespace.newline);
 };

@@ -86,6 +86,7 @@
     "examples": "node scripts/examples.mjs",
     "test:examples": "node scripts/test-examples-mobile.mjs",
     "release:notes": "node scripts/release-notes.mjs",
+    "bench": "node --expose-gc scripts/bench.mjs",
     "check:build": "node --preserve-symlinks --no-experimental-detect-module scripts/check-text-types.mjs",
     "check:package": "node scripts/check-package.mjs",
     "prestart": "node scripts/build-css.mjs --cache",

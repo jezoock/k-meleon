@@ -130,9 +130,9 @@ describe('reading and writing 200 KB of adversarial Markdown', () => {
       const documents = new Map<number, ReturnType<typeof readValue>>();
       const document = (size: number) => documents.get(size) ?? (documents.set(size, readValue(markdown, input(size))).get(size) as ReturnType<typeof readValue>);
       expectLinearTime(document, value => writeValue(markdown, value), SIZE, 'write');
-      // A test of growth, not of speed: a paragraph of 100,000 lines, each a node (soft breaks), takes a few seconds on a busy
-      // machine, past the default of 5.
+      // A test of growth, not of speed: the slowest inputs (100,000 lazy lines) take a few seconds on a busy machine, close to
+      // the default of 5.
     },
-    60_000,
+    20_000,
   );
 });

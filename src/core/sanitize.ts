@@ -64,19 +64,19 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
     return kept.length ? kept : undefined;
   };
 
-  /** A node, or what replaces it (several nodes, or none). Unchanged nodes are returned as they are. */
-  const node = (child: KmNode): KmNode[] => {
+  /** A node, or what replaces it (`null`: nothing). Unchanged nodes are returned as they are. */
+  const node = (child: KmNode): KmNode | null => {
     if (child.type === 'text') {
       const text = child as KmTextNode;
       const marks = marksOf(text.marks);
-      return marks === text.marks ? [child] : [{ type: 'text', text: text.text, ...(marks ? { marks } : {}) }];
+      return marks === text.marks ? child : { type: 'text', text: text.text, ...(marks ? { marks } : {}) };
     }
     const element = child as KmElementNode;
     const marks = marksOf(element.marks);
     const atomNames = table.atoms.get(element.type);
     if (atomNames && unsafe(element.attrs, atomNames)) {
       const text = atomText(schema, element.type, element.attrs);
-      return text ? [{ type: 'text', text, ...(marks ? { marks } : {}) }] : [];
+      return text ? { type: 'text', text, ...(marks ? { marks } : {}) } : null;
     }
     let attrs = element.attrs;
     const blockNames = table.blocks.get(element.type);
@@ -86,23 +86,28 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
       attrs = reset;
     }
     const content = element.content ? many(element.content) : element.content;
-    if (content === element.content && marks === element.marks && attrs === element.attrs) return [child];
+    if (content === element.content && marks === element.marks && attrs === element.attrs) return child;
     const result: KmElementNode = { type: element.type };
     if (attrs) result.attrs = attrs;
     if (content) result.content = content;
     if (marks) result.marks = marks;
-    return [result];
+    return result;
   };
 
+  /** Children, or a copy with what replaces them: the copy is made at the first child that changes (most do not). */
   const many = (children: readonly KmNode[]): KmNode[] => {
-    const result: KmNode[] = [];
-    let changed = false;
-    for (const child of children) {
+    let result: KmNode[] | undefined;
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index];
       const replaced = node(child);
-      if (replaced.length !== 1 || replaced[0] !== child) changed = true;
-      result.push(...replaced);
+      if (replaced === child) {
+        result?.push(child);
+        continue;
+      }
+      result ??= children.slice(0, index);
+      if (replaced) result.push(replaced);
     }
-    return changed ? result : (children as KmNode[]);
+    return result ?? (children as KmNode[]);
   };
 
   const content = document.content ? many(document.content) : document.content;

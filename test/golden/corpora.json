@@ -1,0 +1,149 @@
+{
+  "markdown document 100": {
+    "read": "9d7fbb138e3795f491f03b5d32463f6e",
+    "write": "1f63c1dd35248e246b63b148d9188729"
+  },
+  "markdown document 400": {
+    "read": "408bf4175e3b3bd52e84605b5d66cfce",
+    "write": "db0b795cc6361a2be9a668c715e846bc"
+  },
+  "markdown document 1600": {
+    "read": "5829e08157910a5216838385a30263a2",
+    "write": "28882c3c0617cb10a9c0caff1c2565fb"
+  },
+  "lines 10000": {
+    "read": "792fd20d08be15a7eda8867a45f74d59",
+    "write": "a239bbb0783fc7f46dc9cded13266093"
+  },
+  "lines 40000": {
+    "read": "bda7c7969c033478ca9e45688e7d55e6",
+    "write": "f888f1771b42722d80eac36c808acb87"
+  },
+  "lines 160000": {
+    "read": "70289c6b4718a9307fc3905cb4f73b16",
+    "write": "29f2c6bfede99f744f4b61bbe1874160"
+  },
+  "paragraphs 10000": {
+    "read": "84a47ea9605dab8f44282d8ff0b334db",
+    "write": "c33502d90a55c551e182d4afaf0a56d4"
+  },
+  "paragraphs 40000": {
+    "read": "5a6f2f39855783fce09d0a8515eab642",
+    "write": "4871f513a555d177a4c977e47ba67bcf"
+  },
+  "paragraphs 160000": {
+    "read": "83edfee1dbb8ebda19ea5c659bf3a71f",
+    "write": "dedd6f1b36f878f48844c02b94be7144"
+  },
+  "lazy quote 10000": {
+    "read": "8ee671ddf9ae2fb817ea9b2d9758950c",
+    "write": "cb5b778a76e6caff2172ad60ed8c153b"
+  },
+  "lazy quote 40000": {
+    "read": "9d92bdc72175e5c78b59dc1ea8c3153d",
+    "write": "a33b2cffbb28c81244c788223ebac034"
+  },
+  "lazy quote 160000": {
+    "read": "6240921e9f1940785dea177fcabc9065",
+    "write": "a849635fb3a223f584f6e2ce975845c5"
+  },
+  "emails 10000": {
+    "read": "f16350cdbf811923d9dee0f50afa8500",
+    "write": "14cc0d2d02c301556a48e15d7511efc8"
+  },
+  "emails 40000": {
+    "read": "5ce133ae28c8f156e557b4b94910e613",
+    "write": "b2db33b0b82784c3610a909f5a222cbc"
+  },
+  "emails 160000": {
+    "read": "657d5ba6de3e1bac6751225861730aa3",
+    "write": "e972c388e8668a682248f2a6b82df3fb"
+  },
+  "soft breaks 10000": {
+    "read": "7081d60936a61cd16f6de3e13cf1131a",
+    "write": "2380f75deb42ebd900ad7033b384bc08"
+  },
+  "soft breaks 40000": {
+    "read": "9194f5f57177f29e06071d7225e9a4ab",
+    "write": "a598db9ecd2e358e86ec355162c862c1"
+  },
+  "soft breaks 160000": {
+    "read": "e89eec88d143b129e86c9ef60e31039b",
+    "write": "c87a8881cd32c5405968809368ac3060"
+  },
+  "nested loose lists 10000": {
+    "read": "07da95fe46a60f999c9707dd8bdb563e",
+    "write": "70d9a57796d7edbb8909821ace139aa3"
+  },
+  "nested loose lists 40000": {
+    "read": "2b1afd3ae4bacd4670a93458234eb492",
+    "write": "2a66892e80a6f864d5e631eeb49bf2c9"
+  },
+  "nested loose lists 160000": {
+    "read": "01979b0b22ccc243a5ecfad0941fdaeb",
+    "write": "58546312d02f9b429585ef6bc01c4606"
+  },
+  "plain text 10000": {
+    "read": "9c66056ec67465b3d736f1fcce5d28ed",
+    "write": "4ce049cec78e5a085cf71cc1e724b150"
+  },
+  "plain text 40000": {
+    "read": "a25cdac72e53fae668bf270bff1ec41c",
+    "write": "3caaef4d1bcd3ecbca69b9753c64ff96"
+  },
+  "plain text 160000": {
+    "read": "5b380e89f086db7edc857bd2009105cb",
+    "write": "a50b1dcbfcfc20b1a78959f1d16d05cd"
+  },
+  "bbcode thread 100": {
+    "read": "14f2144d8143f2d0895b20fbb47fb71a",
+    "write": "1fda10f289b2c61186e63a082cc57176"
+  },
+  "bbcode thread 400": {
+    "read": "0138fbf1644649ef5048b9bfa97b5128",
+    "write": "0657a126aac24e0ade80fcc1b5672e65"
+  },
+  "bbcode thread 1600": {
+    "read": "43fabab3a515637bd581d303d0f978d3",
+    "write": "7acb3d317e976d39f3503448242cdb7c"
+  },
+  "wiki article 100": {
+    "read": "f5ee9daa943c3f50cfe3a87c5ef19579",
+    "write": "7ebdb03b742be56e292dfab8619ae203"
+  },
+  "wiki article 400": {
+    "read": "542b1d5b39588b380604f44784ba95c3",
+    "write": "7529ac649b347a3d13593033dc572eac"
+  },
+  "wiki article 1600": {
+    "read": "dbdf50547a6537e7828aeb5bf0386433",
+    "write": "f32737be5195cd6b2cc70bdceff71658"
+  },
+  "wiki unclosed [http 12500": {
+    "read": "81a70a3ec136fdd72597b29968bc8b26",
+    "write": "12194e11ed23ff1f6a63bf309d147aa2"
+  },
+  "wiki unclosed [http 50000": {
+    "read": "0c740c019aa53088ef8d41b13ed702ef",
+    "write": "a3b5a6cbb9ecef7ff9b76c5c48151429"
+  },
+  "wiki unclosed [http 200000": {
+    "read": "87f9465c83ecf9d3df293af097d402b2",
+    "write": "7c3247f52af07934259f4ba6ae3e01a2"
+  },
+  "screenplay 30": {
+    "read": "d77a4d8568a9b91156716ea3e9da1409",
+    "write": "9520976bb0f1358b4b9a977ab7638058",
+    "pages": "d54e5de640fc691efb02f308f927aa74"
+  },
+  "screenplay 120": {
+    "read": "ef5fb10a94a19980a8df581f3b2c084f",
+    "write": "9eba61e5131acc0b1c7f14e14e68032b",
+    "pages": "9a0fd40db16bcee236b2896ae8b700d8"
+  },
+  "screenplay 480": {
+    "read": "e682fb9c2ccc7914ce72860f6a447da2",
+    "write": "26b7151b30b05479e5f971ee8fd68ea2",
+    "pages": "58aa2e8c9bc108dd1641c922b914321b"
+  }
+}
