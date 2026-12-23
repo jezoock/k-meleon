@@ -5,7 +5,7 @@
 import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
-import { attrValueProblem } from '../core/attrs';
+import { attrSpecsOf, attrValueProblem, firstToken, withTokens } from '../core/attrs';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
@@ -60,7 +60,8 @@ const blockRenderings: Record<string, DefaultRendering> = {
   },
   listItem: { toDOM: listItemDOM, parse: [{ tag: 'li', getAttrs: checkedOf }] },
   codeBlock: {
-    toDOM: attrs => ['pre', ['code', attrs.language ? { class: `language-${attrs.language}` } : {}, 0]],
+    // The language is a token (`attrSpecsOf()`), and is checked again where it becomes a class (defence in depth).
+    toDOM: attrs => ['pre', ['code', firstToken(attrs.language) ? { class: `language-${firstToken(attrs.language)}` } : {}, 0]],
     // The language comes back from `<pre><code class="language-js">`, as the copy writes it.
     parse: [
       {
@@ -236,17 +237,20 @@ const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSp
 
 /**
  * Parse rules that read nothing unsafe: a rule whose attributes (read from the DOM) do not pass the attribute specs does not
- * apply, as for ProseMirror a `getAttrs` that returns `false` (a link with a `javascript:` URL is read as its text).
+ * apply, as for ProseMirror a `getAttrs` that returns `false` (a link with a `javascript:` URL is read as its text). A token
+ * is cut to its first one.
  */
 const guardParse = <R extends ParseRule>(rules: readonly R[], specs: AttrSpecs): R[] => {
   const urls = Object.entries(specs ?? {}).flatMap(([name, spec]) => (spec.format === 'url' ? [name] : []));
+  const tokens = Object.values(specs ?? {}).some(spec => spec.format === 'token');
   return rules.map(rule => {
     const getAttrs = (rule as { getAttrs?: (node: HTMLElement) => Attrs | false | null }).getAttrs;
-    if (!getAttrs || !urls.length) return rule;
+    if (!getAttrs || !(urls.length || tokens)) return rule;
     return {
       ...rule,
       getAttrs: (node: HTMLElement) => {
-        const attrs = getAttrs(node);
+        const read = getAttrs(node);
+        const attrs = read && withTokens(specs, read);
         return attrs && urls.some(name => attrs[name] !== undefined && attrs[name] !== null && !isSafeUrl(attrs[name])) ? false : attrs;
       },
     } as R;
@@ -257,15 +261,18 @@ const guardParse = <R extends ParseRule>(rules: readonly R[], specs: AttrSpecs):
 const allowedMarks = (marks: BlockSpec['marks']): string | undefined => (marks === 'none' ? '' : marks === 'all' || marks === undefined ? undefined : marks.join(' '));
 
 const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
+  const attrs = attrSpecsOf('blocks', name, spec.attrs);
   // A code block holds raw text: no atoms, its line ends are text (a hard break becomes one when a block becomes code).
   const content = spec.content ?? (spec.code ? 'text*' : 'inline*');
   const leaf = content === '';
   const render = rendering('block', name, spec.render, leaf);
   const node: NodeSpec = {
     group: ['block', ...(spec.groups ?? [])].join(' '),
-    attrs: compileAttrs(spec.attrs),
+    attrs: compileAttrs(attrs),
+    // The specs, for what gives attributes to a node: `toEngineDocument()` and the input rules make its tokens.
+    kmAttrs: attrs,
     toDOM: (node: Node) => render.toDOM(node.attrs),
-    parseDOM: guardParse(render.parse, spec.attrs) as TagParseRule[],
+    parseDOM: guardParse(render.parse, attrs) as TagParseRule[],
   };
   if (!leaf) node.content = content;
   const marks = spec.code ? '' : allowedMarks(spec.marks);
@@ -280,6 +287,7 @@ const compileMark = (name: string, spec: MarkSpec): PmMarkSpec => {
   const render = rendering('mark', name, spec.render, false);
   return {
     attrs: compileAttrs(spec.attrs),
+    kmAttrs: spec.attrs,
     // A mark excludes itself, and the marks it names.
     excludes: spec.excludes === 'all' ? '_' : [name, ...(spec.excludes ?? [])].join(' '),
     inclusive: spec.inclusive ?? true,
@@ -299,6 +307,7 @@ const compileAtom = (name: string, spec: NonNullable<TextTypeSchema['atoms']>[st
     // The arrow keys go over a soft break as over a line end of text: it is never selected as a thing of its own.
     selectable: name !== SOFT_BREAK,
     attrs: compileAttrs(spec.attrs),
+    kmAttrs: spec.attrs,
     toDOM: (node: Node) => render.toDOM(node.attrs),
     parseDOM: guardParse(render.parse, spec.attrs) as TagParseRule[],
     leafText: (node: Node) => (spec.text === undefined ? '' : fillTemplate(spec.text, node.attrs as Attrs)),

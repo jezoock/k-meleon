@@ -5,12 +5,12 @@
 An advanced text editor, built as web components with [Stencil](https://stenciljs.com) and the [dot-stash](https://github.com/jezoock/dot-stash) UI library, to embed in any web application, mobile or desktop.
 
 - **Plain text first**: the editor handles plain text; every other kind of text is a plugin, a _text type_.
-- **Text types**: plain text and Markdown (V1), the screenplay (V2), a block builder (V3), autocompletion from linked data (V4). Basic HTML, RTF and code are on hold, and come later.
+- **Text types**: plain text and Markdown (V1), the screenplay (V2), a block builder (V3), autocompletion from linked data (V4), and basic HTML. RTF and code are on hold, and come later.
 - **Your own text types**: a text type describes its syntax with rules (delimiters such as `**bold**`, opening and closing tags such as `<b>bold</b>`, line prefixes such as `# `), which the editor reads and writes.
 
 ## Status
 
-Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, and the screenplay type (KM-20), with full Fountain and printing (KM-21). The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, the screenplay type (KM-20), with full Fountain and printing (KM-21), and the basic HTML type (KM-12). The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 ## Website
 
@@ -56,7 +56,7 @@ npm run build
 
 ## Usage
 
-`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; the package ships `plain` (the default: the text, one paragraph per line), `markdown` ([CommonMark and strikethrough](docs/types/markdown.md), with input rules while typing and a paste that reads Google Docs and Word) and `screenplay` ([a screenplay whose value is Fountain](docs/types/screenplay.md), with the Enter and Tab flow of screenwriting software, and print on A4 or US Letter with `print()`). [Text types](#text-types) says how to add others.
+`<km-editor>` is a custom element. Its `value` is a string in the syntax of its text type; the package ships `plain` (the default: the text, one paragraph per line), `markdown` ([CommonMark and strikethrough](docs/types/markdown.md), with input rules while typing and a paste that reads Google Docs and Word), `html` ([a fragment of basic HTML](docs/types/html.md), safe by construction) and `screenplay` ([a screenplay whose value is Fountain](docs/types/screenplay.md), with the Enter and Tab flow of screenwriting software, and print on A4 or US Letter with `print()`). [Text types](#text-types) says how to add others.
 
 ```html
 <km-editor value="Hello"></km-editor>
@@ -162,7 +162,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 
 **One entry point per text type**: `k-meleon/types/<name>` (`k-meleon/types/plain`) gives the type as its default export and as a named export (`plain`), and imports only the core. Importing it registers nothing: the application calls `registerTextType()`, so a bundler includes only the types it registers. They are built by `npm run build` into `dist/text-types/`.
 
-**What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. The built-in types are `plain`, `markdown` ([docs/types/markdown.md](docs/types/markdown.md)) and `screenplay` ([docs/types/screenplay.md](docs/types/screenplay.md)); HTML, RTF and code (on hold) arrive with their tasks, one line each in `src/built-in-types.ts`.
+**What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. The built-in types are `plain`, `markdown` ([docs/types/markdown.md](docs/types/markdown.md)), `html` ([docs/types/html.md](docs/types/html.md)) and `screenplay` ([docs/types/screenplay.md](docs/types/screenplay.md)); RTF and code (on hold) arrive with their tasks, one line each in `src/built-in-types.ts`.
 
 ### With a script tag
 

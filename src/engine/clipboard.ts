@@ -14,7 +14,7 @@ import { isSafeUrl } from '../core/url';
 import { KEEP_CASE } from './behaviors';
 import { clipboardSerializer } from './copy';
 import { toEngineDocument } from './document';
-import { cleanPastedHtml } from './paste';
+import { cleanPastedHtml, cleanPastedSource } from './paste';
 
 /** The default of a type without a clipboard spec: its rich content as HTML, else its text. */
 const DEFAULT_READ: readonly { format: string; as: ClipboardContent }[] = [
@@ -103,6 +103,15 @@ const isBareText = (source: string, text: string): boolean => {
   if (at < 0) return false;
   const prefix = source.slice(0, at).trimStart();
   return BLOCK_PREFIX.test(prefix) && BLOCK_SUFFIX.test(source.slice(at + bare.length).trimEnd()) && !(prefix && STARTS_AS_MARK.test(bare));
+};
+
+/**
+ * Whether the source of a type is HTML that pasted HTML can be cleaned as: tag rules read as HTML, and no comment rules,
+ * whose comments are the content.
+ */
+const isHtmlSource = (type: TextType): boolean => {
+  const blocks = type.syntax?.blocks ?? [];
+  return (type.syntax?.markup ?? 'html') === 'html' && blocks.some(rule => rule.kind === 'tag') && !blocks.some(rule => rule.kind === 'comment');
 };
 
 /** The plugin of a text type's clipboard. */
@@ -202,7 +211,9 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
         let document: KmDocument | undefined;
         const entry = data && read.find(({ format }) => data.types.includes(format));
         if (entry && data) {
-          const text = data.getData(entry.format);
+          let text = data.getData(entry.format);
+          // Pasted HTML read with the syntax of an HTML type: what word processors write as styles becomes its tags.
+          if (entry.format === 'text/html' && entry.as === 'source' && isHtmlSource(type)) text = cleanPastedSource(text);
           document = entry.format === 'text/plain' ? readPlainText(text) : pasted(type, entry.as, text, resolveType);
           if (!document) return false;
         } else if (readsHtml) {

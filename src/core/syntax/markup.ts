@@ -3,8 +3,12 @@
 // tolerant parser of `markup-parser.ts` (Node, workers); XML always by that parser, which does not stop at the first
 // error as `DOMParser` does. Both give the same tree for what the writer writes. The tree is then read by the rules:
 // elements that match a block rule are blocks, those that match a mark or atom rule are inline content, others are
-// unwrapped (block-level HTML elements end the paragraph around them; `script`, `style` and the like are dropped).
+// unwrapped (block-level HTML elements end the paragraph around them; `script`, `style` and the like are dropped with
+// their content). Safety does not depend on the parser: what is written comes from the document, which has only what the
+// rules read, never from the source; its URLs are checked where documents enter (core/sanitize.ts).
 
+import { firstToken } from '../attrs';
+import { listStart } from '../list-start';
 import type { Attrs, JsonValue, KmElementNode, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledAttrMapping, CompiledSyntax, CompiledTagAtomRule, CompiledTagBlockRule, CompiledTagMarkRule } from './compile';
 import type { BlockInfo, Draft } from './model';
@@ -16,6 +20,13 @@ const MARKUP_DEPTH = 256;
 
 /** Elements whose content is never text of the document. */
 const SKIPPED = new Set(['script', 'style', 'template', 'head', 'title', 'meta', 'link', 'noscript', 'iframe', 'object', 'svg', 'math', 'textarea', 'select', 'button']);
+/**
+ * The same, in HTML only (in XML, these names are the application's). Void elements (`input`, `embed`, `base`, `frame`) need
+ * no place here: they have no content, and are nothing where no rule reads them.
+ */
+const SKIPPED_IN_HTML = new Set(['applet', 'datalist', 'frameset', 'noembed', 'noframes', 'optgroup', 'option', 'plaintext', 'xmp']);
+
+const isSkippedInHtml = (name: string) => SKIPPED.has(name) || SKIPPED_IN_HTML.has(name);
 
 /** HTML elements that are blocks: an unknown one ends the paragraph before and after it. */
 const HTML_BLOCKS = new Set([
@@ -65,6 +76,20 @@ const HTML_BLOCKS = new Set([
   'ul',
 ]);
 
+/** The text of an element of the DOM, but that of the elements that are not content (iterative: no depth limit). */
+const domText = (element: Element): string => {
+  let out = '';
+  const pending: Node[] = [element];
+  while (pending.length) {
+    const node = pending.pop() as Node;
+    if (node.nodeType === 3) out += (node as Text).data;
+    else if (node.nodeType === 1 && !isSkippedInHtml(node.nodeName.toLowerCase())) {
+      for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]);
+    }
+  }
+  return out;
+};
+
 /** Converts DOM nodes to the tree the readers use; deeper than the limit, an element is its text. */
 const fromDom = (nodes: NodeListOf<ChildNode>, depth: number): MarkupNode[] => {
   const out: MarkupNode[] = [];
@@ -74,7 +99,7 @@ const fromDom = (nodes: NodeListOf<ChildNode>, depth: number): MarkupNode[] => {
       const element = node as Element;
       const name = element.nodeName.toLowerCase();
       if (depth >= MARKUP_DEPTH) {
-        out.push({ kind: 'text', text: element.textContent ?? '' });
+        out.push({ kind: 'text', text: domText(element) });
         return;
       }
       const attrs: Record<string, string> = {};
@@ -168,6 +193,11 @@ export class MarkupReader {
 
   private isBreak = (draft: Draft) => !!this.syntax.model.atoms.get(draft.type) && this.syntax.model.textOf(draft) === '\n';
 
+  /** Whether an element is dropped with its content. */
+  private skipped = (name: string): boolean => (this.syntax.markup === 'html' ? isSkippedInHtml(name) : SKIPPED.has(name));
+
+  private text = (element: MarkupElement): string => textContent(element, this.skipped);
+
   private inlineContent(drafts: Draft[]): Draft[] {
     return this.syntax.whitespace.collapse ? collapseInline(drafts, this.isBreak) : drafts;
   }
@@ -188,14 +218,14 @@ export class MarkupReader {
         run.push({ type: 'text', text: node.text });
         continue;
       }
-      if (SKIPPED.has(node.name)) continue;
+      if (this.skipped(node.name)) continue;
       const block = depth < this.syntax.maxDepth ? this.block(node, depth) : null;
       if (block) {
         flush();
         out.push(block);
       } else if (this.syntax.markup === 'xml' || HTML_BLOCKS.has(node.name) || depth >= this.syntax.maxDepth) {
         if (depth >= MARKUP_DEPTH || node.name === 'br') {
-          run.push({ type: 'text', text: textContent(node) });
+          run.push({ type: 'text', text: this.text(node) });
           continue;
         }
         // An element that is not a block of the syntax: its content, between the blocks around it.
@@ -226,7 +256,7 @@ export class MarkupReader {
       let content = element;
       if (rule.inner) {
         const inner = element.children.find((child): child is MarkupElement => child.kind === 'element' && child.name === rule.inner?.tag.toLowerCase());
-        const significant = element.children.filter(child => child.kind === 'element' || child.text.trim());
+        const significant = element.children.filter(child => (child.kind === 'element' ? !this.skipped(child.name) : child.text.trim()));
         if (inner && significant.length === 1) {
           content = inner;
           for (const mapping of rule.inner.attrMap) {
@@ -238,14 +268,35 @@ export class MarkupReader {
       const info = this.syntax.model.blocks.get(rule.block) as BlockInfo;
       if (!this.syntax.model.validAttrs(info.attrs, values)) continue;
       const attrs: Record<string, JsonValue> = { ...rule.attrs, ...values };
-      if (rule.content === 'blocks') return { type: rule.block, attrs, content: this.blocks(content.children, depth + 1) };
+      if (rule.content === 'blocks') {
+        const task = rule.checkbox ? this.takeCheckbox(content.children, true) : null;
+        if (task) attrs[rule.checkbox as string] = task.checked;
+        return { type: rule.block, attrs, content: this.blocks(task?.children ?? content.children, depth + 1) };
+      }
       if (rule.content === 'raw' || info.code) {
-        const text = textContent(content);
+        const text = this.text(content);
         return { type: rule.block, attrs, content: text ? [{ type: 'text', text }] : [] };
       }
       return { type: rule.block, attrs, content: info.content ? this.inlineContent(this.inline(content.children, [], depth + 1)) : [] };
     }
     return null;
+  }
+
+  /**
+   * The checkbox of a task list item: the first content of the element (`inside`: or of its first element of the default
+   * block, as GFM renders a loose list), and the content without it. `null` without one.
+   */
+  private takeCheckbox(children: MarkupNode[], inside: boolean): { checked: boolean; children: MarkupNode[] } | null {
+    const at = children.findIndex(child => (child.kind === 'element' ? !this.skipped(child.name) : /\S/.test(child.text)));
+    const first = children[at];
+    if (first?.kind !== 'element') return null;
+    if (first.name === 'input') {
+      if (first.attrs.type?.toLowerCase() !== 'checkbox') return null;
+      return { checked: Object.prototype.hasOwnProperty.call(first.attrs, 'checked'), children: children.filter(child => child !== first) };
+    }
+    const isDefault = this.blockRules.some(rule => rule.block === this.syntax.defaultBlock && rule.names.some(name => name.regex.test(first.name)));
+    const task = inside && isDefault ? this.takeCheckbox(first.children, false) : null;
+    return task && { checked: task.checked, children: children.map(child => (child === first ? { ...first, children: task.children } : child)) };
   }
 
   /** Inline content: text and atoms, with the marks of the elements around them. */
@@ -256,9 +307,9 @@ export class MarkupReader {
         out.push({ type: 'text', text: node.text, marks });
         continue;
       }
-      if (SKIPPED.has(node.name)) continue;
+      if (this.skipped(node.name)) continue;
       if (depth >= MARKUP_DEPTH) {
-        out.push({ type: 'text', text: textContent(node), marks });
+        out.push({ type: 'text', text: this.text(node), marks });
         continue;
       }
       const atom = this.atom(node);
@@ -300,7 +351,7 @@ export class MarkupReader {
         const value = mappedValue(element, mapping);
         if (value !== undefined) values[mapping.attr] = value;
       }
-      if (rule.text) values[rule.text] = textContent(element);
+      if (rule.text) values[rule.text] = this.text(element);
       const info = this.syntax.model.atoms.get(rule.atom);
       if (!info || !this.syntax.model.validAttrs(info.attrs, values)) continue;
       const attrs = this.syntax.model.attrs(info.attrs, { ...rule.attrs, ...values });
@@ -332,7 +383,9 @@ export class MarkupWriter {
       if (value === undefined || value === null) continue;
       const spec = specs[attr];
       if (spec && 'default' in spec && JSON.stringify(spec.default) === JSON.stringify(value)) continue;
-      out += this.attribute(name, prefix + (typeof value === 'object' ? JSON.stringify(value) : String(value)));
+      // The document is fitted before it is written: a token is one already, and is checked again where it becomes markup.
+      const written = spec?.format === 'token' ? firstToken(value) : typeof value === 'object' ? JSON.stringify(value) : String(value);
+      if (written !== undefined) out += this.attribute(name, prefix + written);
     }
     return out;
   }
@@ -400,7 +453,9 @@ export class MarkupWriter {
     return this.writeInline(content);
   }
 
-  private element(rule: CompiledTagBlockRule, tag: string, node: KmElementNode, info: BlockInfo, depth: number): string {
+  private element(rule: CompiledTagBlockRule, tag: string, block: KmElementNode, info: BlockInfo, depth: number): string {
+    // An ordered list starts where the rich view and the other syntaxes show it: within `listStart()`'s bounds.
+    const node = block.type === 'orderedList' && block.attrs?.start !== undefined ? { ...block, attrs: { ...block.attrs, start: listStart(block.attrs.start) } } : block;
     let open = `<${tag}${this.attributes(rule.attrMap, node.attrs, info.attrs)}>`;
     let close = `</${tag}>`;
     if (rule.inner) {
@@ -411,6 +466,17 @@ export class MarkupWriter {
     if (rule.content === 'blocks') {
       const separator = this.syntax.separator.write;
       const parts = this.writeParts(children, depth + 1);
+      const checked = rule.checkbox ? node.attrs?.[rule.checkbox] : undefined;
+      if (typeof checked === 'boolean') {
+        const box = `<input type="checkbox"${checked ? ' checked' : ''} disabled>`;
+        const first = parts[0];
+        // In the first paragraph, before its text (as GFM renders it); before the other blocks.
+        const end = first?.node.type === this.syntax.defaultBlock && first.written.startsWith('<') ? first.written.indexOf('>') + 1 : 0;
+        if (end) {
+          const rest = first.written.slice(end);
+          first.written = `${first.written.slice(0, end)}${box}${rest.startsWith('</') ? '' : ' '}${rest}`;
+        } else open += box;
+      }
       // A single textblock, on the line of the element (what it holds without a rule is read as what that holds).
       if (parts.length === 1 && this.syntax.model.blocks.get(parts[0].node.type)?.textblock) return open + parts[0].written + close;
       return open + separator + parts.map(part => part.written).join(separator) + separator + close;

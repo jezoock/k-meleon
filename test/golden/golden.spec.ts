@@ -12,6 +12,7 @@ import { bbcode } from '../../examples/text-types/bbcode';
 import { wiki } from '../../examples/text-types/wiki';
 import type { KmDocument, KmMark, KmNode, TextType } from '../../src/core';
 import { readValue, writeValue } from '../../src/core/format';
+import { html as htmlType } from '../../src/types/html';
 import { markdown } from '../../src/types/markdown';
 import { plain } from '../../src/types/plain';
 import { screenplay } from '../../src/types/screenplay';
@@ -215,6 +216,27 @@ const HTML_TOKENS = [
   '</pre>',
   '<!-- c -->',
 ];
+/** What the HTML type (KM-12) has beyond the tokens of the fixture. */
+const HTML_TYPE_TOKENS = [
+  ...HTML_TOKENS,
+  '<u>',
+  '</u>',
+  '<s>',
+  '<code>',
+  '</code>',
+  '<blockquote>',
+  '<ol start="3">',
+  '</ol>',
+  '<img src="i.png" alt="A">',
+  '<img src="javascript:x" alt="B">',
+  '<a href="javascript:x">',
+  '<hr>',
+  '<input type="checkbox" checked>',
+  '<pre><code class="language-js">',
+  '<div>',
+  '<script>',
+  '</script>',
+];
 const RTF_TOKENS = ['a', ' ', '\\par ', '\\b ', '\\b0 ', '\\i ', '\\i0 ', '{', '}', '\\\\', '\\{', '\\u233?', '\\line '];
 
 /** Random Markdown documents: blocks and inline content of the schema, with marks, as an editor could make them. */
@@ -351,6 +373,10 @@ const inputs = (): Record<string, Input[]> => {
   add(
     'html random',
     strings(7, 400, HTML_TOKENS).map(source => ({ type: html, source })),
+  );
+  add(
+    'html type random',
+    strings(9, 400, HTML_TYPE_TOKENS).map(source => ({ type: htmlType, source })),
   );
   add(
     'rtf random',

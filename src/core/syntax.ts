@@ -215,6 +215,12 @@ export interface TagBlockRule extends RuleBase {
   inner?: { tag: string; attrMap?: Readonly<Record<string, AttrMapping>> };
   /** Default `'inline'`. */
   content?: ContentMode;
+  /**
+   * With block content, in HTML: a checkbox of a task list item, as GFM renders one. `attr` is a boolean attribute of the
+   * block, `null` by default (no checkbox). An `<input type="checkbox">` that starts the element, or its first element of
+   * the default block, sets it (`true` with `checked`); it is written `<input type="checkbox" disabled>` there.
+   */
+  checkbox?: { attr: string };
 }
 
 /** A block between a literal opening and closing text: BBCode `[quote]…[/quote]`, RTF `{\pard …\par}`. */

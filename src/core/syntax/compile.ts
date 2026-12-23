@@ -176,6 +176,8 @@ export interface CompiledTagBlockRule extends CompiledRuleBase {
   attrMap: CompiledAttrMapping[];
   inner?: { tag: string; attrMap: CompiledAttrMapping[] };
   content: 'inline' | 'blocks' | 'raw';
+  /** The attribute of the checkbox of a task list item. */
+  checkbox?: string;
 }
 
 export type CompiledBlockRule =
@@ -626,6 +628,12 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
         const innerMap = compileAttrMap(rule.inner?.attrMap);
         checkMapped(innerMap, known, where);
         const names = [rule.tag, ...(rule.alternatives ?? [])].map(tag => tagName(tag, known, markup, fail));
+        if (rule.checkbox) {
+          const { attr } = rule.checkbox;
+          if (markup !== 'html' || content !== 'blocks') fail('checkbox needs block content, in HTML');
+          const spec = info.attrs[attr];
+          if (spec?.type !== 'boolean' || spec.default !== null) fail(`the checkbox attribute "${attr}" must be a boolean attribute of "${rule.block}" whose default is null`);
+        }
         return {
           ...base,
           kind: 'tag',
@@ -636,6 +644,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
           attrMap,
           inner: rule.inner && { tag: rule.inner.tag, attrMap: innerMap },
           content,
+          checkbox: rule.checkbox?.attr,
         };
       }
       default:

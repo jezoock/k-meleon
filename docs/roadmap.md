@@ -74,13 +74,20 @@ Dans l'ordre de réalisation.
 | KM-27 | Tests navigateur sous Firefox et WebKit en CI, impression et émulation iPhone comprises                                                                                                                                                                       | fait ([#26](https://github.com/jezoock/k-meleon/pull/26)) |
 | KM-28 | Release 0.2.1                                                                                                                                                                                                                                                 | fait ([#27](https://github.com/jezoock/k-meleon/pull/27)) |
 
+## Reprises
+
+Tâches reprises de la section « En attente ».
+
+| ID    | Livrable                                                                                                     | Statut                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`) | fait ([#28](https://github.com/jezoock/k-meleon/pull/28)) |
+
 ## En attente
 
 Mises en attente le 21 décembre 2026, pour se concentrer sur le script et l'existant ; elles seront replanifiées plus tard.
 
 | ID    | Livrable                                                                                                                            |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`)                        |
 | KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode ; presse-papiers RTF    |
 | KM-22 | Type Code basique : chasse fixe, Tab et Maj+Tab, indentation automatique, numéros de ligne, coloration simple (JS, JSON, HTML, CSS) |
 

@@ -3,8 +3,9 @@
 // dropped, its text kept where it can be, and each loss is reported.
 
 import { Fragment, Mark, Node, Schema } from 'prosemirror-model';
-import type { NodeType } from 'prosemirror-model';
-import type { ContentLoss, KmDocument, KmElementNode, KmMark, KmNode } from '../core';
+import type { MarkType, NodeType } from 'prosemirror-model';
+import type { Attrs, ContentLoss, KmDocument, KmElementNode, KmMark, KmNode } from '../core';
+import { withTokens } from '../core/attrs';
 import { fillTemplate } from '../core/format';
 import { SOFT_BREAK } from '../core/vocabulary';
 import { splitLines } from './lines';
@@ -24,6 +25,15 @@ class Losses {
     return [...this.counts.values()];
   }
 }
+
+/** The attributes of a node or mark of a document given, with its tokens cut as the schema wants them: what is cut is a loss. */
+const attrsFor = (type: NodeType | MarkType, attrs: Attrs | undefined, losses: Losses): Attrs | null => {
+  const result = withTokens(type.spec.kmAttrs as Parameters<typeof withTokens>[0], attrs);
+  if (result && result !== attrs) {
+    for (const name of Object.keys(attrs as Attrs)) if (result[name] !== (attrs as Attrs)[name]) losses.add('attr', `${type.name}.${name}`);
+  }
+  return result ?? null;
+};
 
 /** The plain text of a JSON node: its text, else the text of an atom (its `text` template: an image's alt text), else its `label` (an entity). */
 const textOf = (schema: Schema, node: KmNode): string => {
@@ -47,7 +57,7 @@ const convertMarks = (schema: Schema, marks: readonly KmMark[] | undefined, pare
       continue;
     }
     try {
-      result = type.create(json.attrs ?? null).addToSet(result);
+      result = type.create(attrsFor(type, json.attrs, losses)).addToSet(result);
     } catch {
       losses.add('mark', json.type);
     }
@@ -67,7 +77,7 @@ const convertInline = (schema: Schema, nodes: readonly KmNode[] | undefined, par
     const type = schema.nodes[json.type];
     if (type?.isInline && !type.isText) {
       try {
-        result.push(type.create((json as KmElementNode).attrs ?? null, null, convertMarks(schema, json.marks, parent, losses)));
+        result.push(type.create(attrsFor(type, (json as KmElementNode).attrs, losses), null, convertMarks(schema, json.marks, parent, losses)));
         continue;
       } catch {
         // An atom with attributes it does not allow: lost, as an unknown one.
@@ -128,7 +138,7 @@ const convertBlock = (schema: Schema, json: KmNode, losses: Losses): Node[] => {
             (element.content ?? []).flatMap(child => convertBlock(schema, child, losses)),
             losses,
           );
-      const node = type.createAndFill(element.attrs ?? null, Fragment.from(content));
+      const node = type.createAndFill(attrsFor(type, element.attrs, losses), Fragment.from(content));
       if (node) return [node];
     } catch {
       // Attributes it does not allow: as an unknown block.
