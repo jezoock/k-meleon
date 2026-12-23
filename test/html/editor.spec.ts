@@ -113,3 +113,14 @@ describe('the HTML type in the editor', () => {
     expect(editor.getValue()).toBe('<p><strong>a</strong></p>');
   });
 });
+
+describe('the value of the HTML type before an edit', () => {
+  // ADR 0002: `value` is the string it was set to until the first edit; docs/types/html.md says how to get it written.
+  it('is the string it was set to, and is written from the document once set as one', () => {
+    const source = '<p onclick="x">a</p><script>x</script>';
+    const editor = new EditorEngine({ textType: html, value: source });
+    expect(editor.getValue()).toBe(source);
+    editor.setDocument(editor.getDocument());
+    expect(editor.getValue()).toBe('<p>a</p>');
+  });
+});

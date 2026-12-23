@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- The HTML text type, `k-meleon/types/html`, built in the lazy build (`type="html"`): basic HTML with the features of the Markdown type, task lists included, and underline; safe by construction, with an allow-list of elements and attributes and the URL policy of every type ([docs/types/html.md](docs/types/html.md), KM-12). Note that `value` stays the string it was set to until the first edit, as for every type.
+- `checkbox` on `tag` block rules of the declarative syntax (KM-12, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
+
+### Changed
+
+- In HTML, the syntax engine drops `applet`, `datalist`, `frameset`, `noembed`, `noframes`, `optgroup`, `option`, `plaintext` and `xmp` with their content, and its own parser (where there is no `DOMParser`) follows the browser on broken markup, comments, raw text, attribute values and character references (KM-12).
+- Pasted HTML that a type reads with its HTML syntax is cleaned first, and the bold, italic, strikethrough and underline of word processors become their tags (KM-12).
+
 ## [0.2.1] - 2026-12-23
 
 A follow-up to the screenplay release. Markdown keeps what it reads: soft line breaks, loose lists, email autolinks and GFM task lists with checkboxes. The screenplay gets its finishing touches for copy, paste, capitals and pages. The editor answers about fifteen times faster on a large Markdown document, and the browser tests run in Firefox and WebKit as well as Chromium.

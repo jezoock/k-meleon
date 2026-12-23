@@ -1,5 +1,5 @@
-// A subset of basic HTML: the same features as the Markdown subset, written with tags. Read with the platform's HTML
-// parser (`markup: 'html'`); KM-12 adds the sanitising (scripts, `on*` attributes, `javascript:` links). Data only.
+// A small markup type on tag rules: a fixture of the contracts, the syntax engine and its golden outputs. The HTML type of
+// the package, with its allow-list and its URL policy, is src/types/html (KM-12). Data only.
 
 import type { TextType } from '../../../src/core';
 import { atoms, blocks, commands, keymap, labels, marks, toolbar } from './rich-text';

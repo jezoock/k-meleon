@@ -15,9 +15,16 @@ const editor = document.querySelector('km-editor');
 \`\`\`
 `;
 
-// The samples of the types of examples/text-types/.
+// The samples of the other built-in types and of the types of examples/text-types/.
 const SAMPLES = {
   markdown: SAMPLE,
+  html: `<h1>k-meleon</h1>
+<p>A text editor you embed in a page: this is <strong>basic HTML</strong>, with <a href="https://github.com/jezoock/k-meleon">links</a>.</p>
+<ul>
+<li><p><input type="checkbox" checked disabled> Read it</p></li>
+<li><p><input type="checkbox" disabled> Write it</p></li>
+</ul>
+<blockquote><p>Scripts, styles and event handlers are never kept.</p></blockquote>`,
   // A screenplay in Fountain: its elements, the title page, and what is shown but not printed (sections, synopses, notes,
   // omitted text).
   screenplay: `Title: The Last Espresso

@@ -40,12 +40,53 @@ const wordLists = (doc: Document) => {
   }
 };
 
+/** A font weight that is bold. */
+const BOLD_WEIGHT = /^(bold(er)?|[5-9]\d{2,})$/;
+
+const unwrap = (element: Element) => element.replaceWith(...Array.from(element.childNodes));
+
+/**
+ * The marks that word processors and Google Docs write as styles, as elements: what a text type that reads pasted HTML with
+ * its syntax (tags, no styles) can read. `font-weight`, `font-style` and `text-decoration` of a `span` or a `font` become
+ * `strong`, `em`, `s` and `u`; a `b` or an `i` that says it is normal is not one (Google Docs wraps a copy in such a `b`).
+ */
+const stylesAsElements = (doc: Document) => {
+  doc.body.querySelectorAll<HTMLElement>('b[style], strong[style]').forEach(element => {
+    if (/^(normal|[1-4]00)$/.test(element.style?.fontWeight)) unwrap(element);
+  });
+  doc.body.querySelectorAll<HTMLElement>('i[style], em[style]').forEach(element => {
+    if (element.style?.fontStyle === 'normal') unwrap(element);
+  });
+  doc.body.querySelectorAll<HTMLElement>('span[style], font[style]').forEach(element => {
+    const { fontWeight = '', fontStyle, textDecorationLine, textDecoration } = element.style ?? {};
+    const decoration = `${textDecorationLine ?? ''} ${textDecoration ?? ''}`;
+    const tags = [
+      BOLD_WEIGHT.test(fontWeight) && 'strong',
+      fontStyle === 'italic' && 'em',
+      decoration.includes('line-through') && 's',
+      // A link is underlined as a link, not marked.
+      decoration.includes('underline') && !element.closest('a') && 'u',
+    ];
+    for (const tag of tags) {
+      if (!tag) continue;
+      const mark = doc.createElement(tag);
+      mark.append(...Array.from(element.childNodes));
+      element.append(mark);
+    }
+  });
+};
+
 /**
  * The HTML of a paste, cleaned: nothing that is not content, no comments, an image whose `src` is not safe replaced by its alt
  * text, Word's list paragraphs as lists, no line break that the browser adds at the end of a copy. Returns the HTML as it is
  * where there is no `DOMParser` (a test environment without a DOM).
  */
-export const cleanPastedHtml = (html: string): string => {
+export const cleanPastedHtml = (html: string): string => clean(html);
+
+/** The HTML of a paste for a type that reads it with its syntax: cleaned, and its styles that are marks as elements. */
+export const cleanPastedSource = (html: string): string => clean(html, stylesAsElements);
+
+const clean = (html: string, then?: (doc: Document) => void): string => {
   if (typeof DOMParser === 'undefined') return html;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   removeComments(doc, doc);
@@ -58,5 +99,6 @@ export const cleanPastedHtml = (html: string): string => {
     else image.remove();
   });
   wordLists(doc);
+  then?.(doc);
   return doc.body.innerHTML;
 };

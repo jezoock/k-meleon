@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { html, htmlWithMentions } from '../../../test/fixtures/text-types';
+import { html as htmlType } from '../../types/html';
 import type { SyntaxDefinition } from '../index';
 import { parseMarkup } from './markup-parser';
 import { readSyntax, writeSyntax } from './index';
@@ -47,6 +48,18 @@ describe('the syntax engine in a browser', () => {
       globalThis.DOMParser = domParser;
     }
     expect(parseMarkup(written, false).length).toBeGreaterThan(0);
+  });
+
+  it.each(sources)('the HTML type reads %j with both parsers as the same document', source => {
+    const syntax = htmlType.syntax as SyntaxDefinition;
+    const document = readSyntax(htmlType, syntax, source);
+    const domParser = globalThis.DOMParser;
+    try {
+      (globalThis as { DOMParser?: unknown }).DOMParser = undefined;
+      expect(readSyntax(htmlType, syntax, writeSyntax(htmlType, syntax, document))).toEqual(document);
+    } finally {
+      globalThis.DOMParser = domParser;
+    }
   });
 
   it('runs no script and loads nothing while it reads', () => {
