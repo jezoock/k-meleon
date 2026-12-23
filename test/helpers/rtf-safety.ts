@@ -37,6 +37,8 @@ const DESTINATIONS = new Set([
   'fldrslt',
 ]);
 const STARRED = new Set(['listtable', 'listoverridetable', 'fldinst']);
+/** Words of text, which may start a group of text. */
+const TEXT_WORDS = new Set(['u', 'tab', 'line']);
 
 /** A secret put where a document hides what is not content: it must never be read, nor written. */
 export const SECRET = 'SECRETWORD';
@@ -78,7 +80,7 @@ export const rtfViolations = (value: string): string[] => {
       const name = word[1];
       if (!WORDS.has(name)) problems.push(`control word \\${name}`);
       if (starred && !STARRED.has(name)) problems.push(`destination \\*\\${name}`);
-      else if (groupStart && !starred && !DESTINATIONS.has(name)) problems.push(`destination \\${name}`);
+      else if (groupStart && !starred && !DESTINATIONS.has(name) && !TEXT_WORDS.has(name)) problems.push(`destination \\${name}`);
       if (name === 'fldinst') {
         // `{\*\fldinst{HYPERLINK "url"}}`, with a URL that is safe.
         const instruction = /^\\fldinst\{HYPERLINK "((?:[^"\\{}]|\\[\\{}]|\\u-?\d+(?:\\'[0-9a-f]{2}|[A-Za-z0-9?]))*)"\}\}/.exec(value.slice(i));

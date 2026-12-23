@@ -32,6 +32,8 @@ interface CharProps {
   strike: boolean;
   /** Hidden (`\v`) or deleted (`\deleted`) text: not content. */
   hidden: boolean;
+  /** A colour (`\cfN`) or a character style (`\csN`): what word processors give the underline of a link. */
+  styled: boolean;
   font: number;
   uc: number;
 }
@@ -90,7 +92,7 @@ interface Group {
   field?: Field;
   /** In the result of a `HYPERLINK` field: its URL, when it is safe (`isSafeUrl()`). */
   link?: string | null;
-  /** In the result of a `HYPERLINK` field, safe or not: its underline is the link's. */
+  /** In the result of a `HYPERLINK` field, safe or not, not underlined around it: underline with a colour or a style is the link's. */
   hyperlink?: boolean;
   /** The destination around `\upr`, which its `\ud` goes back to. */
   outer?: Destination;
@@ -171,7 +173,7 @@ const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
 
-const plainChar = (font: number, uc: number): CharProps => ({ bold: false, italic: false, underline: false, strike: false, hidden: false, font, uc });
+const plainChar = (font: number, uc: number): CharProps => ({ bold: false, italic: false, underline: false, strike: false, hidden: false, styled: false, font, uc });
 const plainPara = (): ParaProps => ({ style: 0, outline: undefined, ls: 0, ilvl: 0, pn: undefined, li: 0 });
 
 const isLetter = (code: number) => (code >= 0x61 && code <= 0x7a) || (code >= 0x41 && code <= 0x5a);
@@ -276,8 +278,8 @@ export const readRtf = (source: string): KmDocument => {
   /** The marks of text in the current group. */
   const marksKey = (): string => {
     const { char, link, hyperlink } = group;
-    // A link is shown underlined by word processors: that underline is the link's, not a mark.
-    const underline = char.underline && !hyperlink;
+    // Word processors show a link underlined, and coloured or in a character style: that underline is the link's, not a mark.
+    const underline = char.underline && !(hyperlink && char.styled);
     return `${char.bold ? 'b' : ''}${char.italic ? 'i' : ''}${underline ? 'u' : ''}${char.strike ? 's' : ''}${link ? `|${link}` : ''}`;
   };
 
@@ -287,7 +289,7 @@ export const readRtf = (source: string): KmDocument => {
     if (link) marks.push({ type: 'link', attrs: { href: link } });
     if (char.bold) marks.push({ type: 'bold' });
     if (char.italic) marks.push({ type: 'italic' });
-    if (char.underline && !hyperlink) marks.push({ type: 'underline' });
+    if (char.underline && !(hyperlink && char.styled)) marks.push({ type: 'underline' });
     if (char.strike) marks.push({ type: 'strike' });
     return marks;
   };
@@ -352,7 +354,8 @@ export const readRtf = (source: string): KmDocument => {
     if (group.dest !== 'body' || group.char.hidden) return;
     flushRun();
     runKey = null;
-    content.push({ type: 'hardBreak' });
+    const marks = marksOf();
+    content.push(marks.length ? { type: 'hardBreak', marks } : { type: 'hardBreak' });
   };
 
   const openGroup = () => {
@@ -557,7 +560,7 @@ export const readRtf = (source: string): KmDocument => {
         return at;
       case 'fldrslt': {
         const url = group.field ? hyperlinkOf(group.field.instruction) : null;
-        group.hyperlink = url !== null;
+        group.hyperlink = url !== null && !group.char.underline;
         group.link = url !== null && isSafeUrl(url) ? url : null;
         return at;
       }
@@ -622,6 +625,10 @@ export const readRtf = (source: string): KmDocument => {
         return at;
       case 'f':
         char.font = value;
+        return at;
+      case 'cf':
+      case 'cs':
+        char.styled = value > 0;
         return at;
       case 'uc':
         char.uc = Math.max(0, Math.min(value, MAX_UC));
@@ -887,7 +894,7 @@ const buildDocument = (
         // Text that now has the marks of the text before it joins it.
         const previous = inline[inline.length - 1];
         if (next.type === 'text' && previous?.type === 'text' && JSON.stringify(previous.marks ?? []) === JSON.stringify(next.marks ?? []))
-          inline[inline.length - 1] = { ...previous, text: (previous as KmTextNode).text + (next as KmTextNode).text };
+          inline[inline.length - 1] = { ...(previous as KmTextNode), text: (previous as KmTextNode).text + (next as KmTextNode).text };
         else inline.push(next);
       }
       outside++;
