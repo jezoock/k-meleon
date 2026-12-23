@@ -4,14 +4,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+A follow-up to the screenplay release. Markdown keeps what it reads: soft line breaks, loose lists, email autolinks and GFM task lists with checkboxes. The screenplay gets its finishing touches for copy, paste, capitals and pages. The editor answers about fifteen times faster on a large Markdown document, and the browser tests run in Firefox and WebKit as well as Chromium.
+
 ### Added
 
-- The browser tests run in Firefox and WebKit too, one CI job for each engine, and locally with `KM_BROWSERS`; the emulated iPhone of the examples runs in WebKit (KM-27).
 - Markdown reads and writes GFM task lists, `- [ ]` and `- [x]`: a checkbox in the rich view, checked by a click or `Mod-Alt-Enter`, a `task-list-item` command (`Mod-Shift-9`, in the block type menu), and the checkboxes in copied and pasted HTML ([docs/types/markdown.md](docs/types/markdown.md#task-lists), KM-26). A `checked` attribute on the standard `listItem`, the `toggleAttr` operation, `setWrapper` input rules and `checkbox` on `prefix` syntax rules, which any text type can use.
 - Markdown reads email autolinks, `<name@example.com>`, as `mailto:` links and writes them back so; the declarative syntax takes `textPrefix` on a mark rule with `textAttr`, which now also writes (KM-26).
 - A `tight` attribute on the standard lists, and `container.tightness` in the declarative syntax (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - A standard `softBreak` inline atom, and `whitespace.softBreak: { atom }` in the declarative syntax, which any text type can use (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - `ClipboardSpec.plainWithinBlock`, `pasteIntoEmpty` and `keepsCase` for text types ([ADR 0003](docs/adr/0003-text-type-contract.md), amendments of KM-25).
+- The browser tests run in Firefox and WebKit too, one CI job for each engine, and locally with `KM_BROWSERS`; the emulated iPhone of the examples runs in WebKit (KM-27).
 
 ### Changed
 
@@ -125,6 +129,7 @@ First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit pl
 - Long toolbar button labels no longer widen the page on narrow screens (KM-15).
 - The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).
 
-[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/jezoock/k-meleon/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/jezoock/k-meleon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jezoock/k-meleon/releases/tag/v0.1.0
