@@ -41,8 +41,9 @@ Main at 490ee74 (KM-26, before) and the branch of KM-29 (after), on a 4-core Lin
 other work), Node 22, Chromium 1243; medians of five runs. The machine is noisy: a case run twice moves by 10 to 40 % (the
 paginator, which KM-29 does not change, by as much), so a speed-up of less than about 1.3× is no change. The cases below 1×
 were run again, main and the branch in turn in one process (60 runs each): the branch equal or faster (the 81 KB document read
-in 38.8 ms against 38.7 at best, 61.8 against 67.6 for the median). The fastest and slowest times of each run are
-in the JSON files `--json` writes.
+in 38.8 ms against 38.7 at best, 61.8 against 67.6 for the median; the screenplay keystroke to the `kmInput` value, in two
+runs of 15 in Chromium, 39.7 and 38.5 ms on main against 29.0 and 26.6 on the branch). The fastest and slowest times of each run
+are in the JSON files `--json` writes.
 
 | Case                                                            |            Size | Before (ms) | After (ms) | Speed-up |
 | --------------------------------------------------------------- | --------------: | ----------: | ---------: | -------: |
@@ -172,5 +173,6 @@ smaller: linear work takes about four times as long, quadratic sixteen, and the 
 4.3× then 5.5× to write (allocation); now writing takes 0.4 to 0.7 µs a repeat at every size from 6,250 to 200,000. The failures
 came from the check: the first run of the large input, which also compiles the code, was compared with warm runs of the small
 one taken later. The runs of the two inputs now alternate, and the large one is run again after each small one while the ratio
-is too high; the limit, the floor and the number of runs are the same, and quadratic work still fails. The growth tests' 60 s
+is too high (so up to four runs of it, against three before); the limit and the floor are the same, and quadratic work still
+fails. The growth tests' 60 s
 timeouts are 20 s: the slowest takes about 4 s with the whole suite running.
