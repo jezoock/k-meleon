@@ -27,7 +27,7 @@ The editor is layered: a framework-agnostic core (`src/core/`, the contracts bet
 ## Requirements
 
 - Node.js 22 or later (`.nvmrc`), and npm.
-- For the browser tests: Chromium, installed by Playwright (`npx playwright install chromium`).
+- For the browser tests: Chromium, installed by Playwright (`npx playwright install chromium`); Firefox and WebKit to run them in those too (`npx playwright install firefox webkit`), and WebKit for `npm run test:examples`.
 
 ## Install
 
@@ -243,14 +243,14 @@ The text and placeholder of the editor have a contrast of at least 4.5:1 with th
 | `npm run build`                     | Builds `dist/` (lazy build, standalone custom elements, `dist/text-types/`, `dist/css/`), `loader/` and `www/` |
 | `npm run build:css`                 | Compiles the theme (`scss/themes/default`) to `dist/css/k-meleon.css` (`build` runs it after Stencil)          |
 | `npm run examples`                  | Builds and packs k-meleon (`npm pack`), then installs the archive in each example (`examples/`) and builds it  |
-| `npm run test:examples`             | Opens the built examples in Chromium under device emulation (a phone, a desktop; Playwright's device list)     |
+| `npm run test:examples`             | Opens the built examples under device emulation (Chromium: a phone, a desktop; WebKit: an iPhone)              |
 | `npm run check:build`               | Checks that `k-meleon/types/<name>` resolves and imports in Node ESM (after a build)                           |
 | `npm run check:package`             | Installs the archive of `npm pack` by its address in a new project and checks it (after a build; the release)  |
 | `npm run release:notes`             | Prints the notes of the release: the section of CHANGELOG.md for the version (`-- --tag v<version>` checks it) |
 | `npm start`                         | Dev server (watch and serve `www/`)                                                                            |
 | `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                             |
 | `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM) and the theme's (Node)                                            |
-| `npm run test:browser`              | Browser tests (Vitest, Chromium via Playwright; run `npm run build` first)                                     |
+| `npm run test:browser`              | Browser tests (Vitest via Playwright; Chromium unless `KM_BROWSERS` says more; run `npm run build` first)      |
 | `npm run lint` / `npm run lint:fix` | ESLint                                                                                                         |
 | `npm run lint:css`                  | Stylelint on `src/**/*.scss` and `scss/**/*.scss`                                                              |
 | `npm run typecheck`                 | TypeScript, sources and tests                                                                                  |
@@ -289,7 +289,7 @@ docs/
 ## Tests
 
 - Unit tests (`src/**/*.spec.ts`) run in Stencil's simulated DOM, without a browser: `npm test`.
-- Browser tests (`src/**/*.browser.ts`) run the build in Chromium: `npm run build`, then `npm run test:browser`. To use a Chromium that is already on the machine, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its path.
+- Browser tests (`src/**/*.browser.ts`) run the build in a browser: `npm run build`, then `npm run test:browser`. They run in Chromium; `KM_BROWSERS` chooses others, a comma-separated list of `chromium`, `firefox` and `webkit` (`KM_BROWSERS=chromium,firefox,webkit npm run test:browser`), and CI runs one job for each. To use a Chromium that is already on the machine, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its path. The assertions on the accessibility tree (`accessibleNode()`) run in Chromium only, as it is read through the Chrome DevTools Protocol: the ARIA roles, names and states are checked in every browser (`hasAccessibilityTree`, `test/helpers/browser.ts`).
 
 ## License
 

@@ -23,13 +23,13 @@ Every example depends on k-meleon through the archive of `npm pack` (`file:../.p
 ```sh
 npm ci
 npm run examples          # npm run build, npm pack, then npm install and npm run build in each example
-npm run test:examples     # opens the built examples in Chromium, as a phone and as a desktop (needs Chromium: see below)
+npm run test:examples     # opens the built examples as a phone and as a desktop (needs Chromium and WebKit: see below)
 node scripts/examples.mjs --only react,vue   # some of them; also --skip-build and --skip-pack
 ```
 
 Then `cd examples/<name> && npm run dev` (`npm start` for `html` and `angular`).
 
-`npm run test:examples` uses the devices of Playwright (`Pixel 7`, `iPhone 15` for `html`, `Desktop Chrome`) and checks that the editor renders, that the toolbar is in mobile mode (`km-toolbar--mobile`) on the phone and not on the desktop, that a tap focuses the editor, that typing updates the bound value, that the submit shows the value, that the toolbar buttons are at least 44 × 44 px on the phone, and the dark mode toggle. Chromium: `npx playwright install chromium`, or `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome`.
+`npm run test:examples` uses the devices of Playwright (`Pixel 7`, `iPhone 15` for `html`, `Desktop Chrome`) and checks that the editor renders, that the toolbar is in mobile mode (`km-toolbar--mobile`) on the phone and not on the desktop, that a tap focuses the editor, that typing updates the bound value, that the submit shows the value, that the toolbar buttons are at least 44 × 44 px on the phone, and the dark mode toggle. The iPhone runs in WebKit, the engine of iOS, the other devices in Chromium. Browsers: `npx playwright install chromium webkit`; `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome` for a Chromium of the machine, and `KM_IPHONE_BROWSER=chromium` for the iPhone in Chromium on a machine without WebKit.
 
 ## Lockfiles
 

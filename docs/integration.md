@@ -200,7 +200,7 @@ Nothing else needs a relaxed policy: no `eval`, no inline script, no `style` att
 | Tauri on Windows                       | WebView2 (evergreen Chromium)                      | Any current Runtime                                                            |
 | Tauri on Linux                         | WebKitGTK                                          | 2.40 (the engine of Safari 16.4); older ones lack `1lh` and `ElementInternals` |
 
-These numbers come from reading the components and the platform tables, not from a test on those shells: the test of the kit is Chromium with device emulation (`npm run test:examples`). A device whose WebView is older than the minimum (an Android phone that no longer gets updates, an old iOS) is not supported; check the version if your users can be on one.
+These numbers come from reading the components and the platform tables, not from a test on those shells: the test of the kit is device emulation, Chromium for Android and the desktop, WebKit for the iPhone (`npm run test:examples`); the browser tests of the components run in Chromium, Firefox and WebKit. A device whose WebView is older than the minimum (an Android phone that no longer gets updates, an old iOS) is not supported; check the version if your users can be on one.
 
 **What works as is**: the examples, built for the web, run in these shells without a change: typing, selection, undo and redo, the form (it is a native form-associated element), the theme, and dark mode. Things to look at in a shell:
 
