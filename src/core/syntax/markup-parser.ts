@@ -1,7 +1,11 @@
 // A small tolerant parser for markup: what reads HTML where there is no `DOMParser` (Node, workers), and XML everywhere
 // (`DOMParser` stops at the first XML error; a value being typed has many). It is not the HTML parsing algorithm: it
 // knows void elements, raw text elements, the implicit end of `<p>` and `<li>`, character references, and it closes what
-// is left open. It never throws, and it is linear in the source.
+// is left open. In HTML it also follows the browser where the difference would change what is content: a comment, a CDATA
+// section or a tag that does not end, the raw text of `script` and the like. It never throws, and it is linear in the source.
+// Nothing relies on it for safety: what a syntax writes comes from the document, never from the source (markup.ts).
+
+import { NAMED_ENTITIES } from './entities';
 
 /** A node of markup, as the syntax engine reads it. */
 export type MarkupNode = MarkupElement | { kind: 'text'; text: string };
@@ -14,8 +18,9 @@ export interface MarkupElement {
   children: MarkupNode[];
 }
 
-const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-const RAW_TEXT = new Set(['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes']);
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'frame', 'hr', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+/** `plaintext` never ends: the rest of the source is its text. */
+const RAW_TEXT = new Set(['script', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
 const RCDATA = new Set(['textarea', 'title']);
 /** The start tags that end an open `<p>`. */
 const CLOSES_P = new Set([
@@ -54,9 +59,11 @@ const CLOSES_P = new Set([
   'dd',
   'dt',
 ]);
+/** The elements an end tag, implied or not, does not reach out of: their content stays in them, as in a browser. */
+const END_SCOPE: ReadonlySet<string> = new Set(['applet', 'object', 'template']);
 /** The elements that an implied end of `<p>`, `<li>`, `<dd>` and `<dt>` does not reach out of. */
-const P_SCOPE: ReadonlySet<string> = new Set(['blockquote', 'li', 'td', 'th', 'div', 'section', 'article', 'button']);
-const LI_SCOPE: ReadonlySet<string> = new Set(['ul', 'ol', 'menu']);
+const P_SCOPE: ReadonlySet<string> = new Set([...END_SCOPE, 'blockquote', 'li', 'td', 'th', 'div', 'section', 'article', 'button']);
+const LI_SCOPE: ReadonlySet<string> = new Set([...END_SCOPE, 'ul', 'ol', 'menu']);
 const DL_SCOPE: ReadonlySet<string> = new Set(['dl']);
 /** The elements whose first line end is not content. */
 const DROPS_FIRST_NEWLINE = new Set(['pre', 'textarea', 'listing']);
@@ -89,15 +96,18 @@ const NAMED: Record<string, string> = {
   zwnj: '\u200c',
 };
 const XML_NAMED = new Set(['amp', 'lt', 'gt', 'quot', 'apos']);
+const own = (name: string): string | undefined => (Object.prototype.hasOwnProperty.call(NAMED, name) ? NAMED[name] : undefined);
 
 /** Text with its character references (`&amp;`, `&#233;`, `&#xE9;`) replaced. */
 export const decodeEntities = (text: string, xml: boolean): string =>
   text.indexOf('&') === -1
     ? text
-    : text.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));?/g, (match, decimal?: string, hex?: string, name?: string) => {
+    : text.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]{1,31}));?/g, (match, decimal?: string, hex?: string, name?: string) => {
         if (name !== undefined) {
-          if (!match.endsWith(';') && xml) return match;
-          return (xml ? XML_NAMED.has(name) : name in NAMED) ? NAMED[name] : match;
+          const ended = match.endsWith(';');
+          if (xml) return ended && XML_NAMED.has(name) ? NAMED[name] : match;
+          // A few names are read without their semicolon; the others of the table of the engine need it.
+          return own(name) ?? (ended ? NAMED_ENTITIES.get(name) : undefined) ?? match;
         }
         const code = decimal !== undefined ? Number(decimal) : parseInt(hex as string, 16);
         if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '\ufffd';
@@ -105,13 +115,19 @@ export const decodeEntities = (text: string, xml: boolean): string =>
       });
 
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+/** As the HTML tokenizer: an unquoted value runs to a space (quotes, `=` and backticks are part of it). */
+const HTML_ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/g;
+/** A NUL character in a name or a value is the replacement character, as in HTML. */
+// eslint-disable-next-line no-control-regex
+const NUL = /\u0000/g;
 
 const parseAttrs = (text: string, xml: boolean): Record<string, string> => {
   const attrs: Record<string, string> = {};
-  for (const match of text.matchAll(ATTR)) {
-    const name = xml ? match[1] : match[1].toLowerCase();
-    if (name in attrs) continue;
-    attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? '', xml);
+  for (const match of text.matchAll(xml ? ATTR : HTML_ATTR)) {
+    const name = xml ? match[1] : match[1].toLowerCase().replace(NUL, '\ufffd');
+    if (Object.prototype.hasOwnProperty.call(attrs, name)) continue;
+    const value = match[2] ?? match[3] ?? match[4] ?? '';
+    attrs[name] = decodeEntities(xml ? value : value.replace(NUL, '\ufffd'), xml);
   }
   return attrs;
 };
@@ -157,10 +173,11 @@ class TagScanner {
   /** Where the attributes that reach a `>`, `"` or `'` in their unquoted part end (after the `>`), by its position; -1 for none. */
   private readonly ends = new Map<number, number>();
 
-  constructor(source: string) {
+  constructor(source: string, xml: boolean) {
     this.source = source;
-    this.nameEnds = positionsOf(source, /[\s/>]/g);
-    this.specials = positionsOf(source, /[>"']/g);
+    // In HTML, only these spaces end a name, and only a quote after `=` starts a quoted value (`title=a'b` has none).
+    this.nameEnds = positionsOf(source, xml ? /[\s/>]/g : /[\t\n\f\r />]/g);
+    this.specials = positionsOf(source, xml ? /[>"']/g : />|(?<==[\t\n\f\r ]*)["']/g);
   }
 
   /** The tag at a position (a `<`), or `null`. */
@@ -238,8 +255,16 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
     return true;
   };
   const length = source.length;
-  const lower = xml ? source : source.toLowerCase();
-  const tags = new TagScanner(source);
+  const tags = new TagScanner(source, xml);
+  // The end of a comment (HTML also ends one at `--!>`).
+  const commentEnd = xml ? /-->/g : /--!?>/g;
+  /** Skips a declaration or a bogus comment: up to the first `>`. */
+  const skip = (from: number) => {
+    const end = source.indexOf('>', from);
+    return end === -1 ? length : end + 1;
+  };
+  /** Text of the source; in HTML, a NUL character there is not content. */
+  const content = (text: string) => decodeEntities(xml ? text : text.replace(NUL, ''), xml);
   let position = 0;
   let dropNewline = false;
   while (position < length) {
@@ -248,41 +273,55 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
     if (textEnd > position) {
       let text = source.slice(position, textEnd);
       if (dropNewline && text.startsWith('\n')) text = text.slice(1);
-      pushText(decodeEntities(text, xml));
+      pushText(content(text));
     }
     dropNewline = false;
     if (lt === -1) break;
     position = lt;
     if (source.startsWith('<!--', position)) {
-      const end = source.indexOf('-->', position + 4);
-      position = end === -1 ? length : end + 3;
+      // In HTML, `<!-->` and `<!--->` are whole comments.
+      const empty = xml ? '' : source[position + 4] === '>' ? '>' : source.startsWith('->', position + 4) ? '->' : '';
+      if (empty) position += 4 + empty.length;
+      else {
+        commentEnd.lastIndex = position + 4;
+        position = commentEnd.exec(source) ? commentEnd.lastIndex : length;
+      }
       continue;
     }
-    if (source.startsWith('<![CDATA[', position)) {
+    // In HTML, a CDATA section is a bogus comment, which ends at the first `>`.
+    if (xml && source.startsWith('<![CDATA[', position)) {
       const end = source.indexOf(']]>', position + 9);
       pushText(source.slice(position + 9, end === -1 ? length : end));
       position = end === -1 ? length : end + 3;
       continue;
     }
     if (source[position + 1] === '!' || source[position + 1] === '?') {
-      const end = source.indexOf('>', position);
-      position = end === -1 ? length : end + 1;
+      position = skip(position);
       continue;
     }
     const tag = tags.at(position);
     if (!tag) {
+      if (!xml) {
+        const closing = source[position + 1] === '/';
+        // A tag that no `>` ends is not content, and nothing after it is.
+        if (/[A-Za-z]/.test(source[position + (closing ? 2 : 1)] ?? '')) break;
+        // `</>`, `</ x>`: bogus comments.
+        if (closing && position + 2 < length) {
+          position = skip(position);
+          continue;
+        }
+      }
       // A `<` that starts no tag is text.
       pushText('<');
       position++;
       continue;
     }
     position = tag.end;
-    const name = xml ? tag.name : tag.name.toLowerCase();
+    const name = xml ? tag.name : tag.name.toLowerCase().replace(NUL, '\ufffd');
     if (tag.closing) {
       if (xml) closeTo(name);
-      else if (name === 'p' && !closeTo('p')) top().children.push({ kind: 'element', name: 'p', attrs: {}, children: [] });
       else if (name === 'br') top().children.push({ kind: 'element', name: 'br', attrs: {}, children: [] });
-      else closeTo(name);
+      else if (!closeTo(name, END_SCOPE) && name === 'p') top().children.push({ kind: 'element', name: 'p', attrs: {}, children: [] });
       continue;
     }
     const rest = tag.rest;
@@ -298,13 +337,14 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
     top().children.push(element);
     if (xml ? selfClosing : VOID.has(name)) continue;
     if (!xml && (RAW_TEXT.has(name) || RCDATA.has(name))) {
-      const close = lower.indexOf(`</${name}`, position);
-      const end = close === -1 ? length : close;
-      let text = source.slice(position, end);
+      // Its end tag: its name, then a space, `/` or `>` (`</scripts>` does not end a script).
+      const endTag = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+      endTag.lastIndex = position;
+      const close = name === 'plaintext' ? undefined : endTag.exec(source)?.index;
+      let text = source.slice(position, close ?? length);
       if (DROPS_FIRST_NEWLINE.has(name) && text.startsWith('\n')) text = text.slice(1);
       if (text) element.children.push({ kind: 'text', text: RCDATA.has(name) ? decodeEntities(text, false) : text });
-      const gt = close === -1 ? -1 : source.indexOf('>', close);
-      position = gt === -1 ? length : gt + 1;
+      position = close === undefined ? length : skip(close);
       continue;
     }
     if (!xml && selfClosing && !VOID.has(name)) {
@@ -317,13 +357,14 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
   return root.children;
 };
 
-/** The text of a node and its descendants (iterative: no depth limit). */
-export const textContent = (node: MarkupNode): string => {
+/** The text of a node and its descendants (iterative: no depth limit), but that of the elements named by `skip`. */
+export const textContent = (node: MarkupNode, skip?: (name: string) => boolean): string => {
   let out = '';
   const pending: MarkupNode[] = [node];
   while (pending.length) {
     const next = pending.pop() as MarkupNode;
     if (next.kind === 'text') out += next.text;
+    else if (skip?.(next.name)) continue;
     else if (next.name === 'br') out += '\n';
     else for (let i = next.children.length - 1; i >= 0; i--) pending.push(next.children[i]);
   }
