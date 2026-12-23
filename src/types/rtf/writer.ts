@@ -71,7 +71,7 @@ export const writeRtf = (document: KmDocument, context: CodecContext): string =>
   const lines: string[] = [];
   const lists: string[] = [];
   const overrides: string[] = [];
-  let bullets = 0;
+  let bullets = false;
 
   /** The inline content of a textblock, as the syntax writes it: its text, then `\par`. */
   const inline = (node: KmElementNode, heading: boolean): string => {
@@ -99,18 +99,16 @@ export const writeRtf = (document: KmDocument, context: CodecContext): string =>
 
   const list = (node: KmElementNode, level: number) => {
     const ordered = node.type === 'orderedList';
-    let ls: number;
     const start = ordered ? startOf(node) : 1;
+    // Each list is an entry of the list override table (`\lsN`), so that two lists in a row read back as two. The bulleted ones
+    // share one list of the list table; each numbered one is a list of its own, so that it starts at its number.
+    let id = 1;
     if (ordered) {
-      // Each numbered list is a list of its own, so that it starts at its number.
-      const id = lists.length + 2;
+      id = lists.length + 2;
       lists.push(listDefinition(id, true, level, start));
-      ls = overrides.length + 2;
-      overrides.push(`{\\listoverride\\listid${id}\\listoverridecount0\\ls${ls}}`);
-    } else {
-      bullets++;
-      ls = 1;
-    }
+    } else bullets = true;
+    const ls = overrides.length + 1;
+    overrides.push(`{\\listoverride\\listid${id}\\listoverridecount0\\ls${ls}}`);
     (node.content ?? []).forEach((item, index) => {
       const children = (item as KmElementNode).content ?? [];
       children.forEach((child, position) => {
@@ -135,10 +133,9 @@ export const writeRtf = (document: KmDocument, context: CodecContext): string =>
   if (!lines.length) lines.push('\\pard\\plain \\par\n');
 
   let tables = '';
-  if (bullets || lists.length) {
+  if (overrides.length) {
     const definitions = [...(bullets ? [listDefinition(1, false)] : []), ...lists];
-    const all = [...(bullets ? ['{\\listoverride\\listid1\\listoverridecount0\\ls1}'] : []), ...overrides];
-    tables = `{\\*\\listtable\n${definitions.join('\n')}}\n{\\*\\listoverridetable${all.join('')}}\n`;
+    tables = `{\\*\\listtable\n${definitions.join('\n')}}\n{\\*\\listoverridetable${overrides.join('')}}\n`;
   }
   return `${HEADER}${tables}${lines.join('')}}`;
 };

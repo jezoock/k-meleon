@@ -10,7 +10,8 @@
 // links of `HYPERLINK` fields, whose URL the reader of the core checks (`format: 'url'`). Never a field instruction, a picture,
 // an object, hidden text or the text of a destination.
 
-import type { KmDocument, KmElementNode, KmMark, KmNode } from '../../core';
+import { isSafeUrl } from '../../core';
+import type { KmDocument, KmElementNode, KmMark, KmNode, KmTextNode } from '../../core';
 import { charsetCodePage, decodeBytes, isLeadByte } from './code-pages';
 
 /** How deep groups get a state of their own. */
@@ -87,8 +88,10 @@ interface Group {
   para: ParaProps;
   dest: Destination;
   field?: Field;
-  /** In the result of a `HYPERLINK` field: its URL (`null`: a field result without a link). */
+  /** In the result of a `HYPERLINK` field: its URL, when it is safe (`isSafeUrl()`). */
   link?: string | null;
+  /** In the result of a `HYPERLINK` field, safe or not: its underline is the link's. */
+  hyperlink?: boolean;
   /** The destination around `\upr`, which its `\ud` goes back to. */
   outer?: Destination;
   /** The paragraph properties that a `\pn` group sets. */
@@ -166,7 +169,7 @@ const ORDERED_MARKER = /^[\s\u00a0]*[([]?(?:(\d{1,9})[.):\]]?|[a-z]{1,3}[.):\]]|
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 /** Characters that are not text: the C0 and C1 controls but tab. */
 // eslint-disable-next-line no-control-regex
-const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const CONTROLS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
 
 const plainChar = (font: number, uc: number): CharProps => ({ bold: false, italic: false, underline: false, strike: false, hidden: false, font, uc });
 const plainPara = (): ParaProps => ({ style: 0, outline: undefined, ls: 0, ilvl: 0, pn: undefined, li: 0 });
@@ -272,19 +275,19 @@ export const readRtf = (source: string): KmDocument => {
 
   /** The marks of text in the current group. */
   const marksKey = (): string => {
-    const { char, link } = group;
+    const { char, link, hyperlink } = group;
     // A link is shown underlined by word processors: that underline is the link's, not a mark.
-    const underline = char.underline && !link;
+    const underline = char.underline && !hyperlink;
     return `${char.bold ? 'b' : ''}${char.italic ? 'i' : ''}${underline ? 'u' : ''}${char.strike ? 's' : ''}${link ? `|${link}` : ''}`;
   };
 
   const marksOf = (): KmMark[] => {
-    const { char, link } = group;
+    const { char, link, hyperlink } = group;
     const marks: KmMark[] = [];
     if (link) marks.push({ type: 'link', attrs: { href: link } });
     if (char.bold) marks.push({ type: 'bold' });
     if (char.italic) marks.push({ type: 'italic' });
-    if (char.underline && !link) marks.push({ type: 'underline' });
+    if (char.underline && !hyperlink) marks.push({ type: 'underline' });
     if (char.strike) marks.push({ type: 'strike' });
     return marks;
   };
@@ -546,14 +549,18 @@ export const readRtf = (source: string): KmDocument => {
       case 'field':
         group.field = { instruction: '' };
         group.link = null;
+        group.hyperlink = false;
         return at;
       case 'fldinst':
         if (!group.field) group.field = { instruction: '' };
         group.dest = 'fldinst';
         return at;
-      case 'fldrslt':
-        group.link = group.field ? hyperlinkOf(group.field.instruction) : null;
+      case 'fldrslt': {
+        const url = group.field ? hyperlinkOf(group.field.instruction) : null;
+        group.hyperlink = url !== null;
+        group.link = url !== null && isSafeUrl(url) ? url : null;
         return at;
+      }
       case 'listtext':
       case 'pntext':
         group.dest = group.dest === 'body' ? 'marker' : 'drop';
@@ -750,6 +757,10 @@ export const readRtf = (source: string): KmDocument => {
         flushBytes();
         if (skip > 0) skip--;
         i = j + Math.max(0, Math.min(param ?? 0, n - j));
+        if (starred) {
+          starred = false;
+          i = skipGroup(i);
+        }
         continue;
       }
       if (skip > 0) {
@@ -796,9 +807,16 @@ export const readRtf = (source: string): KmDocument => {
         // A backslash before a line end is a paragraph (TextEdit).
         endParagraph(true);
         break;
-      case 0x2a:
-        starred = true;
+      case 0x2a: {
+        // `\*` before a control word: a destination that is skipped unless it is known. Before anything else: the group is skipped.
+        let j = i;
+        while (j < n && (source.charCodeAt(j) === 0x20 || source.charCodeAt(j) === 0x0a || source.charCodeAt(j) === 0x0d)) j++;
+        if (source.charCodeAt(j) === 0x5c && isLetter(source.charCodeAt(j + 1))) {
+          starred = true;
+          i = j;
+        } else i = skipGroup(i);
         break;
+      }
       case 0x09:
         emit('\t');
         break;
@@ -848,6 +866,8 @@ const buildDocument = (
     return number;
   };
 
+  /** Paragraphs outside lists so far: old-style numbering and markers start again after one. */
+  let outside = 0;
   const resolve = ({ para, marker, content }: Paragraph): Resolved => {
     const style = styles.get(para.style);
     // A heading: by the outline level of the paragraph (9 is body text), else that of its style, else the name of its style.
@@ -858,11 +878,19 @@ const buildDocument = (
     if (level !== undefined) {
       // Bold is the heading's, as are the marks its style gives all of its text.
       const drop = new Set(['bold', ...(style?.italic ? ['italic'] : []), ...(style?.underline ? ['underline'] : []), ...(style?.strike ? ['strike'] : [])]);
-      const inline = content.map(node => {
-        if (!node.marks) return node;
-        const marks = node.marks.filter(mark => !drop.has(mark.type));
-        return marks.length === node.marks.length ? node : marks.length ? { ...node, marks } : { ...node, marks: undefined };
-      });
+      const inline: KmNode[] = [];
+      for (const node of content) {
+        const marks = (node.marks ?? []).filter(mark => !drop.has(mark.type));
+        const next: KmNode = { ...node };
+        if (marks.length) next.marks = marks;
+        else delete next.marks;
+        // Text that now has the marks of the text before it joins it.
+        const previous = inline[inline.length - 1];
+        if (next.type === 'text' && previous?.type === 'text' && JSON.stringify(previous.marks ?? []) === JSON.stringify(next.marks ?? []))
+          inline[inline.length - 1] = { ...previous, text: (previous as KmTextNode).text + (next as KmTextNode).text };
+        else inline.push(next);
+      }
+      outside++;
       return { block: { type: 'heading', attrs: { level }, ...(inline.length ? { content: inline } : {}) }, li: para.li, continues: false };
     }
     const block: KmElementNode = { type: 'paragraph', ...(content.length ? { content } : {}) };
@@ -882,12 +910,18 @@ const buildDocument = (
     if (para.pn) {
       if (para.pn.kind === 'continue') return { block, li: para.li, continues: true };
       const ordered = para.pn.kind === 'ordered';
-      return { block, list: { key: 'pn', ordered, level: para.pn.level, number: count('pn', para.pn.level, para.pn.start ?? 1) }, li: para.li, continues: false };
+      return {
+        block,
+        list: { key: 'pn', ordered, level: para.pn.level, number: count(`pn ${outside} ${ordered}`, para.pn.level, para.pn.start ?? 1) },
+        li: para.li,
+        continues: false,
+      };
     }
     if (marker.trim()) {
       const { ordered, number } = markerNumber(marker);
-      return { block, list: { key: 'marker', ordered, level: para.ilvl, number: count('marker', para.ilvl, number ?? 1) }, li: para.li, continues: false };
+      return { block, list: { key: 'marker', ordered, level: para.ilvl, number: number ?? count(`marker ${outside} ${ordered}`, para.ilvl, 1) }, li: para.li, continues: false };
     }
+    if (para.li <= 0) outside++;
     return { block, li: para.li, continues: false };
   };
 
