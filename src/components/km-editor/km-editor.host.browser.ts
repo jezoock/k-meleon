@@ -181,6 +181,7 @@ describe('km-editor as a form field', () => {
       await nextFrame();
       expect(editor.classList.contains('--invalid')).toBe(true);
       expect(editor.matches(':state(user-invalid)')).toBe(true);
+      expect(content(editor).getAttribute('aria-invalid')).toBe('true');
       if (hasAccessibilityTree) expect((await textbox())?.properties).toMatchObject({ invalid: 'true' });
       expect(content(editor).getAttribute('aria-invalid')).toBe('true');
 
