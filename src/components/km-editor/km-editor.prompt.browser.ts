@@ -193,9 +193,15 @@ describe('the link prompt', () => {
       const unlink = () => toolbar.querySelector<HTMLButtonElement>('[data-command="unlink"]') as HTMLButtonElement;
       await vi.waitFor(() => expect(unlink()).not.toBeNull());
       await editor.setFocus({ at: 'start' });
+      // Before "a": no link there.
+      await vi.waitFor(() => expect(unlink().getAttribute('aria-disabled')).toBe('true'));
       await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
-      await vi.waitFor(() => expect(unlink().getAttribute('aria-disabled')).not.toBe('true'));
-      expect(linkButton(toolbar).getAttribute('aria-pressed')).toBe('true');
+      // Inside the link. The toolbar shows it a render after the move, and the button alone could change before the
+      // pressed state: both are awaited together.
+      await vi.waitFor(() => {
+        expect(unlink().getAttribute('aria-disabled')).not.toBe('true');
+        expect(linkButton(toolbar).getAttribute('aria-pressed')).toBe('true');
+      });
       await userEvent.click(unlink());
       await vi.waitFor(() => expect(editor.value).toBe('a site b'));
     });
