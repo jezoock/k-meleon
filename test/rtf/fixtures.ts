@@ -4,6 +4,7 @@
 // documents. Each comes with the document the RTF type reads from it.
 
 import type { KmDocument, KmMark, KmNode } from '../../src/core';
+import { random } from '../helpers/html-safety';
 
 export const doc = (...content: KmNode[]): KmDocument => ({ type: 'doc', content });
 export const block = (type: string, content?: KmNode[], attrs?: Record<string, unknown>): KmNode =>
@@ -229,3 +230,34 @@ export const FIXTURES: readonly Fixture[] = [
     ),
   },
 ];
+
+/** Random documents of the schema, as an editor could make them. */
+export const rtfDocuments = (seed: number, count: number): KmDocument[] => {
+  const next = random(seed);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)];
+  const times = <T>(max: number, make: () => T): T[] => Array.from({ length: 1 + Math.floor(next() * max) }, make);
+  const marks: KmMark[] = [{ type: 'bold' }, { type: 'italic' }, { type: 'underline' }, { type: 'strike' }, link('https://e.invalid/a?b&c'), link('a b{}\\é'), link('#part')];
+  const words = ['a', 'b c', ' ', '\\', '{', '}', '\\par', '\\b ', '\t', 'é', '€', '中', '𝒳', '"', '?', '0', '-1', ';', '\u00a0', '\u2011'];
+  const inline = (heading: boolean): KmNode[] =>
+    times(6, () => {
+      const chosen = marks
+        .filter(mark => next() < 0.15 && !(heading && mark.type === 'bold'))
+        .filter((mark, index, all) => all.findIndex(other => other.type === mark.type) === index);
+      if (next() < 0.08) return { ...br, ...(chosen.length ? { marks: chosen } : {}) } as KmNode;
+      return t(pick(words), ...chosen);
+    });
+  const some = (depth: number): KmNode => {
+    const roll = next();
+    if (depth < 4 && roll < 0.3) {
+      const type = next() < 0.5 ? 'bulletList' : 'orderedList';
+      return block(
+        type,
+        times(3, () => block('listItem', [block('paragraph', inline(false)), ...(next() < 0.4 ? times(2, () => some(depth + 1)) : [])])),
+        type === 'orderedList' ? { start: Math.floor(next() * 4) } : undefined,
+      );
+    }
+    if (depth === 0 && roll < 0.45) return block('heading', inline(true), { level: 1 + Math.floor(next() * 6) });
+    return block('paragraph', next() < 0.1 ? [] : inline(false));
+  };
+  return Array.from({ length: count }, () => doc(...times(5, () => some(0))));
+};
