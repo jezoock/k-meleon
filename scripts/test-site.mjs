@@ -96,7 +96,7 @@ describe('website', () => {
       ['screenplay', '.km-screenplay__transition', 'Title: The Last Espresso'],
       ['bbcode', 'blockquote', '[b]k-meleon[/b]'],
       ['wiki', 'h2', '== k-meleon =='],
-      ['html', '.km-task-checkbox', '<h1>k-meleon</h1>'],
+      ['html', '.km-task-checkbox:checked', '<h1>k-meleon</h1>'],
       ['markdown', 'h1', '# k-meleon'],
     ]) {
       await page.selectOption('#type', type);
