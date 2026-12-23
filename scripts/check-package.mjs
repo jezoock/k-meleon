@@ -67,7 +67,16 @@ const serve = file =>
   });
 
 /** The entry points the package exports (package.json "exports", without the types and the stylesheets). */
-const ENTRY_POINTS = ['k-meleon', 'k-meleon/labels/fr', 'k-meleon/loader', 'k-meleon/types/markdown', 'k-meleon/types/plain', 'k-meleon/types/screenplay'];
+const ENTRY_POINTS = [
+  'k-meleon',
+  'k-meleon/labels/fr',
+  'k-meleon/loader',
+  'k-meleon/types/html',
+  'k-meleon/types/markdown',
+  'k-meleon/types/plain',
+  'k-meleon/types/rtf',
+  'k-meleon/types/screenplay',
+];
 
 /** The checks of the installed package, run by Node in the project: the entry points, the components, the stylesheet. */
 const ENTRY_POINTS_CHECK = `
@@ -88,7 +97,7 @@ check(fr.default?.bold === 'Gras' && fr.fr === fr.default, 'import of k-meleon/l
 const loader = await import('k-meleon/loader');
 check(typeof loader.defineCustomElements === 'function', 'import of k-meleon/loader: no defineCustomElements');
 check(typeof require('k-meleon/loader').defineCustomElements === 'function', 'require of k-meleon/loader: no defineCustomElements');
-for (const name of ['markdown', 'plain', 'screenplay']) {
+for (const name of ['html', 'markdown', 'plain', 'rtf', 'screenplay']) {
   const type = await import('k-meleon/types/' + name);
   check(Object.keys(type).length > 0, 'import of k-meleon/types/' + name + ': no export');
 }

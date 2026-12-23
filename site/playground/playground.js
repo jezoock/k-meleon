@@ -25,6 +25,18 @@ const SAMPLES = {
 <li><p><input type="checkbox" disabled> Write it</p></li>
 </ul>
 <blockquote><p>Scripts, styles and event handlers are never kept.</p></blockquote>`,
+  // RTF as word processors write it: a stylesheet with a heading style, a list table, a link field, and a picture that is not shown.
+  rtf: String.raw`{\rtf1\ansi\ansicpg1252\deff0
+{\fonttbl{\f0\froman Times New Roman;}}
+{\stylesheet{\s0 Normal;}{\s1\outlinelevel0\b\fs36 heading 1;}}
+{\*\listtable{\list{\listlevel\levelnfc23{\leveltext\'01\u8226 ?;}}\listid1}}
+{\*\listoverridetable{\listoverride\listid1\ls1}}
+\pard\plain\s1\outlinelevel0\b\fs36 k-meleon\par
+\pard\plain A text editor you embed in a page: this is {\b RTF}, with {\i italic}, {\ul underline} and {\field{\*\fldinst{HYPERLINK "https://github.com/jezoock/k-meleon"}}{\fldrslt{links}}}.\par
+{\pict\pngblip 89504e47}
+\pard\plain\fi-360\li720\ls1\ilvl0{\listtext \u8226\'95\tab}Paste from a word processor\par
+\pard\plain\fi-360\li720\ls1\ilvl0{\listtext \u8226\'95\tab}Copy it back, as RTF\par
+}`,
   // A screenplay in Fountain: its elements, the title page, and what is shown but not printed (sections, synopses, notes,
   // omitted text).
   screenplay: `Title: The Last Espresso

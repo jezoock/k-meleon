@@ -13,6 +13,7 @@ import { wiki } from '../../examples/text-types/wiki';
 import type { KmDocument, KmMark, KmNode, TextType } from '../../src/core';
 import { readValue, writeValue } from '../../src/core/format';
 import { html as htmlType } from '../../src/types/html';
+import { rtf as rtfType } from '../../src/types/rtf';
 import { markdown } from '../../src/types/markdown';
 import { plain } from '../../src/types/plain';
 import { screenplay } from '../../src/types/screenplay';
@@ -20,6 +21,8 @@ import { paginateScreenplay } from '../../src/types/screenplay/paginate';
 import { html, rtf } from '../fixtures/text-types';
 import { corpora } from '../helpers/corpora';
 import { cases } from '../markdown/cases';
+import { RTF_ATTACKS, rtfFuzzCases } from '../helpers/rtf-safety';
+import { FIXTURES as RTF_FIXTURES, rtfDocuments } from '../rtf/fixtures';
 
 const FILE = new URL('./cases.json', import.meta.url);
 /** How many inputs a hash covers. */
@@ -381,6 +384,18 @@ const inputs = (): Record<string, Input[]> => {
   add(
     'rtf random',
     strings(8, 300, RTF_TOKENS).map(source => ({ type: rtf, source: `{\\rtf1 ${source}}` })),
+  );
+  add(
+    'rtf type fixtures',
+    [...RTF_FIXTURES.map(fixture => fixture.rtf), ...RTF_ATTACKS.map(vector => vector.rtf)].map(source => ({ type: rtfType, source })),
+  );
+  add(
+    'rtf type random',
+    [...strings(10, 300, RTF_TOKENS).map(source => `{\\rtf1 ${source}}`), ...rtfFuzzCases(11, 300)].map(source => ({ type: rtfType, source })),
+  );
+  add(
+    'rtf type documents',
+    rtfDocuments(12, 300).map(document => ({ type: rtfType, document })),
   );
   return groups;
 };
