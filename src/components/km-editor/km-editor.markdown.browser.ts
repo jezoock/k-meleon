@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The Markdown type in a browser (KM-11): the input rules while typing, and the paste of HTML (Google Docs, Word, web pages),
 // plain text (read as Markdown), code and URLs, with real events and a real DOM.
@@ -426,10 +426,15 @@ describe('the Markdown type in a browser', () => {
 
     it('are checkboxes to assistive technologies, named by the labels', async () => {
       const editor = await taskEditor('- [x] one');
-      const node = await accessibleNode('input[type=checkbox]');
-      expect(node?.role).toBe('checkbox');
-      expect(node?.name).toBe('Completed, one');
-      expect(String(node?.properties.checked)).toBe('true');
+      expect(boxes(editor)[0].type).toBe('checkbox');
+      expect(boxes(editor)[0].getAttribute('aria-label')).toBe('Completed, one');
+      expect(boxes(editor)[0].checked).toBe(true);
+      if (hasAccessibilityTree) {
+        const node = await accessibleNode('input[type=checkbox]');
+        expect(node?.role).toBe('checkbox');
+        expect(node?.name).toBe('Completed, one');
+        expect(String(node?.properties.checked)).toBe('true');
+      }
       editor.labels = { taskCompleted: 'Terminée' };
       await vi.waitFor(() => expect(boxes(editor)[0].getAttribute('aria-label')).toBe('Terminée, one'));
     });

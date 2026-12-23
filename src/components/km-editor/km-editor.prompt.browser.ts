@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { PromptDetail } from '../../core';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The prompt of a command (KM-17): the link of Markdown asks for its URL from a toolbar button, from `Mod-k`, and from an editor
 // without a toolbar; the host can answer instead (`kmPrompt`); the built-in dialog is a labelled dialog that fits the viewport.
@@ -80,7 +80,8 @@ describe('the link prompt', () => {
       await editor.runCommand('link');
       const form = await openDialog(editor);
       form.id = 'prompt-under-test';
-      expect(await accessibleNode('#prompt-under-test')).toMatchObject({ role: 'dialog', name: 'Link' });
+      expect(form.getAttribute('role')).toBe('dialog');
+      if (hasAccessibilityTree) expect(await accessibleNode('#prompt-under-test')).toMatchObject({ role: 'dialog', name: 'Link' });
       expect(field(editor, 'href').labels?.[0].textContent).toBe('URL');
       expect(field(editor, 'title').labels?.[0].textContent).toBe('Title');
       expect(field(editor, 'href').getAttribute('aria-required')).toBe('true');

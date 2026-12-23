@@ -3,7 +3,7 @@ import { userEvent } from 'vitest/browser';
 import type { KmDocument, ModeChangeDetail, SelectionChangeDetail, TextType, TextTypeName } from '../../core';
 import { registerTextType } from '../../default-registry';
 import { markdown as markdownType } from '../../types/markdown';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The source view (KM-14): `mode="source"` and the `toggle-source` command show the value of the active type as plain text, which
 // is edited as typed; going back reads it, as one undo step of the rich history. Real keys, focus and layout.
@@ -530,7 +530,8 @@ describe('the source view', () => {
       expect(others.length).toBeGreaterThan(5);
       expect(others.every(element => element.getAttribute('aria-disabled') === 'true' || element.disabled)).toBe(true);
       expect(button(toolbar, 'toggle-source').getAttribute('aria-disabled')).not.toBe('true');
-      expect(await accessibleNode('[data-command="toggle-source"]')).toMatchObject({ name: 'Source' });
+      expect(button(toolbar, 'toggle-source').textContent).toBe('Source');
+      if (hasAccessibilityTree) expect(await accessibleNode('[data-command="toggle-source"]')).toMatchObject({ name: 'Source' });
 
       await userEvent.click(button(toolbar, 'toggle-source'));
       await vi.waitFor(() => expect(editor.mode).toBe('rich'));

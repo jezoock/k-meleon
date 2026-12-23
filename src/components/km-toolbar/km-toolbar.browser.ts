@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { KmDocument, TextType } from '../../core';
 import { registerTextType } from '../../default-registry';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // `<km-toolbar>` in Chromium, with the build of the components. The text type is defined here: its commands are ones the engine
 // of KM-03 can run (inserting text, splitting a block), with the state queries that make them toggles (`isActive`, `isEnabled`).
@@ -132,14 +132,24 @@ describe('km-toolbar in a browser', () => {
 
     it('gives every button an accessible name, the icon hidden: the label of the type, the standard one, or one made from the id', async () => {
       const { toolbar } = await create();
-      expect(await accessibleNode('km-toolbar')).toMatchObject({ role: 'toolbar', name: 'Text formatting' });
-      expect(await accessibleNode('[data-command="bold"]')).toMatchObject({ role: 'button', name: 'Bold' });
-      // `undo` has no label in the type: the standard one. `strip`: made from its id.
-      expect(await accessibleNode('[data-command="undo"]')).toMatchObject({ role: 'button', name: 'Undo' });
-      expect(await accessibleNode('[data-command="strip"]')).toMatchObject({ role: 'button', name: 'Strip' });
-      expect(await accessibleNode('[data-command="toggle-source"]')).toMatchObject({ name: 'Source' });
+      const bar = document.querySelector('km-toolbar') as HTMLElement;
+      expect(bar.getAttribute('role')).toBe('toolbar');
+      expect(bar.getAttribute('aria-label')).toBe('Text formatting');
+      expect(button(toolbar, 'bold').textContent).toBe('Bold');
+      // These buttons are named by their text, out of sight when an icon shows. `undo` has no label in the type: the standard one. `strip`: made from its id.
+      expect(button(toolbar, 'undo').textContent).toBe('Undo');
+      expect(button(toolbar, 'strip').textContent).toBe('Strip');
+      expect(button(toolbar, 'toggle-source').textContent).toBe('Source');
       // The caret is in a paragraph: the menu button says which block type it is, after its group.
-      await vi.waitFor(async () => expect(await accessibleNode('[aria-haspopup="menu"]')).toMatchObject({ role: 'button', name: 'Block type: Paragraph' }));
+      await vi.waitFor(() => expect(menuButton(toolbar).getAttribute('aria-label')).toBe('Block type: Paragraph'));
+      if (hasAccessibilityTree) {
+        expect(await accessibleNode('km-toolbar')).toMatchObject({ role: 'toolbar', name: 'Text formatting' });
+        expect(await accessibleNode('[data-command="bold"]')).toMatchObject({ role: 'button', name: 'Bold' });
+        expect(await accessibleNode('[data-command="undo"]')).toMatchObject({ role: 'button', name: 'Undo' });
+        expect(await accessibleNode('[data-command="strip"]')).toMatchObject({ role: 'button', name: 'Strip' });
+        expect(await accessibleNode('[data-command="toggle-source"]')).toMatchObject({ name: 'Source' });
+        await vi.waitFor(async () => expect(await accessibleNode('[aria-haspopup="menu"]')).toMatchObject({ role: 'button', name: 'Block type: Paragraph' }));
+      }
       toolbar.querySelectorAll('.km-toolbar__icon').forEach(icon => expect(icon.getAttribute('aria-hidden')).toBe('true'));
     });
 
@@ -520,7 +530,7 @@ describe('km-toolbar in a browser', () => {
       expect(document.activeElement).toBe(items[0]);
       expect(items[1].getAttribute('aria-keyshortcuts')).toBe('Control+Alt+1');
       expect(items[1].querySelector('.km-toolbar__shortcut')?.textContent).toBe('Ctrl+Alt+1');
-      expect(await accessibleNode('[role="menu"]')).toMatchObject({ role: 'menu' });
+      if (hasAccessibilityTree) expect(await accessibleNode('[role="menu"]')).toMatchObject({ role: 'menu' });
     });
 
     it('moves with the arrow keys, Home, End and letters, and Escape closes it and gives the focus back to the button', async () => {

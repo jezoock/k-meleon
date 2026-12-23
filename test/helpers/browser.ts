@@ -1,7 +1,7 @@
-import { commands } from 'vitest/browser';
+import { commands, server } from 'vitest/browser';
 import type { AccessibleNode } from '../../vitest.config.mts';
 
-// The helpers of the browser tests (Chromium, with the build of the components: test/setup/browser.ts).
+// The helpers of the browser tests (Chromium, Firefox or WebKit, with the build of the components: test/setup/browser.ts).
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
@@ -11,6 +11,13 @@ declare module 'vitest/browser' {
 }
 
 export type { AccessibleNode };
+
+/**
+ * Whether the tests can read the accessibility tree: accessibleNode() reads it through the Chrome DevTools Protocol, which only
+ * Chromium speaks (Playwright has no equivalent for Firefox or WebKit). An assertion on the tree runs behind this flag, next to
+ * assertions on the DOM (roles, names and states of ARIA) that run in every browser.
+ */
+export const hasAccessibilityTree = server.browser === 'chromium';
 
 /**
  * The node of the first element that matches a selector in the accessibility tree of Chromium, as assistive technologies

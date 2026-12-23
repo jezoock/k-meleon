@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The screenplay type in a browser (KM-20): the Enter and Tab flow, the capitals while typing and pasting, the input rules,
 // the element picker and the shortcuts, the source view, the keyboard way out, and a narrow page.
@@ -271,7 +271,8 @@ describe('the screenplay type in a browser', () => {
 
   it('leaves the editor with Escape, then Tab', async () => {
     const editor = await screenplayEditor();
-    expect((await accessibleNode('.km-editor__content'))?.description).toBe('Press Escape, then Tab to leave the editor.');
+    expect(content(editor).getAttribute('aria-description')).toBe('Press Escape, then Tab to leave the editor.');
+    if (hasAccessibilityTree) expect((await accessibleNode('.km-editor__content'))?.description).toBe('Press Escape, then Tab to leave the editor.');
     await type('x{Escape}{Tab}');
     expect(document.activeElement?.textContent).toBe('After');
     expect(blocks(editor)).toEqual(['action: x']);
