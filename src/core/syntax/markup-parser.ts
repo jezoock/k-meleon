@@ -222,6 +222,38 @@ class TagScanner {
   }
 }
 
+/**
+ * Where the end tag of a raw text element starts, or `undefined`: its name, then a space, `/` or `>` (`</styles>` does not
+ * end a `style`).
+ */
+const rawTextEnd = (source: string, from: number, name: string): number | undefined => {
+  const endTag = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+  endTag.lastIndex = from;
+  return endTag.exec(source)?.index;
+};
+
+/**
+ * The same for a `script`, as the script data states of HTML read it: between `<!--` and `-->`, a `<script>` takes the next
+ * `</script>` for itself.
+ */
+const scriptEnd = (source: string, from: number): number | undefined => {
+  const marker = /<!--|-->|<(\/?)script(?=[\t\n\f\r />])/gi;
+  marker.lastIndex = from;
+  let escaped = false;
+  let nested = false;
+  for (let match = marker.exec(source); match; match = marker.exec(source)) {
+    if (match[0] === '<!--') {
+      escaped = true;
+      // Its dashes may end it at once (`<!-->`).
+      marker.lastIndex = match.index + 2;
+    } else if (match[0] === '-->') escaped = nested = false;
+    else if (!match[1]) nested = escaped;
+    else if (nested) nested = false;
+    else return match.index;
+  }
+  return undefined;
+};
+
 /** Parses markup into a tree (the children of a root). */
 export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
   const root: MarkupElement = { kind: 'element', name: '#root', attrs: {}, children: [] };
@@ -337,10 +369,7 @@ export const parseMarkup = (source: string, xml: boolean): MarkupNode[] => {
     top().children.push(element);
     if (xml ? selfClosing : VOID.has(name)) continue;
     if (!xml && (RAW_TEXT.has(name) || RCDATA.has(name))) {
-      // Its end tag: its name, then a space, `/` or `>` (`</scripts>` does not end a script).
-      const endTag = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
-      endTag.lastIndex = position;
-      const close = name === 'plaintext' ? undefined : endTag.exec(source)?.index;
+      const close = name === 'plaintext' ? undefined : name === 'script' ? scriptEnd(source, position) : rawTextEnd(source, position, name);
       let text = source.slice(position, close ?? length);
       if (DROPS_FIRST_NEWLINE.has(name) && text.startsWith('\n')) text = text.slice(1);
       if (text) element.children.push({ kind: 'text', text: RCDATA.has(name) ? decodeEntities(text, false) : text });

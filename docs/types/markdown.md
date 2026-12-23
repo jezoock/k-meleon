@@ -47,6 +47,10 @@ A line end inside a paragraph (CommonMark's soft line break) is kept where it is
 
 Everywhere the source is rendered, a soft break is a space, as in CommonMark: the HTML of a copy, and `convertTo()` another type (except `plain`, where it is a line end, as in the plain text of a copy). A line after a soft break that would start a block (`# `, `- `, `1. `, `>`, a fence) is escaped, so that it stays in its paragraph. A block cannot start or end with a soft break: `Enter` next to one splits the paragraph there, a hard break typed before one takes its place, and `Backspace` after one removes it, joining the two lines. A paragraph that becomes a code block keeps its lines.
 
+## The language of a code block
+
+The language of a fenced block is **one token** of ASCII letters, digits, `_`, `+`, `#`, `.` and `-` (`js`, `c++`, `objective-c`), as the rich view and the HTML of a copy put it in a class. The first one of the info string is the language (` ```js title="a" ` is `js`, `~~~ {.haskell}` is `.haskell`), and the rest of the info string is not kept once the value is edited.
+
 ## Tight and loose lists
 
 A list whose items are separated by blank lines, or whose item holds two blocks with a blank line between them, is loose, as in CommonMark: the list has `tight: false` and is written with a blank line between its items. The rich view spaces its items apart, a new item (`Enter`) keeps it loose, and a list that changes kind keeps its looseness. The lists that the toolbar and the input rules make are tight. Converting to a type without loose lists loses nothing that is content, so it reports no loss.
@@ -87,7 +91,7 @@ Writing then reading does not always give the same document. It does for the doc
 - **Spaces** at the ends of a line are not kept: they are not content.
 - **A heading is one line**: the soft breaks of a setext heading of several lines are written as spaces.
 
-What is kept: link text that starts with a bracket (`[\[x\]](/u)`), a character reference written as text in a URL, a title or an info string (`&amp;` stays `&amp;`), a horizontal rule that starts a list item (`- ***`), and an autolink with a scheme that is not safe (`<irc://x>` stays text, brackets included).
+What is kept: link text that starts with a bracket (`[\[x\]](/u)`), a character reference written as text in a URL or a title (`&amp;` stays `&amp;`), a horizontal rule that starts a list item (`- ***`), and an autolink with a scheme that is not safe (`<irc://x>` stays text, brackets included).
 
 `commonmark` (the reference implementation) is a development dependency of the tests only: `test/markdown/commonmark.spec.ts` reads about 390 examples from the sections of the specification in scope with both k-meleon and commonmark.js and compares the structures. It is never imported from `src/` (ESLint enforces it) nor bundled.
 

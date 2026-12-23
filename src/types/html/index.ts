@@ -23,7 +23,7 @@ const blocks = {
   orderedList: { content: 'listItem+', groups: ['list'], attrs: { start: { type: 'number', default: 1 } }, label: 'orderedList' },
   // `checked` is `null` for a plain item, `true` or `false` for a task (a checkbox).
   listItem: { content: 'block+', attrs: { checked: { type: 'boolean', default: null } }, label: 'listItem' },
-  codeBlock: { code: true, attrs: { language: text }, label: 'codeBlock' },
+  codeBlock: { code: true, attrs: { language: { ...text, format: 'token' } }, label: 'codeBlock' },
   horizontalRule: { content: '', label: 'horizontalRule' },
 } satisfies Record<string, BlockSpec>;
 

@@ -9,14 +9,15 @@ import { Plugin, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import { canJoin, findWrapping } from 'prosemirror-transform';
 import type { InputRule, JsonValue, MatchGroup } from '../core';
+import { withTokens } from '../core/attrs';
 import { capitalize } from './behaviors';
 
 type Handler = (state: EditorState, match: RegExpExecArray, start: number, end: number) => Transaction | null;
 
 const isGroup = (value: JsonValue | MatchGroup): value is MatchGroup => typeof value === 'object' && value !== null && !Array.isArray(value) && 'group' in value;
 
-/** The attributes of a rule for a match: the groups of the match filled in. */
-const attributes = (rule: InputRule, match: RegExpExecArray): Attrs | null => {
+/** The attributes of a rule for a match: the groups of the match filled in, a token (a fence's language) cut as the schema wants it. */
+const attributes = (rule: InputRule, match: RegExpExecArray, type: NodeType | MarkType): Attrs | null => {
   const attrs: Record<string, JsonValue> = {};
   for (const [name, value] of Object.entries(rule.attrs ?? {})) {
     if (!isGroup(value)) {
@@ -33,7 +34,7 @@ const attributes = (rule: InputRule, match: RegExpExecArray): Attrs | null => {
       attrs[name] = number;
     } else attrs[name] = text;
   }
-  return attrs;
+  return withTokens(type.spec.kmAttrs as Parameters<typeof withTokens>[0], attrs) as Attrs;
 };
 
 /**
@@ -43,7 +44,7 @@ const attributes = (rule: InputRule, match: RegExpExecArray): Attrs | null => {
 const retype =
   (type: NodeType, rule: InputRule, capitals: ReadonlySet<string>): Handler =>
   (state, match, start, end) => {
-    const attrs = attributes(rule, match);
+    const attrs = attributes(rule, match, type);
     if (!attrs) return null;
     const $start = state.doc.resolve(start);
     const parent = $start.node(-1);
@@ -61,7 +62,7 @@ const retype =
 const setBlock =
   (type: NodeType, rule: InputRule): Handler =>
   (state, match, start, end) => {
-    const attrs = attributes(rule, match);
+    const attrs = attributes(rule, match, type);
     if (!attrs) return null;
     const $start = state.doc.resolve(start);
     const parent = $start.node(-1);
@@ -81,7 +82,7 @@ const setBlock =
 const wrap =
   (type: NodeType, rule: InputRule): Handler =>
   (state, match, start, end) => {
-    const attrs = attributes(rule, match);
+    const attrs = attributes(rule, match, type);
     if (!attrs) return null;
     const tr = state.tr.delete(start, end);
     const range = tr.doc.resolve(start).blockRange();
@@ -98,7 +99,7 @@ const wrap =
 const setWrapper =
   (type: NodeType, rule: InputRule): Handler =>
   (state, match, start, end) => {
-    const attrs = attributes(rule, match);
+    const attrs = attributes(rule, match, type);
     const $start = state.doc.resolve(start);
     const depth = $start.depth - 1;
     if (!attrs || depth < 1 || start !== $start.start()) return null;
@@ -138,7 +139,7 @@ const mark =
     const tr = state.tr;
     if (to < length) tr.delete(start + to, end);
     if (from > 0) tr.delete(start, start + from);
-    tr.addMark(start, start + (to - from), type.create(attributes(rule, match)));
+    tr.addMark(start, start + (to - from), type.create(attributes(rule, match, type)));
     tr.removeStoredMark(type);
     return tr;
   };

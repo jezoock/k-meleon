@@ -8,11 +8,17 @@ All notable changes to this project are documented in this file. The format foll
 
 - The HTML text type, `k-meleon/types/html`, built in the lazy build (`type="html"`): basic HTML with the features of the Markdown type, task lists included, and underline; safe by construction, with an allow-list of elements and attributes and the URL policy of every type ([docs/types/html.md](docs/types/html.md), KM-12). Note that `value` stays the string it was set to until the first edit, as for every type.
 - `checkbox` on `tag` block rules of the declarative syntax (KM-12, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
+- `format: 'token'` on attributes, for a value that a rendering puts in a class (KM-12, [ADR 0003](docs/adr/0003-text-type-contract.md) amendments).
 
 ### Changed
 
 - In HTML, the syntax engine drops `applet`, `datalist`, `frameset`, `noembed`, `noframes`, `optgroup`, `option`, `plaintext` and `xmp` with their content, and its own parser (where there is no `DOMParser`) follows the browser on broken markup, comments, raw text, attribute values and character references (KM-12).
 - Pasted HTML that a type reads with its HTML syntax is cleaned first, and the bold, italic, strikethrough and underline of word processors become their tags (KM-12).
+
+### Fixed
+
+- The language of a code block is one token in every type, Markdown included: a document, a paste or a drop could put any classes in the page, the value and the copy. The rest of a fence's info string (` ```js title=a `) is no longer kept once a Markdown value is edited (KM-12).
+- An ordered list given a start out of bounds by `setDocument()` is written in HTML with the number the rich view shows (KM-12).
 
 ## [0.2.1] - 2026-12-23
 

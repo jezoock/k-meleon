@@ -7,6 +7,8 @@
 // their content). Safety does not depend on the parser: what is written comes from the document, which has only what the
 // rules read, never from the source; its URLs are checked where documents enter (core/sanitize.ts).
 
+import { firstToken } from '../attrs';
+import { listStart } from '../list-start';
 import type { Attrs, JsonValue, KmElementNode, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledAttrMapping, CompiledSyntax, CompiledTagAtomRule, CompiledTagBlockRule, CompiledTagMarkRule } from './compile';
 import type { BlockInfo, Draft } from './model';
@@ -381,7 +383,9 @@ export class MarkupWriter {
       if (value === undefined || value === null) continue;
       const spec = specs[attr];
       if (spec && 'default' in spec && JSON.stringify(spec.default) === JSON.stringify(value)) continue;
-      out += this.attribute(name, prefix + (typeof value === 'object' ? JSON.stringify(value) : String(value)));
+      // The document is fitted before it is written: a token is one already, and is checked again where it becomes markup.
+      const written = spec?.format === 'token' ? firstToken(value) : typeof value === 'object' ? JSON.stringify(value) : String(value);
+      if (written !== undefined) out += this.attribute(name, prefix + written);
     }
     return out;
   }
@@ -449,7 +453,9 @@ export class MarkupWriter {
     return this.writeInline(content);
   }
 
-  private element(rule: CompiledTagBlockRule, tag: string, node: KmElementNode, info: BlockInfo, depth: number): string {
+  private element(rule: CompiledTagBlockRule, tag: string, block: KmElementNode, info: BlockInfo, depth: number): string {
+    // An ordered list starts where the rich view and the other syntaxes show it: within `listStart()`'s bounds.
+    const node = block.type === 'orderedList' && block.attrs?.start !== undefined ? { ...block, attrs: { ...block.attrs, start: listStart(block.attrs.start) } } : block;
     let open = `<${tag}${this.attributes(rule.attrMap, node.attrs, info.attrs)}>`;
     let close = `</${tag}>`;
     if (rule.inner) {

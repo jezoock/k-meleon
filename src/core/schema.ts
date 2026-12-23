@@ -18,8 +18,13 @@ export interface AttrSpec {
    * the scheme `http`, `https`, `mailto` or `tel` (`isSafeUrl()`), whatever enters the editor: a value, a pasted HTML, a
    * document, a command or an operation. A link whose URL is not safe loses its mark and keeps its text; an image keeps
    * its `text` (its alt text). It also holds when the attribute is rendered (docs/adr/0003-text-type-contract.md).
+   *
+   * `'token'`: one word of letters, digits, `_`, `+`, `#`, `.` and `-` (a language: `js`, `c++`, `objective-c`), for a value
+   * that a rendering puts in a class. A value read or given as a document is cut to its first such word, or takes the
+   * default where it has none; a command with another value does not apply. `codeBlock.language` of the standard
+   * vocabulary is one whether or not the type says so.
    */
-  format?: 'url';
+  format?: 'url' | 'token';
 }
 
 /**

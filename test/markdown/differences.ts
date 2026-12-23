@@ -144,6 +144,14 @@ export const differences: Record<string, { reason: string; expected: Block[] }> 
       { block: 'paragraph', runs: [{ text: '[foo]: /url', marks: [] }] },
     ] as Block[],
   },
+  'Fenced code blocks / info string with spaces': {
+    reason: "A language is one token (`format: 'token'`, KM-12), as the rendering puts it in a class: the rest of the info string is not kept.",
+    expected: [{ block: 'code', language: 'ruby', text: 'def foo(x)\n  return 3\nend' }] as Block[],
+  },
+  'Entities / in an info string': {
+    reason: 'A language is one token of ASCII letters, digits, `_`, `+`, `#`, `.` and `-` (KM-12): it is cut before the first other character.',
+    expected: [{ block: 'code', language: 'f', text: 'foo' }] as Block[],
+  },
   'Reference links / a shortcut reference': {
     reason: 'Reference links and their definitions are not supported; they stay text.',
     expected: [

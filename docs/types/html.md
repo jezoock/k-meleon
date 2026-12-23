@@ -37,6 +37,8 @@ Text is written with `&`, `<` and `>` as references, attribute values with `"` t
 
 A task list item is one whose first content, or that of its first paragraph, is a checkbox, as GFM and GitHub render it. Any other `<input>` is dropped. In the rich view a task has a checkbox that a click checks; the commands and keys are those of the [Markdown task lists](markdown.md#task-lists).
 
+The language of a code block is **one token** of ASCII letters, digits, `_`, `+`, `#`, `.` and `-`: the first `language-` class gives it, cut before any other character, so that no other class of a page comes in through it. The same holds for a document, a command, a paste and a drop.
+
 ## Unwrapped and dropped
 
 Everything else is one of two things.

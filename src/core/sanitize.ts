@@ -1,7 +1,10 @@
-// Documents with attributes of `format: 'url'` (`AttrSpec`): what enters the editor must be safe (`isSafeUrl()`). A mark
-// whose URL is not safe is dropped, its text kept; an atom is replaced by its text (an image: its alt text); a block gets the
-// default of the attribute. Used where documents enter: the readers of the syntax, `setDocument()`, JSON.
+// Documents with attributes of a `format` (`AttrSpec`): what enters the editor must be safe. A URL (`'url'`) is checked with
+// `isSafeUrl()`: a mark whose URL is not safe is dropped, its text kept; an atom is replaced by its text (an image: its alt
+// text); a block gets the default of the attribute. A token (`'token'`) is cut to its first one, else takes its default.
+// Used on what the readers of a type give (`readValue()`: syntax and codecs); the engine does the same for documents given
+// to it (src/engine/document.ts).
 
+import { attrSpecsOf, withTokens } from './attrs';
 import type { Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode } from './document';
 import type { AttrSpec, TextTypeSchema } from './schema';
 import { isSafeUrl } from './url';
@@ -9,27 +12,47 @@ import { isSafeUrl } from './url';
 /** The URL attributes of a kind of node, by name. */
 type UrlAttrs = ReadonlyMap<string, readonly string[]>;
 
-/** The names of the attributes with `format: 'url'`, by node or mark name; empty when the schema has none. */
-interface UrlTable {
+/** The attribute specs of the nodes or marks that have a token, by name. */
+type TokenAttrs = ReadonlyMap<string, Readonly<Record<string, AttrSpec>>>;
+
+/** The attributes with a `format`, by node or mark name; `null` when the schema has none. */
+interface FormatTable {
   blocks: UrlAttrs;
   marks: UrlAttrs;
   atoms: UrlAttrs;
+  tokens: { blocks: TokenAttrs; marks: TokenAttrs; atoms: TokenAttrs };
 }
 
-const urlNames = (specs: Readonly<Record<string, { attrs?: Readonly<Record<string, AttrSpec>> }>> | undefined): UrlAttrs =>
+type Specs = Readonly<Record<string, { attrs?: Readonly<Record<string, AttrSpec>> }>> | undefined;
+
+const urlNames = (specs: Specs): UrlAttrs =>
   new Map(
     Object.entries(specs ?? {})
       .map(([name, spec]) => [name, Object.entries(spec.attrs ?? {}).flatMap(([attr, attrSpec]) => (attrSpec.format === 'url' ? [attr] : []))] as const)
       .filter(([, attrs]) => attrs.length),
   );
 
-const tables = new WeakMap<TextTypeSchema, UrlTable | null>();
+const tokenSpecs = (kind: 'blocks' | 'marks' | 'atoms', specs: Specs): TokenAttrs =>
+  new Map(
+    Object.entries(specs ?? {}).flatMap(([name, spec]) => {
+      const attrs = attrSpecsOf(kind, name, spec.attrs);
+      return attrs && Object.values(attrs).some(attr => attr.format === 'token') ? [[name, attrs] as const] : [];
+    }),
+  );
 
-const urlTable = (schema: TextTypeSchema): UrlTable | null => {
+const tables = new WeakMap<TextTypeSchema, FormatTable | null>();
+
+const formatTable = (schema: TextTypeSchema): FormatTable | null => {
   let table = tables.get(schema);
   if (table === undefined) {
-    const found = { blocks: urlNames(schema.blocks), marks: urlNames(schema.marks), atoms: urlNames(schema.atoms) };
-    table = found.blocks.size || found.marks.size || found.atoms.size ? found : null;
+    const found: FormatTable = {
+      blocks: urlNames(schema.blocks),
+      marks: urlNames(schema.marks),
+      atoms: urlNames(schema.atoms),
+      tokens: { blocks: tokenSpecs('blocks', schema.blocks), marks: tokenSpecs('marks', schema.marks), atoms: tokenSpecs('atoms', schema.atoms) },
+    };
+    const sizes = [found.blocks, found.marks, found.atoms, found.tokens.blocks, found.tokens.marks, found.tokens.atoms].map(map => map.size);
+    table = sizes.some(Boolean) ? found : null;
     tables.set(schema, table);
   }
   return table;
@@ -49,19 +72,29 @@ const unsafe = (attrs: Attrs | undefined, names: readonly string[]): boolean => 
 
 /** Whether the attributes of a node or mark, of the given kind and name, hold a URL that is not safe. */
 export const hasUnsafeUrl = (schema: TextTypeSchema, kind: 'blocks' | 'marks' | 'atoms', name: string, attrs: Attrs | undefined): boolean => {
-  const names = urlTable(schema)?.[kind].get(name);
+  const names = formatTable(schema)?.[kind].get(name);
   return !!names && unsafe(attrs, names);
 };
 
-/** What a document becomes: the same document, or a copy without what is not safe. */
+/** What a document becomes: the same document, or a copy without what is not safe and with its tokens cut. */
 export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): KmDocument => {
-  const table = urlTable(schema);
+  const table = formatTable(schema);
   if (!table) return document;
 
   const marksOf = (marks: KmMark[] | undefined): KmMark[] | undefined => {
-    if (!marks?.some(mark => unsafe(mark.attrs, table.marks.get(mark.type) ?? []))) return marks;
-    const kept = marks.filter(mark => !unsafe(mark.attrs, table.marks.get(mark.type) ?? []));
-    return kept.length ? kept : undefined;
+    let changed = false;
+    const kept = marks?.flatMap(mark => {
+      if (unsafe(mark.attrs, table.marks.get(mark.type) ?? [])) {
+        changed = true;
+        return [];
+      }
+      const attrs = withTokens(table.tokens.marks.get(mark.type), mark.attrs);
+      if (attrs === mark.attrs) return [mark];
+      changed = true;
+      return [{ ...mark, attrs }];
+    });
+    if (!changed) return marks;
+    return kept?.length ? kept : undefined;
   };
 
   /** A node, or what replaces it (`null`: nothing). Unchanged nodes are returned as they are. */
@@ -78,7 +111,8 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
       const text = atomText(schema, element.type, element.attrs);
       return text ? { type: 'text', text, ...(marks ? { marks } : {}) } : null;
     }
-    let attrs = element.attrs;
+    // Of a block or an atom: they share their names.
+    let attrs = withTokens(table.tokens.blocks.get(element.type) ?? table.tokens.atoms.get(element.type), element.attrs);
     const blockNames = table.blocks.get(element.type);
     if (blockNames && unsafe(attrs, blockNames)) {
       const reset: Record<string, JsonValue> = { ...attrs };

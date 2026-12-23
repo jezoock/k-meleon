@@ -225,6 +225,20 @@ describe('input rules in the rich view', () => {
       expect(four.json.map(node => node.type)).toEqual(['codeBlock']);
     });
 
+    // The info string is the language of the block, which is one token (`format: 'token'`).
+    it('takes the first token of the info string as the language', () => {
+      for (const [typed, language] of [
+        ['```{r}', 'r'],
+        ['```js,echo=false', 'js'],
+        ['```{}', null],
+      ] as const) {
+        const fence = session();
+        fence.type(typed);
+        fence.key('Enter');
+        expect(fence.json, typed).toEqual([block('codeBlock', [], { language })]);
+      }
+    });
+
     it('does not make a code block of two backticks, or on Enter in text that is not a fence', () => {
       const typing = session();
       typing.type('``');

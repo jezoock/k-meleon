@@ -47,12 +47,28 @@ describe('what is written reads back', () => {
     roundTrips(doc(p(t('a ', link('/u')), t('[b', link('/v')))));
   });
 
-  it('a character reference in a URL, a title or an info string stays text', () => {
+  it('a character reference in a URL or a title stays text', () => {
     roundTrips(doc(p(t('a', link('/u?x=&amp;y')))));
     roundTrips(doc(p(t('a', link('/u', 'q&copy;z')))));
     roundTrips(doc(p(t('a', link('/u?x=&y&z;=1')))));
-    roundTrips(doc({ type: 'codeBlock', attrs: { language: 'a&amp;b' }, content: [t('x')] }));
     expect(write(doc(p(t('a', link('/u', 'q&copy;z')))))).toBe('[a](/u "q\\&copy;z")');
+  });
+
+  // The info string of a fence is the language of the block, which is one token (KM-12): it ends up in a class.
+  it('the language of a code block, cut to its first token', () => {
+    const code = (language: string | null) => doc({ type: 'codeBlock', attrs: { language }, content: [t('x')] });
+    for (const [source, language] of [
+      ['```js title="a b" {1,3}\nx\n```', 'js'],
+      ['```q km-evil\nx\n```', 'q'],
+      ['```c++\nx\n```', 'c++'],
+      ['```a&amp;b\nx\n```', 'a'],
+      ['~~~ {.haskell}\nx\n~~~', '.haskell'],
+      ['``` {}\nx\n```', null],
+    ] as const) {
+      expect(read(source), source).toEqual(code(language));
+      roundTrips(read(source));
+    }
+    expect(write(code('x card modal-overlay'))).toBe('```x\nx\n```');
   });
 
   it('a horizontal rule that starts a list item', () => {

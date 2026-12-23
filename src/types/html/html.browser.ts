@@ -79,6 +79,21 @@ describe('the HTML type, read with the DOMParser of the browser', () => {
     }
   }, 60_000);
 
+  it('ends a script where the parser of the engine does', () => {
+    const domParser = globalThis.DOMParser;
+    const tokens = ['<script>', '</script>', '<!--', '-->', '<!-->', '<script ', '</scripts>', '>', '-', '!', 'a', '<p>'];
+    let seed = 5;
+    const next = () => (seed = (seed * 48271) % 2147483647);
+    const sources = Array.from({ length: 3000 }, () => `a${Array.from({ length: next() % 12 }, () => tokens[next() % tokens.length]).join('')}`);
+    const withBrowser = sources.map(source => readValue(html, source));
+    try {
+      (globalThis as { DOMParser?: unknown }).DOMParser = undefined;
+      sources.forEach((source, index) => expect(readValue(html, source), JSON.stringify(source)).toEqual(withBrowser[index]));
+    } finally {
+      globalThis.DOMParser = domParser;
+    }
+  });
+
   it('writes what the parser of the engine reads as the browser does', () => {
     const domParser = globalThis.DOMParser;
     const written = [...XSS_CORPUS.map(vector => vector.html), ...fuzzCases(78, 500)].map(normalize);
@@ -153,6 +168,58 @@ describe('the HTML type in the editor', () => {
     expect(forbidden(editor)).toEqual([]);
     expect(violations(editor.value)).toEqual([]);
     expect(pwned()).toBeUndefined();
+  });
+
+  // The language of a code block is a token (`format: 'token'`): it is written in a class. ProseMirror takes the attributes
+  // of the wrappers of a slice from `data-pm-slice`, past the parse rules.
+  it('takes no class but one language from a document, a paste or a drop', async () => {
+    const classes = (editor: Element) => Array.from(content(editor).querySelectorAll('code, pre'), element => element.getAttribute('class'));
+    const slice = (language: string) => `<span data-pm-slice='0 0 ["blockquote",null,"codeBlock",{"language":"${language}"}]'>t</span>`;
+    const editor = await editorOf('<p>here</p>');
+
+    await editor.setDocument({ type: 'doc', content: [{ type: 'codeBlock', attrs: { language: 'x card modal-overlay' }, content: [{ type: 'text', text: 't' }] }] });
+    expect(classes(editor)).toEqual([null, 'language-x']);
+    expect(editor.value).toBe('<pre><code class="language-x">t</code></pre>');
+    await editor.setFocus({ at: 'end' });
+    await editor.exec('select-all');
+    const copied = new DataTransfer();
+    content(editor).dispatchEvent(clipboardEvent('copy', copied));
+    expect(copied.getData('text/html')).not.toContain('card');
+
+    for (const enter of ['paste', 'drop'] as const) {
+      await editor.setValue('<p>here</p>');
+      await editor.setFocus({ at: 'end' });
+      const data = { 'text/html': slice('q km-evil'), 'text/plain': 't' };
+      if (enter === 'paste') paste(editor, data);
+      else {
+        const box = content(editor).querySelector('p')?.getBoundingClientRect() as DOMRect;
+        const dataTransfer = new DataTransfer();
+        Object.entries(data).forEach(([format, value]) => dataTransfer.setData(format, value));
+        content(editor).dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true, clientX: box.left + 2, clientY: box.top + box.height / 2 }));
+      }
+      await nextFrame();
+      expect(content(editor).textContent, enter).toContain('t');
+      expect(content(editor).innerHTML, enter).not.toContain('km-evil');
+      expect(editor.value, enter).not.toContain('km-evil');
+      // Neither does the document hold it: it is not only hidden where it is rendered and written.
+      expect(JSON.stringify(await editor.getDocument()), enter).not.toContain('km-evil');
+    }
+
+    // A slice whose language is one token keeps it.
+    await editor.setValue('');
+    await editor.setFocus({ at: 'end' });
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/html', slice('js'));
+    content(editor).dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer,
+        bubbles: true,
+        cancelable: true,
+        clientX: content(editor).getBoundingClientRect().left + 5,
+        clientY: content(editor).getBoundingClientRect().top + 5,
+      }),
+    );
+    await vi.waitFor(() => expect(editor.value).toContain('<code class="language-js">'));
   });
 
   it('reads pasted HTML with its syntax, the styles of word processors as marks', async () => {

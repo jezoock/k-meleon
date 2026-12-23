@@ -53,7 +53,7 @@ const documents = (seed: number, count: number): KmDocument[] => {
       );
     }
     if (roll < 0.4) return block('heading', inline(), { level: 1 + Math.floor(next() * 6) });
-    if (roll < 0.47) return block('codeBlock', [t(pick(['x', '\nx', '\n\n', 'a\n\n  b', '</code></pre><script>', '&lt;']))], { language: pick([null, 'js', 'c++', '"<']) });
+    if (roll < 0.47) return block('codeBlock', [t(pick(['x', '\nx', '\n\n', 'a\n\n  b', '</code></pre><script>', '&lt;']))], { language: pick([null, 'js', 'c++', 'a-b.1_#']) });
     if (roll < 0.5) return block('horizontalRule');
     return block('paragraph', inline());
   };

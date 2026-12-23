@@ -32,7 +32,7 @@ const blocks = {
   // A list item holds blocks, the first of which may be any (`- # Title`, `- ```code```): Markdown does not need a paragraph first.
   // `checked` is `null` for a plain item, `true` or `false` for a task (a checkbox).
   listItem: { content: 'block+', attrs: { checked: { type: 'boolean', default: null } }, label: 'listItem' },
-  codeBlock: { code: true, attrs: { language: { type: 'string', default: null } }, label: 'codeBlock' },
+  codeBlock: { code: true, attrs: { language: { type: 'string', default: null, format: 'token' } }, label: 'codeBlock' },
   horizontalRule: { content: '', label: 'horizontalRule' },
 } satisfies Record<string, BlockSpec>;
 

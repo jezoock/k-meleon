@@ -165,6 +165,22 @@ describe.each(['the parser of the engine', 'DOMParser'])('the HTML type, read wi
     expect(normalize('<pre>a<template>b</template>c</pre>')).toBe('<pre><code>ac</code></pre>');
   });
 
+  // The script data states of HTML: where a script ends is not its first `</script>`.
+  it.each([
+    ['<script><!--<script></script><img src=x onerror=a()>--></script>t', '<p>t</p>'],
+    ['<script><!--<SCRIPT ></script >a</script>t', '<p>t</p>'],
+    ['<script><!--<script></script></script>t', '<p>t</p>'],
+    ['<script><!--<script>--></script>t', '<p>t</p>'],
+    ['<script><!--></script>t', '<p>t</p>'],
+    ['<script><!--<script><!--></script>t', '<p>t</p>'],
+    ['<script><!--</script>t', '<p>t</p>'],
+    ['<script><!--<scripts></script>t', '<p>t</p>'],
+    ['<script><script></script>t', '<p>t</p>'],
+    ['<style><!--<style></style>t', '<p>t</p>'],
+  ])('ends a script where a browser does: %s', (source, written) => {
+    expect(normalize(source)).toBe(written);
+  });
+
   it('keeps the text of a link with an unsafe URL, and the alt text of an image with one', () => {
     expect(read('<p><a href="javascript:x">text</a> <img src="data:image/png;base64,AA" alt="a cat"><img src="vbscript:x"></p>')).toEqual(doc(p(t('text'), t(' '), t('a cat'))));
   });

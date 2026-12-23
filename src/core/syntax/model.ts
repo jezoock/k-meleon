@@ -3,6 +3,7 @@
 // canonical JSON form (the one `<km-editor>` gives with `getDocument()`). Readers can be lenient: this is where content
 // that does not fit becomes text, the default block, or the closest valid structure.
 
+import { attrSpecsOf, firstToken } from '../attrs';
 import type { AttrSpec, Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode, TextType } from '../index';
 import { SOFT_BREAK } from '../vocabulary';
 import { ContentMatcher } from './content';
@@ -72,6 +73,8 @@ const coerce = (value: JsonValue | undefined, spec: AttrSpec): JsonValue | typeo
       result = value;
     }
   }
+  // A token attribute (a language) is cut to its first token, and has none where there is no token.
+  if (spec.format === 'token' && typeof result === 'string') result = firstToken(result) ?? INVALID;
   if (result !== INVALID && result !== null && spec.values && !spec.values.some(allowed => JSON.stringify(allowed) === JSON.stringify(result))) return INVALID;
   return result;
 };
@@ -110,7 +113,7 @@ export class SchemaModel {
       const textblock = !!content && holdsInline(content, atoms);
       const code = !!spec.code;
       const allowed = code ? new Set<string>() : spec.marks === 'none' ? new Set<string>() : spec.marks === 'all' || spec.marks === undefined ? null : new Set(spec.marks);
-      this.blocks.set(name, { name, attrs: spec.attrs ?? {}, content, textblock, code, marks: allowed });
+      this.blocks.set(name, { name, attrs: attrSpecsOf('blocks', name, spec.attrs) ?? {}, content, textblock, code, marks: allowed });
     }
     for (const name of atomNames) this.atoms.set(name, { name, attrs: atoms[name].attrs ?? {}, text: atoms[name].text });
     Object.entries(marks).forEach(([name, spec], rank) =>
@@ -131,9 +134,12 @@ export class SchemaModel {
     return result;
   }
 
-  /** Whether attributes read from a source are all valid for a node or mark (no default stands in for an invalid one). */
+  /**
+   * Whether attributes read from a source are all valid for a node or mark (no default stands in for an invalid one, but for
+   * a token: a code block whose language is none is still a code block).
+   */
   validAttrs(specs: Readonly<Record<string, AttrSpec>>, raw: Readonly<Record<string, JsonValue | undefined>>): boolean {
-    return Object.entries(raw).every(([name, value]) => specs[name] !== undefined && coerce(value, specs[name]) !== INVALID);
+    return Object.entries(raw).every(([name, value]) => specs[name] !== undefined && (specs[name].format === 'token' || coerce(value, specs[name]) !== INVALID));
   }
 
   /** Whether a block can be created with no attributes given (every attribute has a default). */

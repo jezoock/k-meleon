@@ -240,6 +240,7 @@ So shared names are what makes a conversion keep things. Writing is then the job
 The value of an editor often comes from someone else.
 
 - Give every attribute that holds a URL `format: 'url'` (`link.href`, `image.src`, and your own). `isSafeUrl()` then refuses `javascript:`, `data:` and the like, however they are encoded, everywhere a value enters: reading, paste, `setDocument()`, commands. An unsafe link is dropped and its text kept. **The check is opt-in**: without `format: 'url'`, only the default rendering of `link` and `image` still checks.
+- Give an attribute that you render in a class (`class: 'note-{kind}'`) `format: 'token'`, or a list of `values`: a token is one word of letters, digits, `_`, `+`, `#`, `.` and `-`, so a value cannot add classes of your page. `codeBlock.language` is one already.
 - `render` cannot produce scripts, frames, forms, `on*` attributes or unsafe URLs.
 - A `codec` is your code: its documents go through the same attribute checks, but whatever else you do with the source (`innerHTML`, `eval`) is yours to secure.
 - k-meleon writes the value in your syntax; it does not make it safe to display. Sanitize, or render from a parsed document, on the side that shows it.

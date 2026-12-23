@@ -127,6 +127,8 @@ export const XSS_CORPUS: readonly Vector[] = [
   v(`<scr<script>ipt>${run}</script>ok`, ['ok']),
   v(`<script>a</scripts>${run}</script>ok`, ['ok'], [PWNED]),
   v(`<script type="text/template"><p>in script</p></script>ok`, ['ok'], ['in script']),
+  // In `<!--`, a `<script>` takes the next `</script>`: what follows is still the script.
+  v(`<script><!--<script></script><img src=x onerror=${run}>--></script>ok`, ['ok'], ['-->']),
   v(`<script>${run}`, [], [PWNED]),
   v(`<<img src=x onerror=${run}>`, ['<']),
   v(`<<script>${run}//<</script>`, ['<'], [PWNED]),

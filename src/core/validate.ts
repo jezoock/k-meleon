@@ -130,8 +130,10 @@ export const textTypeIssues = (definition: unknown): TextTypeIssue[] => {
             report(`${at}.type`, `"${String(declared.type)}" is not a type of attribute. Use "string", "number", "boolean" or "json".`);
             continue;
           }
-          if (declared.format !== undefined && declared.format !== 'url') report(`${at}.format`, `"${String(declared.format)}" is not a format. Use 'url', or remove it.`);
-          if (declared.format === 'url' && declared.type !== 'string') report(`${at}.format`, "'url' needs an attribute of type 'string'. Change the type, or remove the format.");
+          if (declared.format !== undefined && declared.format !== 'url' && declared.format !== 'token')
+            report(`${at}.format`, `"${String(declared.format)}" is not a format. Use 'url' or 'token', or remove it.`);
+          else if (declared.format !== undefined && declared.type !== 'string')
+            report(`${at}.format`, `'${declared.format}' needs an attribute of type 'string'. Change the type, or remove the format.`);
           for (const value of declared.values ?? []) {
             const problem = attrValueProblem({ ...declared, values: undefined }, value);
             if (problem) report(`${at}.values`, `the value ${JSON.stringify(value)} ${problem}. Fix the list of values.`);
