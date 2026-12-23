@@ -72,7 +72,7 @@ Dans l'ordre de réalisation.
 | KM-26 | Markdown : fidélité : retours à la ligne simples conservés, listes aérées, liens e-mail `<nom@exemple.fr>`, cases à cocher (`- [ ]`)                                                                                                                          | fait ([#24](https://github.com/jezoock/k-meleon/pull/24)) |
 | KM-29 | Performances : valeur réécrite seulement pour les blocs modifiés à chaque frappe, moteur de syntaxe plus rapide en lecture et en écriture, banc d'essai `npm run bench`, sorties de référence, tests de croissance fiables                                    | fait ([#25](https://github.com/jezoock/k-meleon/pull/25)) |
 | KM-27 | Tests navigateur sous Firefox et WebKit en CI, impression et émulation iPhone comprises                                                                                                                                                                       | fait ([#26](https://github.com/jezoock/k-meleon/pull/26)) |
-| KM-28 | Release 0.2.1                                                                                                                                                                                                                                                 |                                                           |
+| KM-28 | Release 0.2.1                                                                                                                                                                                                                                                 | fait ([#27](https://github.com/jezoock/k-meleon/pull/27)) |
 
 ## En attente
 
