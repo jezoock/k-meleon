@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, clipboardEvent, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The Markdown type in a browser (KM-11): the input rules while typing, and the paste of HTML (Google Docs, Word, web pages),
 // plain text (read as Markdown), code and URLs, with real events and a real DOM.
@@ -26,7 +26,7 @@ const html = (editor: Element) => content(editor).innerHTML.replace(/ (class|dat
 const paste = (editor: Element, data: Record<string, string>) => {
   const clipboardData = new DataTransfer();
   Object.entries(data).forEach(([format, value]) => clipboardData.setData(format, value));
-  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  const event = clipboardEvent('paste', clipboardData);
   content(editor).dispatchEvent(event);
   return event;
 };
@@ -244,7 +244,7 @@ describe('the Markdown type in a browser', () => {
     const copyAll = async (editor: Editor) => {
       await editor.runCommand('select-all');
       const clipboardData = new DataTransfer();
-      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      content(editor).dispatchEvent(clipboardEvent('copy', clipboardData));
       return { text: clipboardData.getData('text/plain'), html: clipboardData.getData('text/html') };
     };
 
@@ -314,7 +314,7 @@ describe('the Markdown type in a browser', () => {
 
       await editor.runCommand('select-all');
       const clipboardData = new DataTransfer();
-      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      content(editor).dispatchEvent(clipboardEvent('copy', clipboardData));
       const target = await markdownEditor();
       paste(target, { 'text/html': clipboardData.getData('text/html') });
       expect(target.value).toBe('- one\n\n- two\n\n- three');
@@ -426,10 +426,15 @@ describe('the Markdown type in a browser', () => {
 
     it('are checkboxes to assistive technologies, named by the labels', async () => {
       const editor = await taskEditor('- [x] one');
-      const node = await accessibleNode('input[type=checkbox]');
-      expect(node?.role).toBe('checkbox');
-      expect(node?.name).toBe('Completed, one');
-      expect(String(node?.properties.checked)).toBe('true');
+      expect(boxes(editor)[0].type).toBe('checkbox');
+      expect(boxes(editor)[0].getAttribute('aria-label')).toBe('Completed, one');
+      expect(boxes(editor)[0].checked).toBe(true);
+      if (hasAccessibilityTree) {
+        const node = await accessibleNode('input[type=checkbox]');
+        expect(node?.role).toBe('checkbox');
+        expect(node?.name).toBe('Completed, one');
+        expect(String(node?.properties.checked)).toBe('true');
+      }
       editor.labels = { taskCompleted: 'Terminée' };
       await vi.waitFor(() => expect(boxes(editor)[0].getAttribute('aria-label')).toBe('Terminée, one'));
     });
@@ -461,7 +466,7 @@ describe('the Markdown type in a browser', () => {
       const editor = await taskEditor(value);
       await editor.runCommand('select-all');
       const clipboardData = new DataTransfer();
-      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      content(editor).dispatchEvent(clipboardEvent('copy', clipboardData));
       const copied = clipboardData.getData('text/html');
       expect(clipboardData.getData('text/plain')).toBe(value);
       const items = Array.from(new DOMParser().parseFromString(copied, 'text/html').querySelectorAll('li'));

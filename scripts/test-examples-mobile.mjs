@@ -1,5 +1,5 @@
 // Opens the built examples under device emulation (npm run test:examples, after `npm run examples`): a phone and a desktop,
-// from the device list of Playwright, in Chromium. For each example and device it checks that the editor renders, that the
+// from the device list of Playwright: the Android phone and the desktop in Chromium, the iPhone in WebKit, the engine of iOS. For each example and device it checks that the editor renders, that the
 // toolbar is in mobile mode on the phone (and not on the desktop), that a tap focuses the editor, that typing updates the
 // bound value, that the form submit shows the value, that the toolbar buttons are touch targets (at least 44 x 44 CSS pixels)
 // on the phone, and that the dark mode toggle works.
@@ -8,6 +8,7 @@
 //
 // PLAYWRIGHT_CHROMIUM_EXECUTABLE: a Chromium of the machine, instead of the one `npx playwright install chromium` downloads
 // (the same variable as the browser tests of vitest.config.mts).
+// KM_IPHONE_BROWSER=chromium: the iPhone in Chromium too, on a machine without the WebKit of `npx playwright install webkit`.
 //
 // All the examples have the same page: km-editor#message in a form, #bound (the value of kmInput), #submitted (the form data
 // after a submit) and #theme-toggle. The Angular one has a second editor, #reactive, in a FormControl (#reactive-value).
@@ -18,7 +19,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices } from 'playwright';
+import { chromium, devices, webkit } from 'playwright';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const examples = {
@@ -28,9 +29,16 @@ const examples = {
   vue: 'examples/vue/dist',
   angular: 'examples/angular/dist/k-meleon-example/browser',
 };
-// The phones are tried on every example; the iPhone only on the plain HTML one (an iOS user agent and screen in Chromium).
+// The first phone is tried on every example; the iPhone only on the plain HTML one.
 const phones = ['Pixel 7', 'iPhone 15'];
 const desktop = 'Desktop Chrome';
+
+// The engine of each device: the one Playwright names for it (WebKit for the iPhone), Chromium with KM_IPHONE_BROWSER=chromium.
+const engines = { chromium, webkit };
+const engineOf = deviceName => {
+  const engine = devices[deviceName].defaultBrowserType;
+  return engine === 'webkit' && process.env.KM_IPHONE_BROWSER === 'chromium' ? 'chromium' : engine;
+};
 
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : Object.keys(examples);
 const names = Object.keys(examples).filter(name => only.includes(name));
@@ -65,12 +73,17 @@ const serve = directory =>
     server.listen(0, '127.0.0.1', () => resolvePromise({ server, url: `http://127.0.0.1:${server.address().port}/` }));
   });
 
-let browser;
-before(async () => {
-  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
-});
+/** One browser per engine, launched by the first device that needs it. */
+const browsers = new Map();
+const browserOf = engine => {
+  if (!browsers.has(engine)) {
+    const executablePath = (engine === 'chromium' && process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) || undefined;
+    browsers.set(engine, engines[engine].launch({ executablePath }));
+  }
+  return browsers.get(engine);
+};
 after(async () => {
-  await browser?.close();
+  for (const launching of browsers.values()) await (await launching).close();
 });
 
 const EDITABLE = 'km-editor#message .km-editor__content';
@@ -92,11 +105,12 @@ for (const name of names) {
       const device = devices[deviceName];
       assert.ok(device, `Playwright has no device named ${deviceName}`);
 
-      describe(deviceName, () => {
+      describe(`${deviceName} (${engineOf(deviceName)})`, () => {
         let context;
         let page;
         const problems = [];
         before(async () => {
+          const browser = await browserOf(engineOf(deviceName));
           context = await browser.newContext({ ...device });
           page = await context.newPage();
           page.on('pageerror', error => problems.push(`pageerror: ${error.message}`));

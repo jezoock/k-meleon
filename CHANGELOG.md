@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- The browser tests run in Firefox and WebKit too, one CI job for each engine, and locally with `KM_BROWSERS`; the emulated iPhone of the examples runs in WebKit (KM-27).
 - Markdown reads and writes GFM task lists, `- [ ]` and `- [x]`: a checkbox in the rich view, checked by a click or `Mod-Alt-Enter`, a `task-list-item` command (`Mod-Shift-9`, in the block type menu), and the checkboxes in copied and pasted HTML ([docs/types/markdown.md](docs/types/markdown.md#task-lists), KM-26). A `checked` attribute on the standard `listItem`, the `toggleAttr` operation, `setWrapper` input rules and `checkbox` on `prefix` syntax rules, which any text type can use.
 - Markdown reads email autolinks, `<name@example.com>`, as `mailto:` links and writes them back so; the declarative syntax takes `textPrefix` on a mark rule with `textAttr`, which now also writes (KM-26).
 - A `tight` attribute on the standard lists, and `container.tightness` in the declarative syntax (KM-26, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).

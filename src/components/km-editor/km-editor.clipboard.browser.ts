@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { mount, nextFrame } from '../../../test/helpers/browser';
+import { clipboardEvent, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The clipboard of the editor (KM-14): what copy and cut write by format (plain text as the type says, the HTML of the rich view
 // through the safety of the schema), what the source view copies and pastes, and pasting between editors of different types.
@@ -23,7 +23,7 @@ const editorOf = async (type: string, value: string, attributes = ''): Promise<E
 /** Copies (or cuts) the selection of an editor: what the clipboard got, by format. */
 const copy = (editor: Element, name: 'copy' | 'cut' = 'copy') => {
   const clipboardData = new DataTransfer();
-  const event = new ClipboardEvent(name, { clipboardData, bubbles: true, cancelable: true });
+  const event = clipboardEvent(name, clipboardData);
   content(editor).dispatchEvent(event);
   return { data: clipboardData, types: Array.from(clipboardData.types).sort(), event };
 };
@@ -35,7 +35,7 @@ const paste = (editor: Element, data: DataTransfer | Record<string, string>) => 
     clipboardData = new DataTransfer();
     Object.entries(data).forEach(([format, value]) => clipboardData.setData(format, value));
   }
-  content(editor).dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  content(editor).dispatchEvent(clipboardEvent('paste', clipboardData));
 };
 
 const selectAll = async (editor: Editor) => {

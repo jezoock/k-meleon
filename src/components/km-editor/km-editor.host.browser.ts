@@ -1,18 +1,29 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { SelectionChangeDetail, ValueChangeDetail } from '../../core';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, clipboardEvent, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The editor as a field of a page: forms, events, states and accessibility (KM-04), with a real keyboard, focus, forms
-// and the accessibility tree of Chromium. km-editor.browser.ts tests its content.
+// and, in Chromium, the accessibility tree (test/helpers/browser.ts). km-editor.browser.ts tests its content.
 
 type Editor = HTMLKmEditorElement;
 
 /** The editable element of an editor (the engine's). */
 const content = (editor: Element) => editor.querySelector<HTMLElement>('.km-editor__content') as HTMLElement;
 
-/** The accessibility node of the editable element of the first editor. */
+/** The node of the editable element of the first editor in the accessibility tree: Chromium only (hasAccessibilityTree). */
 const textbox = () => accessibleNode('km-editor .km-editor__content');
+
+/** The name of the editable element of the first editor, as its ARIA attributes give it: in every browser. */
+const domName = () => {
+  const area = content(document.body);
+  const ids = area.getAttribute('aria-labelledby');
+  if (!ids) return area.getAttribute('aria-label') ?? '';
+  return ids
+    .split(' ')
+    .map(id => document.getElementById(id)?.textContent?.trim())
+    .join(' ');
+};
 
 /** The entries a form would submit (its form data, which a submission builds), as one object. */
 const entries = (form: HTMLFormElement) => {
@@ -163,13 +174,15 @@ describe('km-editor as a form field', () => {
       const { form, editor } = await mountRequired();
       expect(editor.classList.contains('--invalid')).toBe(false);
       expect(editor.matches(':state(user-invalid)')).toBe(false);
-      expect((await textbox())?.properties).toMatchObject({ invalid: 'false' });
+      expect(content(editor).getAttribute('aria-invalid')).toBe('false');
+      if (hasAccessibilityTree) expect((await textbox())?.properties).toMatchObject({ invalid: 'false' });
 
       form.checkValidity();
       await nextFrame();
       expect(editor.classList.contains('--invalid')).toBe(true);
       expect(editor.matches(':state(user-invalid)')).toBe(true);
-      expect((await textbox())?.properties).toMatchObject({ invalid: 'true' });
+      expect(content(editor).getAttribute('aria-invalid')).toBe('true');
+      if (hasAccessibilityTree) expect((await textbox())?.properties).toMatchObject({ invalid: 'true' });
       expect(content(editor).getAttribute('aria-invalid')).toBe('true');
 
       await focusEnd(editor);
@@ -352,7 +365,7 @@ describe('km-editor as a form field', () => {
       expect(editor.classList.contains('--disabled')).toBe(true);
       expect(content(editor).getAttribute('contenteditable')).toBe('false');
       expect(content(editor).getAttribute('aria-disabled')).toBe('true');
-      expect((await textbox())?.properties).toMatchObject({ disabled: true });
+      if (hasAccessibilityTree) expect((await textbox())?.properties).toMatchObject({ disabled: true });
 
       fieldset.disabled = false;
       await nextFrame();
@@ -423,7 +436,7 @@ describe('km-editor as a form field', () => {
       expect(content(editor).contains(getSelection()?.anchorNode ?? null)).toBe(true);
 
       const clipboardData = new DataTransfer();
-      content(editor).dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+      content(editor).dispatchEvent(clipboardEvent('copy', clipboardData));
       expect(clipboardData.getData('text/plain')).toBe('one\ntwo');
     });
 
@@ -487,12 +500,13 @@ describe('km-editor as a form field', () => {
       const editor = await mount<Editor>('<km-editor placeholder="Write here"></km-editor>');
       await focusEnd(editor);
 
+      // The placeholder is drawn by the view at once; the class of the host comes with the next render, a later frame.
       await userEvent.keyboard('a');
       expect(placeholderOf(editor)).toBe('none');
-      expect(editor.classList.contains('--empty')).toBe(false);
+      await vi.waitFor(() => expect(editor.classList.contains('--empty')).toBe(false));
       await userEvent.keyboard('{Backspace}');
       expect(placeholderOf(editor)).toBe('"Write here"');
-      expect(editor.classList.contains('--empty')).toBe(true);
+      await vi.waitFor(() => expect(editor.classList.contains('--empty')).toBe(true));
 
       // An empty line is content: two blocks.
       await userEvent.keyboard('{Enter}');
@@ -758,9 +772,7 @@ describe('km-editor events', () => {
 describe('km-editor accessibility', () => {
   it('the editable element is a textbox that is multiline, with the name of its label property', async () => {
     await mount('<km-editor label="Message" value="Hello"></km-editor>');
-    const node = await textbox();
-
-    expect(node).toMatchObject({ role: 'textbox', name: 'Message', properties: { multiline: true } });
+    if (hasAccessibilityTree) expect(await textbox()).toMatchObject({ role: 'textbox', name: 'Message', properties: { multiline: true } });
     expect(content(document.body).getAttribute('role')).toBe('textbox');
     expect(content(document.body).getAttribute('aria-multiline')).toBe('true');
     expect(content(document.body).getAttribute('aria-label')).toBe('Message');
@@ -770,7 +782,9 @@ describe('km-editor accessibility', () => {
     await mount('<label for="msg">Your message</label> <km-editor id="msg" name="msg"></km-editor><button id="other">Other</button>');
     const editor = document.querySelector('km-editor') as Editor;
 
-    expect(await textbox()).toMatchObject({ role: 'textbox', name: 'Your message' });
+    if (hasAccessibilityTree) expect(await textbox()).toMatchObject({ role: 'textbox', name: 'Your message' });
+    expect(content(editor).getAttribute('role')).toBe('textbox');
+    expect(domName()).toBe('Your message');
     expect((document.querySelector('label') as HTMLLabelElement).control).toBe(editor);
 
     await userEvent.click(document.querySelector('label') as HTMLElement);
@@ -784,7 +798,9 @@ describe('km-editor accessibility', () => {
     await mount('<label>Comment <km-editor value="Some content"></km-editor></label>');
     const editor = document.querySelector('km-editor') as Editor;
 
-    expect(await textbox()).toMatchObject({ role: 'textbox', name: 'Comment' });
+    if (hasAccessibilityTree) expect(await textbox()).toMatchObject({ role: 'textbox', name: 'Comment' });
+    expect(content(editor).getAttribute('role')).toBe('textbox');
+    expect(domName()).toBe('Comment');
     await userEvent.click(document.querySelector('label') as HTMLElement, { position: { x: 4, y: 4 } });
     await nextFrame();
     expect(document.activeElement).toBe(content(editor));
@@ -792,25 +808,30 @@ describe('km-editor accessibility', () => {
 
   it('has several labels in its name, and the label property comes first', async () => {
     await mount('<label for="a">First</label><label for="a">Second</label><km-editor id="a"></km-editor>');
-    expect((await textbox())?.name).toBe('First Second');
+    expect(domName()).toBe('First Second');
+    if (hasAccessibilityTree) expect((await textbox())?.name).toBe('First Second');
 
     const editor = document.querySelector('km-editor') as Editor;
     editor.label = 'Own name';
     await nextFrame();
-    expect((await textbox())?.name).toBe('Own name');
+    expect(domName()).toBe('Own name');
+    if (hasAccessibilityTree) expect((await textbox())?.name).toBe('Own name');
     editor.label = undefined as unknown as string;
     await nextFrame();
-    expect((await textbox())?.name).toBe('First Second');
+    expect(domName()).toBe('First Second');
+    if (hasAccessibilityTree) expect((await textbox())?.name).toBe('First Second');
   });
 
   it('a label added after the editor names it', async () => {
     await mount('<km-editor id="a"></km-editor><div id="place"></div>');
-    expect((await textbox())?.name).toBe('');
+    expect(domName()).toBe('');
+    if (hasAccessibilityTree) expect((await textbox())?.name).toBe('');
     document.getElementById('place')?.insertAdjacentHTML('beforebegin', '<label for="a">Late label</label>');
     // The name is read again when the editor gets the focus.
     await (document.querySelector('km-editor') as Editor).setFocus();
     await nextFrame();
-    expect((await textbox())?.name).toBe('Late label');
+    expect(domName()).toBe('Late label');
+    if (hasAccessibilityTree) expect((await textbox())?.name).toBe('Late label');
   });
 
   it('tells readonly, required and invalid to assistive technologies, and not disabled', async () => {
@@ -821,7 +842,7 @@ describe('km-editor accessibility', () => {
     expect(area.getAttribute('aria-readonly')).toBe('true');
     expect(area.getAttribute('aria-required')).toBe('true');
     expect(area.hasAttribute('aria-disabled')).toBe(false);
-    expect((await textbox())?.properties).toMatchObject({ readonly: true, required: true, multiline: true });
+    if (hasAccessibilityTree) expect((await textbox())?.properties).toMatchObject({ readonly: true, required: true, multiline: true });
 
     editor.readonly = false;
     await nextFrame();
@@ -831,14 +852,14 @@ describe('km-editor accessibility', () => {
     await editor.checkValidity();
     await nextFrame();
     expect(area.getAttribute('aria-invalid')).toBe('true');
-    expect((await textbox())?.properties).toMatchObject({ invalid: 'true', required: true });
+    if (hasAccessibilityTree) expect((await textbox())?.properties).toMatchObject({ invalid: 'true', required: true });
 
     editor.disabled = true;
     await nextFrame();
     expect(area.getAttribute('aria-disabled')).toBe('true');
     expect(area.hasAttribute('aria-required')).toBe(false);
     expect(area.hasAttribute('aria-invalid')).toBe(false);
-    expect((await textbox())?.properties).toMatchObject({ disabled: true });
+    if (hasAccessibilityTree) expect((await textbox())?.properties).toMatchObject({ disabled: true });
   });
 
   it('the host delegates its focus: focus() and a click on its padding land in the editable element', async () => {

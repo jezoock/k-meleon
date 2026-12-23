@@ -68,6 +68,26 @@ const accessibleNode: BrowserCommand<[selector: string]> = async ({ page, frame 
   }
 };
 
+/** The browsers of the browser tests, as Playwright names them. */
+const BROWSERS = ['chromium', 'firefox', 'webkit'] as const;
+
+/**
+ * The browsers this run uses: KM_BROWSERS, a comma-separated list, Chromium alone without it. A variable rather than all three
+ * by default, so that `npm run test:browser` needs one browser on a developer's machine; CI runs one job for each.
+ */
+const browsers = (process.env.KM_BROWSERS || 'chromium').split(',').map(name => {
+  const browser = BROWSERS.find(candidate => candidate === name.trim());
+  if (!browser) throw new Error(`KM_BROWSERS: "${name}" is not one of ${BROWSERS.join(', ')}`);
+  return browser;
+});
+
+/**
+ * The Playwright provider of one browser. PLAYWRIGHT_CHROMIUM_EXECUTABLE (a Chromium of the machine, instead of the one
+ * `npx playwright install chromium` downloads for the version of Playwright of the project) is for Chromium alone.
+ */
+const provider = (browser: (typeof BROWSERS)[number]) =>
+  playwright({ launchOptions: { executablePath: (browser === 'chromium' && process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) || undefined }, actionTimeout: 5000 });
+
 export default defineVitestConfig({
   stencilConfig: './stencil.config.ts',
   test: {
@@ -99,9 +119,8 @@ export default defineVitestConfig({
         },
       },
       {
-        // Browser tests: the build of the components (npm run build) in Chromium, driven by Playwright, with a real
-        // keyboard, focus and layout. PLAYWRIGHT_CHROMIUM_EXECUTABLE: a Chromium of the machine, instead of the one
-        // `npx playwright install chromium` downloads for the version of Playwright of the project.
+        // Browser tests: the build of the components (npm run build) in Chromium, Firefox or WebKit (KM_BROWSERS above),
+        // driven by Playwright, with a real keyboard, focus and layout.
         test: {
           name: 'browser',
           include: ['src/**/*.browser.ts'],
@@ -109,10 +128,11 @@ export default defineVitestConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined }, actionTimeout: 5000 }),
-            instances: [{ browser: 'chromium' }],
+            // The provider of Vitest is one per project; each instance has its own, for the executable of Chromium.
+            provider: provider(browsers[0]),
+            instances: browsers.map(browser => ({ browser, provider: provider(browser) })),
             viewport: { width: 1280, height: 800 },
-            // The accessibility tree of Chromium (test/helpers/browser.ts: accessibleNode()).
+            // The accessibility tree of Chromium (test/helpers/browser.ts: accessibleNode()), which the tests call in Chromium only.
             commands: { accessibleNode },
             // No screenshot files in the repository: the error and the DOM say what failed.
             screenshotFailures: false,

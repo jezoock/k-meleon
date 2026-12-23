@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { PromptDetail } from '../../core';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // The prompt of a command (KM-17): the link of Markdown asks for its URL from a toolbar button, from `Mod-k`, and from an editor
 // without a toolbar; the host can answer instead (`kmPrompt`); the built-in dialog is a labelled dialog that fits the viewport.
@@ -80,7 +80,8 @@ describe('the link prompt', () => {
       await editor.runCommand('link');
       const form = await openDialog(editor);
       form.id = 'prompt-under-test';
-      expect(await accessibleNode('#prompt-under-test')).toMatchObject({ role: 'dialog', name: 'Link' });
+      expect(form.getAttribute('role')).toBe('dialog');
+      if (hasAccessibilityTree) expect(await accessibleNode('#prompt-under-test')).toMatchObject({ role: 'dialog', name: 'Link' });
       expect(field(editor, 'href').labels?.[0].textContent).toBe('URL');
       expect(field(editor, 'title').labels?.[0].textContent).toBe('Title');
       expect(field(editor, 'href').getAttribute('aria-required')).toBe('true');
@@ -181,7 +182,8 @@ describe('the link prompt', () => {
       await openDialog(editor);
       await userEvent.click(action(editor, 'remove'));
       await vi.waitFor(() => expect(editor.value).toBe('a site b'));
-      expect(dialog(editor)).toBeNull();
+      // The value changes at once; the dialog goes with the next render.
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(document.activeElement).toBe(content(editor));
     });
 
@@ -191,9 +193,15 @@ describe('the link prompt', () => {
       const unlink = () => toolbar.querySelector<HTMLButtonElement>('[data-command="unlink"]') as HTMLButtonElement;
       await vi.waitFor(() => expect(unlink()).not.toBeNull());
       await editor.setFocus({ at: 'start' });
+      // Before "a": no link there.
+      await vi.waitFor(() => expect(unlink().getAttribute('aria-disabled')).toBe('true'));
       await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
-      await vi.waitFor(() => expect(unlink().getAttribute('aria-disabled')).not.toBe('true'));
-      expect(linkButton(toolbar).getAttribute('aria-pressed')).toBe('true');
+      // Inside the link. The toolbar shows it a render after the move, and the button alone could change before the
+      // pressed state: both are awaited together.
+      await vi.waitFor(() => {
+        expect(unlink().getAttribute('aria-disabled')).not.toBe('true');
+        expect(linkButton(toolbar).getAttribute('aria-pressed')).toBe('true');
+      });
       await userEvent.click(unlink());
       await vi.waitFor(() => expect(editor.value).toBe('a site b'));
     });

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { ConversionReport, PromptDetail, TextType, TypeChangeDetail } from '../../core';
 import { registerTextType } from '../../default-registry';
-import { accessibleNode, mount, nextFrame } from '../../../test/helpers/browser';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../../test/helpers/browser';
 
 // `convertTo()` (KM-14): the content mapped into another text type, the report of what was lost, the dry run, the events, the
 // confirmation that lists the losses (the built-in dialog, or the host's through `kmPrompt`), and the errors.
@@ -298,7 +298,8 @@ describe('convertTo', () => {
       await vi.waitFor(() => expect(dialog(editor)?.style.visibility).toBe('visible'));
       const form = dialog(editor) as HTMLFormElement;
       form.id = 'conversion-dialog';
-      expect(await accessibleNode('#conversion-dialog')).toMatchObject({ role: 'dialog', name: 'Convert to Plain text' });
+      expect(form.getAttribute('role')).toBe('dialog');
+      if (hasAccessibilityTree) expect(await accessibleNode('#conversion-dialog')).toMatchObject({ role: 'dialog', name: 'Convert to Plain text' });
       expect(form.querySelector('.km-prompt__message')?.textContent).toBe('Converting to Plain text loses content:');
       const items = Array.from(form.querySelectorAll('.km-prompt__loss')).map(item => item.textContent?.replace(/\s+/g, ' ').trim());
       expect(items).toEqual(expect.arrayContaining(['1 Heading → Paragraph', '1 Bold', '1 Link', '1 Image → Text']));
@@ -309,7 +310,8 @@ describe('convertTo', () => {
       await userEvent.click(action(editor, 'cancel'));
       const report = await result;
       expect(report).toMatchObject({ applied: false, lossless: false });
-      expect(dialog(editor)).toBeNull();
+      // The result is given before the render that takes the dialog out, which comes with a later frame.
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(editor.type).toBe('markdown');
       expect(editor.value).toBe(SOURCE);
       expect(events.events).toEqual([]);
@@ -328,7 +330,7 @@ describe('convertTo', () => {
       await vi.waitFor(() => expect(dialog(editor)?.style.visibility).toBe('visible'));
       await userEvent.click(action(editor, 'apply'));
       expect(await confirmed).toMatchObject({ applied: true, lossless: false });
-      expect(dialog(editor)).toBeNull();
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(editor.type).toBe('plain');
       expect(editor.value).toBe('a');
     });
@@ -342,7 +344,7 @@ describe('convertTo', () => {
       await vi.waitFor(() => expect(dialog(editor)?.style.visibility).toBe('visible'));
       await userEvent.click(document.getElementById('other') as HTMLElement);
       expect((await result).applied).toBe(false);
-      expect(dialog(editor)).toBeNull();
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       expect(editor.type).toBe('markdown');
     });
 
@@ -382,7 +384,7 @@ describe('convertTo', () => {
       const result = editor.convertTo('plain', { confirm: true });
       await vi.waitFor(() => expect(details).toHaveLength(1));
       // The built-in dialog stays away.
-      expect(dialog(editor)).toBeNull();
+      await vi.waitFor(() => expect(dialog(editor)).toBeNull());
       const [detail] = details;
       expect(detail).toMatchObject({ command: 'convert', label: 'Convert to Plain text', fields: [], editing: false });
       expect(detail.conversion?.message).toBe('Converting to Plain text loses content:');
