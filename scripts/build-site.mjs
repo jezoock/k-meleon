@@ -1,6 +1,7 @@
-// Builds the website (npm run build:site), published on GitHub Pages by .github/workflows/pages.yml: the landing page and the
-// playground (site/), the lazy build of k-meleon and its themes, the example text types of the playground (examples/text-types/),
-// and the integration examples, built with a relative base path.
+// Builds the website (npm run build:site), published on GitHub Pages by .github/workflows/pages.yml: the landing page, the
+// playground and the block builder (site/), the lazy build of k-meleon and its themes, the block model and the French texts
+// that the block builder page imports, the example text types of the playground (examples/text-types/), and the integration
+// examples, built with a relative base path.
 //
 //   node scripts/build-site.mjs [--skip-build] [--skip-examples] [--out site/dist]
 //
@@ -70,6 +71,10 @@ mkdirSync(join(out, 'css'), { recursive: true });
 for (const file of ['dist/css/k-meleon.css', 'node_modules/dot-stash/dist/css/default.css', 'node_modules/dot-stash/dist/css/LICENSE-icons.txt']) {
   cpSync(join(root, file), join(out, 'css', file.split('/').pop()));
 }
+
+// The block model and the French texts, which the block builder page imports (k-meleon/blocks, k-meleon/labels/fr).
+cpSync(join(root, 'dist/blocks'), join(out, 'blocks-model'), { recursive: true });
+cpSync(join(root, 'dist/labels'), join(out, 'labels'), { recursive: true });
 
 // Courier Prime, the optional font of the screenplay type, which the playground loads.
 cpSync(join(root, 'dist/fonts'), join(out, 'css/fonts'), { recursive: true });

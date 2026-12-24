@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Block builder - k-meleon</title>
+    <meta name="description" content="Try the block builder of k-meleon: add, reorder, nest and transform blocks, and watch its value." />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../css/default.css" />
+    <link rel="stylesheet" href="../css/k-meleon.css" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <script src="../assets/site.js"></script>
+    <!-- The script tag integration, as the guide documents it: the lazy build of dist/, which defines every component. -->
+    <script type="module" src="../k-meleon/k-meleon.esm.js"></script>
+    <!-- The block types of the page (with k-meleon/blocks), registered before the value is set. -->
+    <script type="module" src="blocks.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="../">k-<span>meleon</span></a>
+        <nav class="site-nav" aria-label="Main">
+          <ul>
+            <li><a href="../">Home</a></li>
+            <li><a href="../playground/">Playground</a></li>
+            <li><a href="./" aria-current="page">Block builder</a></li>
+            <li><a href="../#integrate">Integrate</a></li>
+            <li><a href="https://github.com/jezoock/k-meleon">GitHub</a></li>
+          </ul>
+        </nav>
+        <button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section aria-labelledby="title">
+        <div class="wrap">
+          <h1 id="title">Block builder</h1>
+          <p class="lead">
+            A live <code>&lt;km-block-builder&gt;</code> (experimental): each text block has its own <code>&lt;km-editor&gt;</code>. Add blocks with "+", drag them by their handle
+            or move them with Space and the arrows, and use the toolbar of a block to move it into a column, transform, duplicate or delete it.
+          </p>
+
+          <div class="playground">
+            <div>
+              <div class="controls" role="group" aria-label="Builder settings">
+                <label><input id="readonly" type="checkbox" /> readonly</label>
+                <label><input id="french" type="checkbox" /> French texts</label>
+              </div>
+              <km-block-builder id="builder" label="Page"></km-block-builder>
+              <p class="hint">
+                The block types of this page (heading, separator, columns, column) are registered by its script with <code>k-meleon/blocks</code>; the builder brings the paragraph.
+              </p>
+            </div>
+
+            <div>
+              <div class="panel">
+                <h2 id="value-title" style="font-size: 1.15rem">Value</h2>
+                <pre id="value" tabindex="0" aria-labelledby="value-title"></pre>
+              </div>
+              <div class="panel">
+                <h2 style="font-size: 1.15rem">Events</h2>
+                <ol id="log" role="log" aria-label="Events" tabindex="0"></ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          The code of this page is
+          <a href="https://github.com/jezoock/k-meleon/tree/main/site/blocks">in the repository</a>.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

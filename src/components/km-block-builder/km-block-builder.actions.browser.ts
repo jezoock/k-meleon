@@ -132,7 +132,8 @@ describe('km-block-builder: the keyboard', () => {
     expect(focused()).toBe(toolbarButton(builder, 'insertAfter'));
     await userEvent.keyboard('{ArrowRight}');
     expect(focused()).toBe(toolbarButton(builder, 'moveUp'));
-    // One stop of the toolbar is in the Tab order: the last one used.
+    // One stop of the toolbar is in the Tab order: the last one used (once drawn).
+    await settle(builder);
     expect(Array.from(toolbar.querySelectorAll('button')).filter(button => button.tabIndex === 0)).toEqual([toolbarButton(builder, 'moveUp')]);
     await userEvent.keyboard('{Escape}');
     await settle(builder);
