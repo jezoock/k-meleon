@@ -563,6 +563,81 @@ describe('km-block-builder: transform', () => {
   });
 });
 
+describe('km-block-builder: a confirmation that is not answered', () => {
+  const HTML = '<!-- km:paragraph {"textType":"html"} -->\n<p>Hi</p>\n<!-- /km:paragraph -->';
+  const ask = async (builder: Builder) => {
+    await select(builder, item(builder, 0));
+    await click(builder, toolbarButton(builder, 'transform'));
+    await choose(builder, 'Heading');
+  };
+
+  it('the host’s: locking the builder dismisses it; its answer then changes nothing', async () => {
+    const builder = await mountBuilder(HTML);
+    let pending: PromptDetail | undefined;
+    builder.addEventListener('kmPrompt', event => {
+      event.preventDefault();
+      pending = (event as CustomEvent<PromptDetail>).detail;
+    });
+    await ask(builder);
+    builder.readonly = true;
+    await settle(builder);
+    pending?.apply({});
+    await settle(builder);
+    expect(builder.value).toBe(HTML);
+    builder.readonly = false;
+    builder.disabled = true;
+    await settle(builder);
+    expect(builder.value).toBe(HTML);
+  });
+
+  it('the builder’s: locking, a press elsewhere or the focus leaving the builder dismisses it, the focus left where it went', async () => {
+    const builder = await mountBuilder(HTML);
+    const outside = document.createElement('input');
+    // Away from the dialog, which opens next to the block.
+    outside.style.cssText = 'position: fixed; right: 0; bottom: 0';
+    builder.after(outside);
+    const dialog = () => builder.querySelector('.km-block-builder__confirm');
+
+    await ask(builder);
+    expect(dialog()).not.toBeNull();
+    builder.readonly = true;
+    await settle(builder);
+    expect(dialog()).toBeNull();
+    builder.readonly = false;
+    await settle(builder);
+
+    await ask(builder);
+    await userEvent.click(outside);
+    await settle(builder);
+    expect([dialog(), focused()]).toEqual([null, outside]);
+
+    await ask(builder);
+    outside.focus();
+    await settle(builder);
+    await nextFrame();
+    expect([dialog(), focused()]).toEqual([null, outside]);
+    expect(builder.value).toBe(HTML);
+  });
+
+  it('its form is its own: confirming it does not submit a form around the builder', async () => {
+    const form = document.createElement('form');
+    const submits: Event[] = [];
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      submits.push(event);
+    });
+    document.body.append(form);
+    const builder = document.createElement('km-block-builder') as Builder;
+    form.append(builder);
+    builder.value = HTML;
+    await settle(builder);
+    await ask(builder);
+    await click(builder, builder.querySelector('.km-prompt__button--apply'));
+    expect(typesOf(rootList(builder))).toEqual(['heading']);
+    expect(submits).toEqual([]);
+  });
+});
+
 describe('km-block-builder: unknown blocks', () => {
   it('are moved, duplicated and deleted, not transformed; their source goes with them', async () => {
     const builder = await mountBuilder(`${p('a')}\n${OPAQUE}`);

@@ -276,6 +276,22 @@ describe('km-block-builder in a browser', () => {
       expect(builder.willValidate).toBe(false);
     });
 
+    it('emptied by typing, a required builder shows it is invalid at once', async () => {
+      const form = await mount<HTMLFormElement>('<form><km-block-builder name="page" required></km-block-builder></form>');
+      const builder = form.querySelector('km-block-builder') as Builder;
+      builder.value = p('a');
+      await settle(builder);
+      expect(builder.classList.contains('--invalid')).toBe(false);
+      await (item(builder, 0).querySelector('km-editor') as HTMLKmEditorElement).setFocus({ at: 'end' });
+      await nextFrame();
+      await userEvent.keyboard('{Backspace}');
+      await nextFrame();
+      expect([builder.validity.valid, builder.classList.contains('--invalid')]).toEqual([false, true]);
+      await userEvent.keyboard('b');
+      await nextFrame();
+      expect([builder.validity.valid, builder.classList.contains('--invalid')]).toEqual([true, false]);
+    });
+
     it('a disabled fieldset disables it', async () => {
       const form = await mount<HTMLFormElement>('<form><fieldset disabled><km-block-builder name="page"></km-block-builder></fieldset></form>');
       const builder = form.querySelector('km-block-builder') as Builder;
@@ -283,6 +299,24 @@ describe('km-block-builder in a browser', () => {
       await settle(builder);
       expect(builder.classList.contains('--disabled')).toBe(true);
       expect(new FormData(form).has('page')).toBe(false);
+    });
+  });
+
+  describe('accessible names', () => {
+    it('follow a transform and other labels', async () => {
+      const builder = await mountBuilder('<!-- km:heading -->\nTitle\n<!-- /km:heading -->');
+      const block = item(builder, 0);
+      block.focus();
+      await settle(builder);
+      (builder.querySelector('[data-action="transform"]') as HTMLElement).click();
+      await settle(builder);
+      const entry = Array.from(builder.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(candidate => candidate.textContent === 'Paragraph') as HTMLElement;
+      entry.click();
+      await settle(builder);
+      expect([block.getAttribute('data-label'), block.getAttribute('aria-label')]).toEqual(['Paragraph: Title', 'Paragraph: Title']);
+      builder.labels = fr;
+      await settle(builder);
+      expect([block.getAttribute('data-label'), block.getAttribute('aria-label')]).toEqual(['Paragraphe\u00a0: Title', 'Paragraphe\u00a0: Title']);
     });
   });
 
