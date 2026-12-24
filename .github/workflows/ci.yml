@@ -71,7 +71,7 @@ jobs:
     name: Browser tests (${{ matrix.title }})
     runs-on: ubuntu-latest
     # WebKit needs more system libraries, and runs more slowly.
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -112,14 +112,16 @@ jobs:
 
       # The browser of the job, of the Playwright version of package-lock.json (not downloaded when the cache has it), with the system
       # libraries it needs: the runner's package sources can fail for a moment (a 403 from packages.microsoft.com made
-      # `apt-get update` fail once), or hang (an installation once took the 20 minutes of the examples job), so each try
-      # is stopped after 5 minutes and the whole installation is tried again, with a pause. It still fails the job when
-      # the last try fails: a missing library must not go unseen.
+      # `apt-get update` fail once), so the whole installation is tried again, with a pause. They can also be slow (the
+      # libraries of WebKit once took more than 5 minutes): apt is told to give up on a download that stalls for a minute
+      # and to try it again, and to wait for its lock, rather than a try being cut while apt still runs. It still fails the
+      # job when the last try fails: a missing library must not go unseen.
       - name: Install ${{ matrix.title }}
         run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' 'DPkg::Lock::Timeout "600";' | sudo tee /etc/apt/apt.conf.d/99-ci-network > /dev/null
           attempts=4
           for attempt in $(seq 1 "$attempts"); do
-            if timeout --kill-after=30 300 npx playwright install --with-deps ${{ matrix.browser }}; then
+            if npx playwright install --with-deps ${{ matrix.browser }}; then
               exit 0
             fi
             if [ "$attempt" -lt "$attempts" ]; then
@@ -141,7 +143,7 @@ jobs:
   examples:
     name: Examples and mobile emulation
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -170,13 +172,14 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit
 
-      # As in the browser job: each try is stopped after 5 minutes, the whole installation is tried again, with a pause, and
-      # still fails the job on the last try.
+      # As in the browser job: apt gives up on a stalled download and tries it again, the whole installation is tried again,
+      # with a pause, and still fails the job on the last try.
       - name: Install Chromium and WebKit
         run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' 'DPkg::Lock::Timeout "600";' | sudo tee /etc/apt/apt.conf.d/99-ci-network > /dev/null
           attempts=4
           for attempt in $(seq 1 "$attempts"); do
-            if timeout --kill-after=30 300 npx playwright install --with-deps chromium webkit; then
+            if npx playwright install --with-deps chromium webkit; then
               exit 0
             fi
             if [ "$attempt" -lt "$attempts" ]; then

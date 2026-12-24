@@ -89,6 +89,7 @@ Tâches reprises de la section « En attente ».
 | ID    | Livrable                                                                                               | Statut                                                    |
 | ----- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
 | KM-37 | Markdown garde la fin de la ligne d'ouverture des blocs de code (` ```js title="a" `), hors de la page | fait ([#31](https://github.com/jezoock/k-meleon/pull/31)) |
+| KM-39 | CI : l'installation des navigateurs attend un miroir lent au lieu de le couper (correctif de KM-36)    | fait ([#32](https://github.com/jezoock/k-meleon/pull/32)) |
 
 ## En attente
 
