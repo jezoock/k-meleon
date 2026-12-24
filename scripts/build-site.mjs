@@ -91,7 +91,7 @@ for (const entry of readdirSync(html)) {
   cpSync(join(html, entry), join(htmlOut, entry), { recursive: true });
 }
 const vendor = join(htmlOut, 'vendor/k-meleon');
-for (const entry of ['index.js', 'esm', 'k-meleon', 'text-types', 'css']) {
+for (const entry of ['index.js', 'esm', 'k-meleon', 'blocks', 'text-types', 'css']) {
   cpSync(join(root, 'dist', entry), join(vendor, 'dist', entry), { recursive: true });
 }
 for (const file of readdirSync(htmlOut).filter(name => /\.(html|js|css)$/.test(name))) {

@@ -291,6 +291,8 @@ export class KmBlockBuilder {
   private pointerQuery: MediaQueryList | undefined;
   private resizeObserver: ResizeObserver | undefined;
   private dockListening = false;
+  /** Places the docked tools again when their height changes: the formatting toolbar draws after the builder. */
+  private dockObserver: ResizeObserver | undefined;
 
   /** Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmInput: EventEmitter<ValueChangeDetail>;
@@ -1822,6 +1824,14 @@ export class KmBlockBuilder {
     this.positionDock();
   }
 
+  private observeDock(bar: HTMLElement | null) {
+    this.dockObserver?.disconnect();
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    // Deferred to a frame: placing the tools changes the room below the blocks, which would loop within one.
+    this.dockObserver ??= new ResizeObserver(() => requestAnimationFrame(this.positionDock));
+    this.dockObserver.observe(bar);
+  }
+
   private listenDock(listen: boolean) {
     if (listen === this.dockListening) return;
     this.dockListening = listen;
@@ -1829,6 +1839,7 @@ export class KmBlockBuilder {
     window.visualViewport?.[change]('resize', this.positionDock);
     window.visualViewport?.[change]('scroll', this.positionDock);
     window[change]('resize', this.positionDock);
+    this.observeDock(listen ? this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar') : null);
   }
 
   private positionDock = () => {
