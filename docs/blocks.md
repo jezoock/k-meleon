@@ -36,12 +36,13 @@ Some **Markdown**.
 
 - Reading never throws, and its time is linear in the length of the value.
 - Whitespace between blocks is not content. CRLF line breaks are read as line breaks.
-- What is not a delimiter is text: `<!--km:` without whitespace, attributes that are not between `{` and `}`, a closing delimiter that closes no open block. Attributes that are not JSON, or longer than 64 KiB, leave the block with its default attributes, and the loss is reported.
+- What is not a delimiter is text: `<!--km:` without whitespace, attributes that are not between `{` and `}`, a closing delimiter that closes no open block. Attributes that are not JSON, or longer than 64 KiB as they are written (`textType` included), leave the block with its default attributes, and the loss is reported.
 - A block that is not closed ends where its parent ends, or at the end of the value. A closing delimiter closes the nearest open block of its name.
 - Text outside any block is a block of the default type (`paragraph`). **A value with no delimiters at all is one paragraph holding the whole string**, as it is.
 - Attributes are checked against the block type: an unknown attribute, or a value its type refuses (a `javascript:` URL in an image's `src`), is dropped for its default and reported, as a `ContentLoss` (`{ kind: 'attr', name: 'image.src', count: 1, fallback: '""' }`). `__proto__`, `constructor` and `prototype` are never copied.
 - **A block the model cannot read is kept as it is**: a block of an unknown type, a block where its type may not be (a column outside columns), a block without a required attribute, a separator with content. It is an opaque block that holds its source, written back unchanged. The builder can move or remove it, not edit it. Once its type is registered, it reads as that block.
-- Blocks nest at most 1,024 levels deep, and a value holds at most 100,000 blocks. What is past these bounds stays in the value, as text or as the source of an opaque block.
+- The source of an opaque block reads alone as one block. A closing delimiter in it that closes nothing of the source is escaped, `<!--\ /km:columns -->`, and the blocks it leaves open are closed. Moved anywhere, it closes and opens nothing around it. It may move only where its type may be (an unknown type counts as a block of the group `content`) and where it reads back as the same opaque block.
+- Blocks nest at most 1,024 levels deep. A value holds at most 100,000 blocks, every block counted: a top-level block that would pass the bound, and the rest of the value, is one text block holding that text as it is, and the blocks it held are reported lost. What is too deep stays in the value, in the source of an opaque block.
 
 A value read and written again gives its canonical form: the same blocks, attributes in order, no blank lines between blocks. Writing that form and reading it again gives the same tree, and the same string.
 
@@ -67,7 +68,7 @@ A value read and written again gives its canonical form: the same blocks, attrib
 }
 ```
 
-`fromJSON(json)` reads it, from a string or a parsed value, with the same checks and bounds as a value, and never throws. It returns `{ ok: true, tree, losses }`, or `{ ok: false, error }` for input that is not a document of this format and version.
+`fromJSON(json)` reads it, from a string or a parsed value, with the same checks and bounds as a value, and never throws. Children of an entry that cannot have them are dropped and reported. It returns `{ ok: true, tree, losses }`, or `{ ok: false, error }` for input that is not a document of this format and version.
 
 ## The model
 
@@ -78,12 +79,15 @@ const paragraph = defineBlockType({ name: 'paragraph', label: 'Paragraph', text:
 const model = createBlockModel({ registry: createBlockTypeRegistry([paragraph]) });
 
 const { tree, losses } = model.parse(value);
-const heading = model.createBlock('paragraph', { value: 'New', textType: 'markdown' });
-const result = model.apply(tree, { op: 'insert', parent: null, index: 0, block: heading.block });
-if (result.ok) value = model.serialize(result.tree); // result.inverse undoes it
+const created = model.createBlock('paragraph', { value: 'New', textType: 'markdown' });
+if (created.ok) {
+  const result = model.apply(tree, { op: 'insert', parent: null, index: 0, block: created.block });
+  if (result.ok) value = model.serialize(result.tree); // result.inverse undoes it
+}
 ```
 
 - `defineBlockType(spec)` checks a block type and freezes it; it throws a `BlockTypeDefinitionError` listing every problem. A type has a `name`, a `label`, `attrs` (as the attributes of text types: `type`, `default`, `values`, `format: 'url' | 'token' | 'line'`), `groups`, `parents` (`root` is the top level), and `text` (`defaultType`, `types`) or `container` (`types`, `groups`, `min`, `max`), or neither (a leaf).
 - `getBlockTypeRegistry()` is the registry of the page, on `globalThis`; `createBlockTypeRegistry()` makes another.
-- Trees are immutable. `apply(tree, operations)` applies `insert`, `remove`, `move`, `replace`, `setAttrs`, `setText` and `duplicate`. It returns a new tree that shares what did not change, and the inverse operations, or `{ ok: false, error }`, the tree untouched, when an operation breaks a rule. A list of operations is applied whole or not at all.
+- Trees are immutable. `apply(tree, operations)` applies `insert`, `remove`, `move`, `replace`, `setAttrs`, `setText` and `duplicate`. It returns a new tree that shares what did not change, and the inverse operations, or `{ ok: false, error }`, the tree untouched, when an operation breaks a rule. A list of operations is applied whole or not at all, in time linear in its length.
+- An operation is refused when it takes a container further from its `min` and `max`; a value read with one column can take a second. A new block must have its containers within their bounds. The inverse operations always restore the tree they came from, even one the rules would refuse now (a container out of bounds, a block whose type was registered since).
 - `moveTargets(tree, id)` lists the containers a block may move to (`null`: the top level); `convert(block, type)` makes a block of another type of the same kind, keeping its id, for a `replace`, and reports what it drops.
