@@ -2,7 +2,7 @@
 // model over them. What `<km-block-builder>` (KM-32) holds.
 
 import { TEXT_TYPE_NAME } from '../text-type-name';
-import { lossCollector, parseBlocks, serializeTree, staysOpaque } from './format';
+import { lossCollector, opaqueDepths, parseBlocks, serializeTree } from './format';
 import type { FormatContext } from './format';
 import { treeFromJson, treeToJson } from './json';
 import { isBlockTypeName } from './limits';
@@ -74,7 +74,7 @@ export const createBlockModel = (options: BlockModelOptions = {}): BlockModel =>
     serialize: tree => serializeTree(registry, tree),
     toJSON: tree => treeToJson(registry, tree),
     fromJSON: json => treeFromJson(context, json),
-    createBlock: (type, init) => createBlock(registry, type, init, (block, parent, depth) => staysOpaque(context, block, parent, depth)),
+    createBlock: (type, init) => createBlock(registry, type, init, (block, parent) => opaqueDepths(registry, block, parent)),
     apply: (tree, operations) => applyOperations(context, tree, operations),
     moveTargets: (tree, id) => moveTargets(context, tree, id),
     convert: (block, type) => convertBlock(context, block, type),

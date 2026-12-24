@@ -67,8 +67,8 @@ export const blockAttrProblem = (spec: AttrSpec, value: unknown): string | undef
   return attrValueProblem(spec, value) ?? jsonProblem(value);
 };
 
-/** Whether a name is one of a text type. */
-export const isTextTypeName = (name: unknown): name is string => typeof name === 'string' && name.length <= 128 && TEXT_TYPE_NAME.test(name);
+/** Whether a name is one of a text type: kebab-case, and none of the keys never copied from input (`constructor`, `prototype`). */
+export const isTextTypeName = (name: unknown): name is string => typeof name === 'string' && name.length <= 128 && TEXT_TYPE_NAME.test(name) && !FORBIDDEN_KEYS.includes(name);
 
 /** Why a text type may not be the one of a block of a type, or `undefined`. */
 export const textTypeProblem = (type: BlockType, textType: unknown): string | undefined => {
@@ -164,3 +164,31 @@ export const attrsToWrite = (type: BlockType | undefined, attrs: BlockAttrs, tex
  */
 export const delimiterJson = (attrs: Record<string, JsonValue>): string =>
   Object.keys(attrs).length ? JSON.stringify(attrs).replace(/--/g, '\\u002d\\u002d').replace(/</g, '\\u003c').replace(/>/g, '\\u003e') : '';
+
+/**
+ * The length of the attributes of a block as its delimiter writes them: `textType` included, defaults left out, `<`, `>` and
+ * `--` escaped. `MAX_ATTRS_LENGTH` bounds this length, the same for every way into a tree (reading a value or JSON, making a
+ * block, an operation), so that what one accepts the others read back.
+ */
+export const attrsLength = (type: BlockType | undefined, attrs: BlockAttrs, textType?: string): number => delimiterJson(attrsToWrite(type, attrs, textType)).length;
+
+/**
+ * `readAttrs()`, then the bound on their length as written: attributes that would be written longer than
+ * `MAX_ATTRS_LENGTH` are dropped for the defaults, reported as `type.*`, as attributes too long to read are.
+ */
+export const readBlockAttrs = (
+  type: BlockType,
+  raw: RawAttrs,
+  report: LossReport,
+  textTypeField?: { value: unknown; given: boolean },
+): { attrs: BlockAttrs; textType: string | undefined; missing: string[] } => {
+  const pending: [ContentLoss['kind'], string, string | undefined][] = [];
+  const collect: LossReport = (kind, name, fallback) => pending.push([kind, name, fallback]);
+  let read = readAttrs(type, raw, collect, textTypeField);
+  if (raw !== 'invalid' && attrsLength(type, read.attrs, read.textType) > MAX_ATTRS_LENGTH) {
+    pending.length = 0;
+    read = readAttrs(type, 'invalid', collect, textTypeField);
+  }
+  for (const [kind, name, fallback] of pending) report(kind, name, fallback);
+  return read;
+};

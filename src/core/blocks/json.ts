@@ -2,12 +2,12 @@
 // checking every block against its type, never throwing, in time linear in the size of the input.
 
 import type { JsonValue } from '../document';
-import { attrsToWrite, delimiterJson, isTextTypeName, jsonProblem, readAttrs } from './attrs';
+import { attrsToWrite, delimiterJson, isTextTypeName, jsonProblem, readBlockAttrs } from './attrs';
 import type { LossReport, RawAttrs } from './attrs';
-import { lossCollector, parseBlocks, writeContainer, writeLeaf, writeText } from './format';
+import { closing, lossCollector, opening, parseBlocks, selfContainedSource, sizeOf, writeLeaf, writeText } from './format';
 import type { FormatContext } from './format';
 import { MAX_ATTRS_LENGTH, MAX_BLOCKS, MAX_DEPTH, TEXT_TYPE_KEY, hasOwn, isBlockTypeName, isPlainObject } from './limits';
-import { admits, containerBlock, kindOf, leafBlock, newBlockId, opaqueBlock, textBlock, treeOf, walkBlocks } from './tree';
+import { admits, containerBlock, kindOf, leafBlock, newBlockId, textBlock, treeOf } from './tree';
 import type { Block, BlockDocumentJson, BlockJson, BlockJsonResult, BlockTree, BlockType, BlockTypeRegistry } from './types';
 
 export const JSON_FORMAT = 'k-meleon/blocks';
@@ -61,71 +61,62 @@ const headOf = (reading: JsonReading, entry: Record<string, unknown>): string =>
 
 /**
  * The source of an entry the model cannot read as a block (of a type that is not registered, where it may not be, without
- * a required attribute), in the string format, so that it is kept as an opaque block: what it holds written as it is, not
- * read, without recursion. An entry that is not a block, or past the bounds, is left out and reported.
+ * a required attribute, with content its kind does not have), in the string format: what it holds written as it is, not
+ * read, without recursion, into one list of parts. A text entry keeps its value, not its children; the source of an opaque
+ * entry in it is kept when it is one block. What is left out is reported.
  */
 const sourceOf = (reading: JsonReading, entry: Record<string, unknown>, depth: number): string => {
-  const written = (item: Record<string, unknown>): string | undefined => {
-    if (typeof item.value === 'string') return writeText(item.type as string, headOf(reading, item), item.value);
-    return Array.isArray(item.children) ? undefined : writeLeaf(item.type as string, headOf(reading, item));
+  const out: string[] = [];
+  const stack: { name: string; items: readonly unknown[]; index: number; depth: number }[] = [];
+  /** Writes an entry, or opens it when it has children; whether it is written whole. */
+  const start = (item: Record<string, unknown>, at: number): boolean => {
+    const name = item.type as string;
+    if (typeof item.value === 'string') {
+      if (Array.isArray(item.children)) for (const child of item.children) reading.report('block', nameOf(child));
+      out.push(writeText(name, headOf(reading, item), item.value));
+      return true;
+    }
+    if (!Array.isArray(item.children)) {
+      out.push(writeLeaf(name, headOf(reading, item)));
+      return true;
+    }
+    out.push(opening(name, headOf(reading, item)), '\n');
+    stack.push({ name, items: item.children, index: 0, depth: at });
+    return false;
   };
-  const direct = written(entry);
-  if (direct !== undefined) return direct;
-  interface Frame {
-    name: string;
-    json: string;
-    items: readonly unknown[];
-    index: number;
-    parts: string[];
-    depth: number;
-  }
-  const frame = (item: Record<string, unknown>, at: number): Frame => ({
-    name: item.type as string,
-    json: headOf(reading, item),
-    items: item.children as unknown[],
-    index: 0,
-    parts: [],
-    depth: at,
-  });
-  const stack: Frame[] = [frame(entry, depth)];
-  for (;;) {
+  start(entry, depth);
+  while (stack.length) {
     const top = stack[stack.length - 1];
     if (top.index >= top.items.length) {
       stack.pop();
-      const container = writeContainer(top.name, top.json, top.parts);
-      if (!stack.length) return container;
-      stack[stack.length - 1].parts.push(container);
+      out.push(closing(top.name));
+      if (stack.length) out.push('\n');
       continue;
     }
     const item = top.items[top.index++];
-    if (
-      !isPlainObject(item) ||
-      !isBlockTypeName(item.type) ||
-      top.depth + 1 > MAX_DEPTH ||
-      reading.count >= MAX_BLOCKS ||
-      (hasOwn(item, 'source') && typeof item.source !== 'string')
-    ) {
+    if (!isPlainObject(item) || !isBlockTypeName(item.type) || top.depth + 1 > MAX_DEPTH || (hasOwn(item, 'source') && typeof item.source !== 'string')) {
       reading.report('block', nameOf(item));
       continue;
     }
-    reading.count++;
-    if (typeof item.source === 'string') top.parts.push(item.source);
-    else if (written(item) !== undefined) top.parts.push(written(item) as string);
-    else stack.push(frame(item, top.depth + 1));
+    if (typeof item.source === 'string') {
+      const source = selfContainedSource(item.source);
+      if (source === undefined) reading.report('block', item.type);
+      else out.push(source, '\n');
+    } else if (start(item, top.depth + 1)) out.push('\n');
   }
+  return out.join('');
 };
 
-/** An entry that cannot be a block: an opaque block of its source, when that reads back as one where it is; else dropped. */
-const opaqueEntry = (reading: JsonReading, entry: Record<string, unknown>, parent: BlockType | null, depth: number): Block[] => {
-  const block = opaqueBlock(newBlockId(), entry.type as string, sourceOf(reading, entry, depth));
-  if (isOpaqueThere(reading, block.source, parent, depth)) return [block];
-  reading.report('block', entry.type as string);
-  return [];
-};
-
-const isOpaqueThere = (reading: JsonReading, source: string, parent: BlockType | null, depth: number): boolean => {
-  const read = parseBlocks(reading, source, parent, depth);
-  return read.length === 1 && read[0].kind === 'opaque' && read[0].source === source;
+/** The blocks a source reads as where it is, as the string format reads it, within the bound of the tree. */
+const readSource = (reading: JsonReading, source: string, parent: BlockType | null, depth: number, name: string): Block[] => {
+  const limit = MAX_BLOCKS - reading.count;
+  if (limit <= 0) {
+    reading.report('block', name);
+    return [];
+  }
+  const blocks = parseBlocks(reading, source, parent, depth, reading.report, limit);
+  for (const block of blocks) reading.count += sizeOf(block);
+  return blocks;
 };
 
 /** The blocks of an entry, read in a parent at a depth: one, none (dropped, and reported), or those of a source. */
@@ -140,34 +131,19 @@ const readEntry = (reading: JsonReading, entry: unknown, parent: BlockType | nul
       return [];
     }
     // An opaque block: its source, read where it is, as the string format reads it (it may read as a block now).
-    const kept: Block[] = [];
-    for (const block of parseBlocks(reading, entry.source, parent, depth, reading.report)) {
-      let count = 0;
-      walkBlocks([block], () => count++);
-      if (reading.count + count > MAX_BLOCKS) reading.report('block', block.type);
-      else {
-        reading.count += count;
-        kept.push(block);
-      }
-    }
-    return kept;
+    return readSource(reading, entry.source, parent, depth, entry.type);
   }
   const type = reading.registry.get(entry.type);
-  if (!type || !admits(parent, type)) return opaqueEntry(reading, entry, parent, depth);
+  // What the model cannot read as a block is written in the string format and read so: an opaque block, mostly.
+  const opaque = () => readSource(reading, sourceOf(reading, entry, depth), parent, depth, entry.type as string);
+  if (!type || !admits(parent, type)) return opaque();
   const kind = kindOf(type);
   const pending: [Parameters<LossReport>[0], string, string | undefined][] = [];
   const textTypeField = { value: entry.textType, given: hasOwn(entry, TEXT_TYPE_KEY) };
-  const collect: LossReport = (k, name, fallback) => pending.push([k, name, fallback]);
-  let { attrs, textType, missing } = readAttrs(type, rawAttrsOf(entry), collect, textTypeField);
-  if (JSON.stringify(attrs).length > MAX_ATTRS_LENGTH) {
-    // Too long as a whole: the defaults, as for attributes of a delimiter that are too long.
-    pending.length = 0;
-    ({ attrs, textType, missing } = readAttrs(type, 'invalid', collect, textTypeField));
-  }
+  const { attrs, textType, missing } = readBlockAttrs(type, rawAttrsOf(entry), (k, name, fallback) => pending.push([k, name, fallback]), textTypeField);
   const hasChildren = Array.isArray(entry.children) && entry.children.length > 0;
   const hasValue = typeof entry.value === 'string';
-  if (missing.length || (kind === 'leaf' && (hasChildren || hasValue)) || (kind === 'container' && hasValue) || (kind === 'text' && hasChildren))
-    return opaqueEntry(reading, entry, parent, depth);
+  if (missing.length || (kind === 'leaf' && (hasChildren || hasValue)) || (kind === 'container' && hasValue) || (kind === 'text' && hasChildren)) return opaque();
   for (const [k, name, fallback] of pending) reading.report(k, name, fallback);
   reading.count++;
   if (kind === 'text') return [textBlock(newBlockId(), type.name, attrs, textType as string, hasValue ? (entry.value as string) : '')];
@@ -181,13 +157,7 @@ const readEntry = (reading: JsonReading, entry: unknown, parent: BlockType | nul
 /** The blocks of a list of entries. */
 const readEntries = (reading: JsonReading, entries: readonly unknown[], parent: BlockType | null, depth: number): Block[] => {
   const blocks: Block[] = [];
-  for (let i = 0; i < entries.length; i++) {
-    if (reading.count >= MAX_BLOCKS) {
-      reading.report('block', nameOf(entries[i]));
-      continue;
-    }
-    for (const block of readEntry(reading, entries[i], parent, depth)) blocks.push(block);
-  }
+  for (let i = 0; i < entries.length; i++) for (const block of readEntry(reading, entries[i], parent, depth)) blocks.push(block);
   return blocks;
 };
 

@@ -135,7 +135,7 @@ export type BlockOperation =
   | { op: 'remove'; id: string }
   /** Moves a block to a position: `index` is its index there once it has left its place. Within a container or across containers. */
   | { op: 'move'; id: string; parent: string | null; index: number }
-  /** Puts another block in the place of a block (a block converted to another type: `convertBlock()`). */
+  /** Puts another block in the place of a block (a block converted to another type: `model.convert()`). */
   | { op: 'replace'; id: string; block: Block }
   /** Sets attributes of a block; the others keep their values. */
   | { op: 'setAttrs'; id: string; attrs: Readonly<Record<string, JsonValue>> }
@@ -170,7 +170,7 @@ export interface BlockError {
 }
 
 /** What `apply()` did: the new tree and the operations that undo it, or why nothing was done. */
-export type OperationResult = { ok: true; tree: BlockTree; inverse: BlockOperation[]; error?: undefined } | { ok: false; error: BlockError; tree?: undefined };
+export type OperationResult = { ok: true; tree: BlockTree; inverse: BlockOperation[]; error?: undefined } | { ok: false; error: BlockError; tree?: undefined; inverse?: undefined };
 
 /** A block made, or why not. */
 export type BlockResult = { ok: true; block: Block; error?: undefined } | { ok: false; error: BlockError; block?: undefined };

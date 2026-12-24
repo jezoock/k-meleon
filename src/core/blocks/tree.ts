@@ -2,7 +2,7 @@
 // plain objects; a change makes new objects on the path to it and shares the rest (operations.ts).
 
 import type { JsonValue } from '../document';
-import { blockAttrProblem, defaultAttrs, frozenJson, textTypeProblem } from './attrs';
+import { attrsLength, blockAttrProblem, defaultAttrs, frozenJson, textTypeProblem } from './attrs';
 import { MAX_ATTRS_LENGTH, MAX_BLOCKS, MAX_DEPTH, ROOT, hasOwn, isPlainObject } from './limits';
 import type {
   Block,
@@ -145,13 +145,6 @@ export const walkBlocks = (blocks: readonly Block[], visit: (block: Block, depth
   }
 };
 
-/** How many levels a block spans: 1 for a block without children. */
-export const heightOf = (block: Block): number => {
-  let height = 0;
-  walkBlocks([block], (_, depth) => (height = Math.max(height, depth)));
-  return height;
-};
-
 /** A copy of a block with new ids, for it and what it holds. */
 export const withNewIds = (block: Block): Block => {
   switch (block.kind) {
@@ -166,11 +159,26 @@ export const withNewIds = (block: Block): Block => {
   }
 };
 
-/** Whether an opaque block stays one, read again in a parent at a depth: given by the string format (format.ts), which reads it. */
-export type StaysOpaque = (block: OpaqueBlock, parent: BlockType | null, depth: number) => boolean;
+/** The depths at which an opaque block in a parent reads back as itself (format.ts reads it), or `undefined`. */
+export type OpaqueDepths = (block: OpaqueBlock, parent: BlockType | null) => [number, number] | undefined;
+
+/**
+ * Whether a block of a type, registered or not, may be put in a parent: as `admits()`, a type that is not registered taken as
+ * one with no `parents` in the group `content`. For opaque blocks: one of a type that is not registered goes only where any
+ * content does.
+ */
+export const admitsName = (registry: BlockTypeRegistry, parent: BlockType | null, name: string): boolean =>
+  admits(parent, registry.get(name) ?? ({ name, label: name } as BlockType));
+
+/** How far a number of children is from the bounds of a container type: 0 within them. */
+export const outOfBounds = (type: BlockType | null, count: number): number => {
+  const min = type?.container?.min ?? 0;
+  const max = type?.container?.max ?? Infinity;
+  return count < min ? min - count : count > max ? count - max : 0;
+};
 
 /** Why the attributes of a block are not those of its type (every attribute declared, each value allowed), or `undefined`. */
-const attrsProblem = (type: BlockType, attrs: unknown): string | undefined => {
+const attrsProblem = (type: BlockType, attrs: unknown, textType?: string): string | undefined => {
   if (!isPlainObject(attrs)) return 'has no attributes object';
   const specs = type.attrs ?? {};
   for (const key of Object.keys(attrs)) if (!hasOwn(specs, key)) return `has the attribute "${key}", which "${type.name}" does not declare`;
@@ -178,96 +186,111 @@ const attrsProblem = (type: BlockType, attrs: unknown): string | undefined => {
     const problem = blockAttrProblem(spec, attrs[name]);
     if (problem) return `has the attribute "${name}" that ${problem}`;
   }
-  return JSON.stringify(attrs).length > MAX_ATTRS_LENGTH ? `has attributes longer than ${MAX_ATTRS_LENGTH} characters of JSON` : undefined;
+  return attrsLength(type, attrs as BlockAttrs, textType) > MAX_ATTRS_LENGTH ? `has attributes longer than ${MAX_ATTRS_LENGTH} characters as written` : undefined;
 };
 
 /**
- * Why a block, given to an operation, is not one that may be in a parent of a tree: its shape, its type and kind, its
- * attributes and text type, the placement of it and of what it holds, its ids (not among `ids`, which it adds its own to),
- * its depth from `depth`. `undefined` for a good one. The bounds of the children of its containers are not checked: a block
- * read out of bounds can be put back.
+ * Why a block, given to an operation, is not one that may be in a parent at a depth: its shape, its type and kind, its
+ * attributes and text type, the bounds of its containers, the placement of it and of what it holds (an opaque block where
+ * it reads back as itself, and only where its type would be taken), its ids (none `taken`, none twice). `undefined` and
+ * its number of blocks for a good one.
  */
 export const blockProblem = (
   registry: BlockTypeRegistry,
   block: unknown,
   parent: BlockType | null,
   depth: number,
-  ids: Set<string>,
-  staysOpaque: StaysOpaque,
-): BlockError | undefined => {
+  taken: (id: string) => boolean,
+  opaqueDepths: OpaqueDepths,
+): { error: BlockError; size?: undefined } | { error?: undefined; size: number } => {
+  const fail = (code: BlockErrorCode, message: string) => ({ error: error(code, message) });
+  const ids = new Set<string>();
   const stack: [unknown, BlockType | null, number][] = [[block, parent, depth]];
   while (stack.length) {
     const [item, container, level] = stack.pop() as [unknown, BlockType | null, number];
     if (!isPlainObject(item) || typeof item.id !== 'string' || !item.id || typeof item.type !== 'string')
-      return error('bad-block', 'A block is an object with an `id`, a `type` and a `kind`: make it with createBlock().');
-    if (ids.has(item.id)) return error('duplicate-id', `The id "${item.id}" is already in the tree. Copy the block with new ids (duplicate).`);
+      return fail('bad-block', 'A block is an object with an `id`, a `type` and a `kind`: make it with createBlock().');
+    if (ids.has(item.id) || taken(item.id)) return fail('duplicate-id', `The id "${item.id}" is already in the tree. Copy the block with new ids (duplicate).`);
     ids.add(item.id);
-    if (ids.size > MAX_BLOCKS) return error('too-large', `A tree holds at most ${MAX_BLOCKS} blocks.`);
-    if (level > MAX_DEPTH) return error('too-deep', `Blocks nest at most ${MAX_DEPTH} levels deep.`);
+    if (ids.size > MAX_BLOCKS) return fail('too-large', `A tree holds at most ${MAX_BLOCKS} blocks.`);
+    if (level > MAX_DEPTH) return fail('too-deep', `Blocks nest at most ${MAX_DEPTH} levels deep.`);
+    const where = container ? `in a block "${container.name}"` : 'at the top level';
     if (item.kind === 'opaque') {
-      if (typeof item.source !== 'string') return error('bad-block', `The opaque block "${item.id}" has no source.`);
-      if (!staysOpaque(item as unknown as OpaqueBlock, container, level))
-        return error('opaque', `The block "${item.id}" (${item.type}) cannot be edited, and would not read the same here: it can move within its container only.`);
+      if (typeof item.source !== 'string') return fail('bad-block', `The opaque block "${item.id}" has no source.`);
+      if (!admitsName(registry, container, item.type)) return fail('not-allowed', `A block "${item.type}" cannot be ${where}.`);
+      const depths = opaqueDepths(item as unknown as OpaqueBlock, container);
+      if (!depths || level < depths[0] || level > depths[1])
+        return fail('opaque', `The opaque block "${item.id}" (${item.type}) would not read back as itself ${where}, at this depth.`);
       continue;
     }
     const type = registry.get(item.type);
-    if (!type) return error('bad-block', `The block type "${item.type}" is not registered.`);
-    if (item.kind !== kindOf(type)) return error('bad-block', `A block of the type "${type.name}" is of the kind "${kindOf(type)}", not ${JSON.stringify(item.kind)}.`);
-    if (!admits(container, type)) return error('not-allowed', `A block "${type.name}" cannot be ${container ? `in a block "${container.name}"` : 'at the top level'}.`);
-    const problem = attrsProblem(type, item.attrs);
-    if (problem) return error('bad-block', `The block "${item.id}" (${type.name}) ${problem}.`);
+    if (!type) return fail('bad-block', `The block type "${item.type}" is not registered.`);
+    if (item.kind !== kindOf(type)) return fail('bad-block', `A block of the type "${type.name}" is of the kind "${kindOf(type)}", not ${JSON.stringify(item.kind)}.`);
+    if (!admits(container, type)) return fail('not-allowed', `A block "${type.name}" cannot be ${where}.`);
     if (item.kind === 'text') {
       const textProblem = textTypeProblem(type, item.textType);
-      if (textProblem) return error('bad-block', `The text type ${JSON.stringify(item.textType)} of the block "${item.id}" ${textProblem}.`);
-      if (typeof item.value !== 'string') return error('bad-block', `The text block "${item.id}" has no string value.`);
+      if (textProblem) return fail('bad-block', `The text type ${JSON.stringify(item.textType)} of the block "${item.id}" ${textProblem}.`);
+      if (typeof item.value !== 'string') return fail('bad-block', `The text block "${item.id}" has no string value.`);
     }
+    const problem = attrsProblem(type, item.attrs, item.kind === 'text' ? (item.textType as string) : undefined);
+    if (problem) return fail(problem.includes('longer') ? 'too-large' : 'bad-block', `The block "${item.id}" (${type.name}) ${problem}.`);
     if (item.kind === 'container') {
-      if (!Array.isArray(item.children)) return error('bad-block', `The container "${item.id}" has no children list.`);
+      if (!Array.isArray(item.children)) return fail('bad-block', `The container "${item.id}" has no children list.`);
+      const { min = 0, max = Infinity } = type.container ?? {};
+      if (item.children.length < min) return fail('too-few', `A block "${type.name}" holds at least ${min} blocks.`);
+      if (item.children.length > max) return fail('too-many', `A block "${type.name}" holds at most ${max} blocks.`);
       for (let i = item.children.length - 1; i >= 0; i--) stack.push([item.children[i], type, level + 1]);
     }
   }
-  return undefined;
-};
-
-/** The ids of a tree. */
-export const idsOf = (blocks: readonly Block[]): Set<string> => {
-  const ids = new Set<string>();
-  walkBlocks(blocks, block => ids.add(block.id));
-  return ids;
+  return { size: ids.size };
 };
 
 /**
  * Makes a block of a type, with its defaults and what `init` gives, checked: attributes the type declares, with values
  * it allows (every required one), a text type it allows, children it takes (its first child type `min` times, when no
- * children are given and it needs some). Each block gets a new id. `{ ok: false, error }` when that cannot be.
+ * children are given and it needs some). Each block gets a new id. `{ ok: false, error }` when that cannot be, and for
+ * types whose `min` would fill containers deeper than blocks nest or with more blocks than a tree holds.
  */
-export const createBlock = (registry: BlockTypeRegistry, name: string, init: BlockInit = {}, staysOpaque: StaysOpaque = () => false): BlockResult => {
+export const createBlock = (registry: BlockTypeRegistry, name: string, init: BlockInit = {}, opaqueDepths: OpaqueDepths = () => undefined): BlockResult => {
+  const budget = { blocks: 0 };
+  return makeBlock(registry, name, init, opaqueDepths, 1, budget);
+};
+
+const makeBlock = (registry: BlockTypeRegistry, name: string, init: BlockInit, opaqueDepths: OpaqueDepths, depth: number, budget: { blocks: number }): BlockResult => {
+  const fail = (code: BlockErrorCode, message: string): BlockResult => ({ ok: false, error: error(code, message) });
+  if (depth > MAX_DEPTH) return fail('too-deep', `A block "${name}" would hold blocks deeper than ${MAX_DEPTH} levels.`);
+  if (++budget.blocks > MAX_BLOCKS) return fail('too-large', `A block "${name}" would hold more than ${MAX_BLOCKS} blocks.`);
   const type = registry.get(name);
-  if (!type) return { ok: false, error: error('bad-block', `The block type "${name}" is not registered.`) };
+  if (!type) return fail('bad-block', `The block type "${name}" is not registered.`);
+  if (typeof init !== 'object' || init === null) return fail('bad-block', 'What a new block has is an object: { attrs?, textType?, value?, children? }.');
   const attrs = defaultAttrs(type);
+  if (init.attrs !== undefined && !isPlainObject(init.attrs)) return fail('bad-block', 'The attributes are an object.');
   for (const [key, value] of Object.entries(init.attrs ?? {})) {
-    const spec = type.attrs?.[key];
-    if (!spec || !hasOwn(type.attrs ?? {}, key)) return { ok: false, error: error('bad-block', `"${key}" is not an attribute of "${name}".`) };
+    const spec = hasOwn(type.attrs ?? {}, key) ? type.attrs?.[key] : undefined;
+    if (!spec) return fail('bad-block', `"${key}" is not an attribute of "${name}".`);
     const problem = blockAttrProblem(spec, value);
-    if (problem) return { ok: false, error: error('bad-block', `The attribute "${key}" of "${name}" ${problem}.`) };
+    if (problem) return fail('bad-block', `The attribute "${key}" of "${name}" ${problem}.`);
     attrs[key] = frozenJson(value as JsonValue);
   }
   const missing = Object.keys(type.attrs ?? {}).find(key => !hasOwn(attrs, key));
-  if (missing) return { ok: false, error: error('bad-block', `The attribute "${missing}" of "${name}" is required.`) };
-  if (JSON.stringify(attrs).length > MAX_ATTRS_LENGTH)
-    return { ok: false, error: error('too-large', `The attributes of "${name}" are longer than ${MAX_ATTRS_LENGTH} characters of JSON.`) };
+  if (missing) return fail('bad-block', `The attribute "${missing}" of "${name}" is required.`);
   const frozen = Object.freeze(attrs);
   const kind = kindOf(type);
-  if (kind !== 'text' && (init.textType !== undefined || init.value !== undefined))
-    return { ok: false, error: error('not-text', `"${name}" is not a text block: it has no text.`) };
-  if (kind !== 'container' && init.children !== undefined) return { ok: false, error: error('bad-block', `"${name}" is not a container: it has no children.`) };
+  if (kind !== 'text' && (init.textType !== undefined || init.value !== undefined)) return fail('not-text', `"${name}" is not a text block: it has no text.`);
+  if (kind !== 'container' && init.children !== undefined) return fail('bad-block', `"${name}" is not a container: it has no children.`);
+  const tooLong = (textType?: string) =>
+    attrsLength(type, frozen, textType) > MAX_ATTRS_LENGTH
+      ? fail('too-large', `The attributes of "${name}" are longer than ${MAX_ATTRS_LENGTH} characters as written.`)
+      : undefined;
   if (type.text) {
     const textType = init.textType ?? type.text.defaultType;
     const problem = textTypeProblem(type, textType);
-    if (problem) return { ok: false, error: error('bad-block', `The text type ${JSON.stringify(textType)} ${problem}.`) };
-    if (init.value !== undefined && typeof init.value !== 'string') return { ok: false, error: error('bad-block', 'The value of a text block is a string.') };
-    return { ok: true, block: textBlock(newBlockId(), name, frozen, textType, init.value ?? '') };
+    if (problem) return fail('bad-block', `The text type ${JSON.stringify(textType)} ${problem}.`);
+    if (init.value !== undefined && typeof init.value !== 'string') return fail('bad-block', 'The value of a text block is a string.');
+    return tooLong(textType) ?? { ok: true, block: textBlock(newBlockId(), name, frozen, textType, init.value ?? '') };
   }
+  const long = tooLong();
+  if (long) return long;
   if (type.container) {
     const { min = 0, max = Infinity } = type.container;
     let children = init.children;
@@ -275,19 +298,22 @@ export const createBlock = (registry: BlockTypeRegistry, name: string, init: Blo
       const filled: Block[] = [];
       const first = type.container.types?.find(child => registry.get(child) && admits(type, registry.get(child) as BlockType));
       for (let i = 0; i < min && first; i++) {
-        const child = createBlock(registry, first, {}, staysOpaque);
+        const child = makeBlock(registry, first, {}, opaqueDepths, depth + 1, budget);
         if (!child.ok) return child;
         filled.push(child.block);
       }
       children = filled;
     }
-    if (!Array.isArray(children)) return { ok: false, error: error('bad-block', 'The children of a container are a list.') };
-    if (children.length < min) return { ok: false, error: error('too-few', `A block "${name}" holds at least ${min} blocks.`) };
-    if (children.length > max) return { ok: false, error: error('too-many', `A block "${name}" holds at most ${max} blocks.`) };
+    if (!Array.isArray(children)) return fail('bad-block', 'The children of a container are a list.');
+    if (children.length < min) return fail('too-few', `A block "${name}" holds at least ${min} blocks.`);
+    if (children.length > max) return fail('too-many', `A block "${name}" holds at most ${max} blocks.`);
     const ids = new Set<string>();
     for (const child of children) {
-      const problem = blockProblem(registry, child, type, 2, ids, staysOpaque);
-      if (problem) return { ok: false, error: problem };
+      const checked = blockProblem(registry, child, type, depth + 1, id => ids.has(id), opaqueDepths);
+      if (checked.error) return { ok: false, error: checked.error };
+      walkBlocks([child], block => ids.add(block.id));
+      budget.blocks += checked.size;
+      if (budget.blocks > MAX_BLOCKS) return fail('too-large', `A block "${name}" would hold more than ${MAX_BLOCKS} blocks.`);
     }
     return { ok: true, block: containerBlock(newBlockId(), name, frozen, children.map(adopt)) };
   }
