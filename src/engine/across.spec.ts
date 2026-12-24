@@ -43,7 +43,7 @@ describe('Enter at the end of a text: the host’s when the type does nothing wi
     ['a markdown fence being typed', markdown, '\\`\\`\\`js'],
   ])('not in %s', (label, type, value) => {
     // The fence is typed, not read: written escaped, it is the text ```js.
-    if (label.includes('fence')) expect(new EditorEngine({ textType: type, value }).getDocument().content?.[0].content?.[0].text).toBe('```js');
+    if (label.includes('fence')) expect(new EditorEngine({ textType: type, value }).getDocument()).toMatchObject({ content: [{ content: [{ text: '```js' }] }] });
     expect(context(type, value).atFreeEnd).toBe(false);
   });
 

@@ -424,6 +424,9 @@ export class EditorEngine {
 
   /** Where the caret is, and what Enter and Backspace would do there (see `CaretContext`). */
   caretContext(): CaretContext {
+    // A selection that just moved on the page may not have been read yet: ProseMirror reads it on `selectionchange`, and on its
+    // own keys, which a host that asks about a key hears first. No public method does it (`domObserver` of prosemirror-view).
+    (this.view as unknown as { domObserver?: { flush?(): void } } | undefined)?.domObserver?.flush?.();
     const { doc, selection } = this.state;
     const behaviors = this.textType.behaviors;
     const caret = selection instanceof TextSelection && selection.empty ? selection.$from : undefined;
