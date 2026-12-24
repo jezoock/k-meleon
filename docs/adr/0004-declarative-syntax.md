@@ -1,6 +1,6 @@
 # 0004. The declarative syntax definition
 
-- Status: Accepted, amended by KM-10 (see [Amendments](#amendments-km-10))
+- Status: Accepted, amended by KM-10 (see [Amendments](#amendments-km-10)); decided question 1 is settled by [0007](0007-block-model.md) (KM-31)
 - Date: 2026-12-15
 - Task: KM-02 (requirement 6)
 

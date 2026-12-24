@@ -2,7 +2,8 @@
 // src/types/ has a module and declarations in dist/text-types/, `k-meleon/types/<name>` resolves through the "exports" of
 // package.json and imports in Node ESM, as its default export and as a named export, importing it registers nothing, and
 // the module imports nothing but `k-meleon` (the core stays external: no relative import, no other package, so no copy of the
-// core or of ProseMirror inside a type).
+// core or of ProseMirror inside a type). Then the entry point of the block model, `k-meleon/blocks`: its module imports
+// nothing, it has declarations, it reads and writes a value in Node, and importing it creates no registry.
 //
 // The entries are imported as a consumer does: from a temporary directory whose node_modules/k-meleon is the package (a
 // symlink to this repository, hence `--preserve-symlinks`, which `npm run check:build` passes), so that what a type
@@ -39,8 +40,8 @@ try {
   mkdirSync(join(consumer, 'node_modules'));
   symlinkSync(root, join(consumer, 'node_modules/k-meleon'), 'dir');
   writeFileSync(join(consumer, 'package.json'), '{ "type": "module" }\n');
-  writeFileSync(join(consumer, 'import.mjs'), `export const load = name => import(\`k-meleon/types/\${name}\`);\n`);
-  const { load } = await import(pathToFileURL(join(consumer, 'import.mjs')).href);
+  writeFileSync(join(consumer, 'import.mjs'), `export const load = name => import(\`k-meleon/types/\${name}\`);\nexport const loadBlocks = () => import('k-meleon/blocks');\n`);
+  const { load, loadBlocks } = await import(pathToFileURL(join(consumer, 'import.mjs')).href);
 
   for (const name of names) {
     const file = join(root, 'dist/text-types', `${name}.js`);
@@ -63,6 +64,28 @@ try {
     } catch (error) {
       problems.push(`k-meleon/types/${name} does not import in Node ESM: ${error.message}`);
     }
+  }
+
+  // The block model (docs/adr/0007-block-model.md): a module that imports nothing, and the declarations Stencil wrote for it.
+  expect(pack.exports?.['./blocks']?.import === './dist/blocks/index.js', 'package.json "exports": "./blocks" does not map to ./dist/blocks/index.js');
+  expect(pack.exports?.['./blocks']?.types === './dist/types/core/blocks/index.d.ts', 'package.json "exports": "./blocks" has no "types" for ./dist/types/core/blocks/index.d.ts');
+  const blocksFile = join(root, 'dist/blocks/index.js');
+  expect(hasContent(blocksFile), 'dist/blocks/index.js is missing or empty');
+  expect(hasContent(join(root, 'dist/types/core/blocks/index.d.ts')), 'dist/types/core/blocks/index.d.ts is missing or empty');
+  if (hasContent(blocksFile))
+    for (const specifier of specifiers(readFileSync(blocksFile, 'utf8')))
+      problems.push(`dist/blocks/index.js imports "${specifier}": the block model imports nothing (no Stencil, no ProseMirror, no copy of the core)`);
+  try {
+    const blocks = await loadBlocks();
+    for (const name of ['createBlockModel', 'createBlockTypeRegistry', 'defineBlockType', 'getBlockTypeRegistry'])
+      expect(typeof blocks[name] === 'function', `k-meleon/blocks: no ${name}()`);
+    expect(globalThis[Symbol.for('k-meleon.block-type-registry.v1')] === undefined, 'importing k-meleon/blocks created the registry of block types');
+    const registry = blocks.createBlockTypeRegistry([blocks.defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } })]);
+    const model = blocks.createBlockModel({ registry });
+    const value = '<!-- km:paragraph -->\nText\n<!-- /km:paragraph -->';
+    expect(model.serialize(model.parse(value).tree) === value, 'k-meleon/blocks: a value does not read and write back as itself');
+  } catch (error) {
+    problems.push(`k-meleon/blocks does not import in Node ESM: ${error.message}`);
   }
 } finally {
   rmSync(consumer, { recursive: true, force: true });
@@ -106,5 +129,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `The package root exports ${defined.join(', ')}. The ${names.length} text type entr${names.length === 1 ? 'y' : 'ies'} resolve and import in Node ESM, importing only k-meleon: ${names.map(name => `k-meleon/types/${name}`).join(', ')}`,
+  `The package root exports ${defined.join(', ')}. The ${names.length} text type entr${names.length === 1 ? 'y' : 'ies'} resolve and import in Node ESM, importing only k-meleon: ${names.map(name => `k-meleon/types/${name}`).join(', ')}. k-meleon/blocks imports nothing, and reads and writes a value.`,
 );

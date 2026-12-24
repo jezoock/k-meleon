@@ -34,6 +34,7 @@ flowchart TB
 | Folder              | Holds                                                                                                                   | May import                            | From  |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----- |
 | `src/core/`         | The contracts (this task), then the registry, the syntax engine, document helpers, conversion. Framework-agnostic code. | no other layer, no framework          | KM-02 |
+| `src/core/blocks/`  | The block model of the builder: block types, the tree, its operations, its value and JSON. Its own entry point.         | `src/core/`                           | KM-31 |
 | `src/types/<name>/` | One text type per folder, mostly data. Each is its own entry point, `k-meleon/types/<name>`.                            | `src/core/`                           | KM-03 |
 | `src/engine/`       | The ProseMirror adapter: compiles a text type into a schema, parser rules, key maps and plugins; implements contexts.   | `src/core/`, ProseMirror              | KM-03 |
 | `src/components/`   | The custom elements: form association, events, toolbar, themes (dot-stash).                                             | `src/core/`, `src/engine/`, dot-stash | KM-01 |
@@ -55,6 +56,7 @@ The rules are checked by ESLint (`no-restricted-imports` in `eslint.config.mjs`)
 | Plugin     | Behaviour that data cannot describe: listens to updates, decorates, handles keys, mounts UI.                                                                     | `EditorPlugin` (`plugin.ts`)                |
 | Registry   | The text types of a page, as objects or lazy loaders.                                                                                                            | `TextTypeRegistry` (`registry.ts`)          |
 | Editor API | Properties, methods and events of `<km-editor>`.                                                                                                                 | `EditorApi`, `EditorEventMap` (`editor.ts`) |
+| Block      | A block of the builder (V3): text of a text type, a container, a leaf or an opaque block; typed by a block type, in a tree that operations change.               | `Block`, `BlockType` (`blocks/types.ts`)    |
 
 ## Data flow
 
@@ -122,7 +124,7 @@ A `SyntaxDefinition` ([ADR 0004](adr/0004-declarative-syntax.md)) lists rules fo
 | `tag`       | blocks, marks, atoms | `<h{level}>`, `<strong>` (or `<b>`), `<a href>`, `<br>`                              |
 | `template`  | blocks, marks, atoms | `[b]`…`[/b]`, `[`…`]({href})`, `{\b `…`}`, `[{label}]({kind}:{id})`                  |
 | `delimiter` | marks                | `**`…`**` (or `__`), with CommonMark flanking                                        |
-| `comment`   | blocks (V3)          | `<!-- km:heading {"level":2} -->`…`<!-- /km:heading -->`                             |
+| `comment`   | blocks               | `<!-- km:heading {"level":2} -->`…`<!-- /km:heading -->`                             |
 
 Around them: the default block and the block separator (`\n`, a blank line, RTF's `\par`), escapes per context (prefix, replacement, Unicode code), a document wrapper (`{\rtf1 … }`), the whitespace policy, and how markup is read (`html`: through `DOMParser`, so real-world HTML is parsed as browsers do). Every rule writes the first form and reads its alternatives; templates take attributes as `{name}` placeholders. Rules marked `inputRule` also convert while typing (`## ` → heading): see [Input rules, paste and URL safety](#input-rules-paste-and-url-safety).
 
@@ -153,7 +155,7 @@ Reading never throws and is linear in the size of the source (a 200 KB Markdown 
 
 **V2, code.** A type whose document is one `codeBlock` (raw text); `behaviors.indentation` gives Tab/Shift-Tab and auto-indent, `highlight` returns tokens per block that the adapter turns into decorations (no document change); line numbers are a rendering concern.
 
-**V3, block builder.** `<km-block-builder>` edits a document of typed blocks in the same JSON model. Layout blocks (columns, image, separator) are nodes of the builder's own schema; a text block holds a separate `<km-editor>` of any type, its document kept in the block's attributes (`textType`, `document`). Reordering uses dot-stash (`ds-sortable`). The HTML serialization is a syntax like any other: the HTML rules plus a `comment` rule that wraps each block in `<!-- km:name {attrs} -->` delimiters, a text block embedding its document written in its own type. JSON is `getDocument()`. KM-31 designs the block model; see `test/fixtures/text-types/block-builder.ts`.
+**V3, block builder** ([ADR 0007](adr/0007-block-model.md), [docs/blocks.md](blocks.md)). `<km-block-builder>` (KM-32) edits a tree of typed blocks, which is not a ProseMirror document: the model is framework-free code of its own (`src/core/blocks/`, the entry point `k-meleon/blocks`). Block types are data (`defineBlockType()`: attributes, groups, allowed parents; text or container), in a registry apart from that of text types. A block is a text block (a text type and its source, edited by its own `<km-editor>`), a container (columns, a column), a leaf (separator, image), or opaque (a block of an unknown type, kept as the text it was read from). The tree is immutable; edits are pure operations (insert, remove, move within and across containers, replace, set attributes, set text, duplicate) that check the rules, share what they do not change, and return their inverse for one undo history. The value is a string of Gutenberg-style delimiters, `<!-- km:heading {"level":2} -->`…`<!-- /km:heading -->`, around each text block's source in its own syntax; reading it never throws and is linear, and it writes back as itself. The JSON form (`toJSON()`, `fromJSON()`) checks untrusted input as strictly. Reordering will use dot-stash (`ds-sortable`).
 
 **V4, autocompletion.** An `EditorPlugin` ([ADR 0006](adr/0006-plugins-and-entities.md)): on each update it looks at `textBefore()` for a trigger (`@`, `#`, `[[`), queries a `DataProvider` (sync or async, aborted when the query changes), shows a list placed with `coordsAt()` and `mount()`, takes the arrow keys with `onKey()`, and inserts either text or a standard `entity` atom (`kind`, `id`, `label`), which every type writes in its own syntax (`[@Léa](user:42)`, `<span data-km-entity="user" data-id="42">@Léa</span>`). See `test/fixtures/plugins/mention-autocomplete.ts`.
 

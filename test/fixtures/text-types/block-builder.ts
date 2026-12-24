@@ -4,8 +4,9 @@
 //   <!-- km:heading {"level":2} --><h2>Title</h2><!-- /km:heading -->
 //   <!-- km:text {"textType":"markdown"} -->Some **Markdown**<!-- /km:text -->
 //
-// A `text` block holds a document of any text type, written in that type between its delimiters. KM-31 designs the
-// block model; this fixture only shows that the syntax contract can carry it. Data only.
+// A `text` block holds a document of any text type, written in that type between its delimiters. This was the first
+// idea of the block builder (KM-02). The builder has its own block model instead (src/core/blocks/, ADR 0007); this
+// fixture stays as the test of the `comment` rule and of embedded documents, which a text type may use. Data only.
 
 import type { TextType } from '../../../src/core';
 import { html } from './html';
