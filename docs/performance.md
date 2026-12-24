@@ -165,6 +165,41 @@ are in the JSON files `--json` writes.
 - The source view still reads the whole source once when it is closed, and once when it is opened on a value that is not
   written the way the type writes it, to check where the caret goes: that check is what makes the caret exact.
 
+## Long links (KM-38)
+
+A template value is bounded on its own since KM-38 (4,096 characters, a URL 8,192 once read), instead of the whole match
+(4,096), and a value after another is found once for each place it starts. What goes past 4,096 characters (a URL that long,
+an opening whose closing literal lies farther) is charged to a budget of 8 characters per character of the source; once it is
+spent, the rest of the source is read with the ordinary bounds. What is found is kept for one read only.
+
+The rows of the benchmark, main (0cdd806) and the branch run in turn on the same machine (4 cores, Node 22), best of two
+medians of five runs, before then after: the markdown document read in 368 and 353 ms (1347 KB), 117 and 109 ms (331 KB); the
+emails read in 868 and 805 ms (1250 KB); the BBCode thread read in 141 and 145 ms (597 KB); the wiki input `[http://a `
+repeated read in 228 and 280 ms (1953 KB), 65.2 and 71.8 ms (488 KB). The wiki row is the one that moves: each of its 200,000
+openings matches, and a match now looks up what its source has found and spent. `npm run bench -- --golden check` gives the same
+outputs on main and on the branch.
+
+Adversarial inputs, read (best of three, two runs in turn, the slower one). "First draft" is the branch before its review
+(ca5d289), which bounded each value but not the work of the values that fail:
+
+| Input (400 KB unless said)                                                                   | Main (ms) | First draft (ms) | After (ms) |
+| -------------------------------------------------------------------------------------------- | --------: | ---------------: | ---------: |
+| 8,000 `[url=` then 41,000 characters and ` ]`, a URL pattern that runs over openings, `\uN?` |        25 |           20,251 |         51 |
+| the same over 41,000 backslashes                                                             |        14 |           36,082 |         21 |
+| 2,000 `[url=` then 60,000 characters and `]`, no pattern, `\uN?`                             |       4.6 |            6,256 |         41 |
+| 800 `[url=` then 4,000 characters and ` ]`, a pattern, no escapes                            |        24 |              375 |         27 |
+| `[a= h=` and 8 backslashes, 500 times, then ` end]`: a URL after another value               |     1,034 |            7,708 |        196 |
+| 500 Markdown images that share one destination of 3,000 characters, which fails (200 KB)     |     2,261 |               68 |         48 |
+| the same with a title of 3,000 characters (200 KB)                                           |       326 |               64 |         51 |
+| Markdown links of 8,192 characters (200 KB)                                                  |       1.9 |              3.3 |        4.1 |
+| wiki `[http://a` repeated over 16,000 characters before a `<` (200 KB)                       |       580 |              198 |        167 |
+
+The first draft ran the pattern of each opening up to the bound of a URL (81,920 characters with `\uN?`), and read each
+value it found before it knew that the template failed. It also kept every URL it found, by where it started, in the compiled
+syntax: reading the input of the fifth row (406 KB) kept 1,102 MB after the read, against 0.6 MB on main and 0.8 MB after.
+Before KM-38, each image ran the pattern of its destination again. The wiki rule that reads its text as a URL now knows that a
+URL is too long before its pattern runs over it.
+
 ## Growth tests
 
 `expectLinearTime()` ([`test/helpers/timing.ts`](../test/helpers/timing.ts)) times an input against the same input four times

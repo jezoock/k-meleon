@@ -10,14 +10,14 @@
 // links of `HYPERLINK` fields, whose URL the reader of the core checks (`format: 'url'`). Never a field instruction, a picture,
 // an object, hidden text or the text of a destination.
 
-import { isSafeUrl } from '../../core';
+import { MAX_URL_LENGTH, isSafeUrl } from '../../core';
 import type { KmDocument, KmElementNode, KmMark, KmNode, KmTextNode } from '../../core';
 import { charsetCodePage, decodeBytes, isLeadByte } from './code-pages';
 
 /** How deep groups get a state of their own. */
 const MAX_DEPTH = 1024;
-/** The longest URL of a link: a longer one is no link, and its text is kept. */
-export const MAX_URL = 8192;
+/** The longest URL of a link (the core's, as every type has it): a longer one is no link, and its text is kept. */
+export const MAX_URL = MAX_URL_LENGTH;
 /** The longest field instruction, list marker and style name kept: the rest is dropped (a field whose instruction is longer is no link). */
 const MAX_INSTRUCTION = 2 * MAX_URL;
 const MAX_MARKER = 64;

@@ -16,7 +16,14 @@ export const bbcode = {
       // One line per item: a textblock, unlike the `listItem` of Markdown and HTML.
       listItem: { label: 'listItem' },
     },
-    marks: { bold: marks.bold, italic: marks.italic, underline: marks.underline, strike: marks.strike, link: marks.link },
+    marks: {
+      bold: marks.bold,
+      italic: marks.italic,
+      underline: marks.underline,
+      strike: marks.strike,
+      // `format: 'url'`: a URL may have `MAX_URL_LENGTH` characters, and an unsafe one is no link.
+      link: { ...marks.link, attrs: { href: { type: 'string', format: 'url' } } },
+    },
   },
   syntax: {
     defaultBlock: 'paragraph',

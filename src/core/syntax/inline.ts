@@ -3,7 +3,7 @@
 // generalized: one pass collects text, escapes, atoms, raw spans, delimiter runs and template openers; template marks
 // close against the nearest opener (emphasis inside them is resolved first); emphasis is resolved with the delimiter
 // stack (flanking, the rule of three, the longest delimiter that fits). It is linear in the length of the text but for
-// template matches, which are bounded (TEMPLATE_WINDOW).
+// the patterns of template values, which run in the bound of their value (TEMPLATE_WINDOW; a long URL on a budget per source).
 //
 // Writing nests the marks (the longest running outside), moves the whitespace at the edges of delimited marks outside
 // them, and escapes what would read as syntax. It then reads its own output back: when that is not the content (a
@@ -13,6 +13,8 @@
 import type { Attrs, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledDelimiterRule, CompiledSyntax, CompiledTemplateAtomRule, CompiledTemplateMarkRule, EmphasisChar } from './compile';
 import type { BlockInfo, Draft } from './model';
+import { MAX_URL_LENGTH } from '../url';
+import { readScope } from './templates';
 import type { CompiledTemplate } from './templates';
 import { BLANKS, leadingWhitespace, trailingWhitespace, trimEnd as stripEnd, trimStart as stripStart } from './trim';
 
@@ -160,8 +162,13 @@ interface OpenerTok extends Tok {
 }
 type AnyTok = TextTok | AtomTok | RawTok | BoundaryTok | RunTok | OpenerTok;
 
-/** Reads the inline content of a textblock: drafts of text and atoms, with their marks (outermost first). */
-export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => {
+/**
+ * Reads the inline content of a textblock: drafts of text and atoms, with their marks (outermost first). It is a read of its
+ * own (`readScope()`): what its templates keep of the source, and their budget, are its own.
+ */
+export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => readScope(() => readInlineSource(syntax, block, source), true);
+
+const readInlineSource = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => {
   const { model, whitespace } = syntax;
   if (block.code) return source ? [{ type: 'text', text: syntax.escapes.raw.read(source) }] : [];
   // Spaces and tabs at the start of a line, at the end of the content, and a single one before a line end, are not content.
@@ -438,6 +445,8 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         // The text between is an attribute too (an autolink: its URL), where it matches the pattern of the attribute.
         const textValues: Record<string, string> = {};
         if (rule.textAttr) {
+          // A URL that is too long is no link: known before its pattern runs over it.
+          if (rule.textUrl && rule.textPrefix.length + inner.length > MAX_URL_LENGTH) continue;
           if (rule.textPattern && !rule.textPattern.test(inner)) continue;
           textValues[rule.textAttr] = rule.textPrefix + inner;
         }
@@ -1096,6 +1105,7 @@ const ownText = (writer: Writer, pieces: Piece[], index: number): { text: string
     for (const rule of rules) {
       const attr = rule.textAttr as string;
       if (!fixedMatch(rule.attrs, mark.attrs) || mark.attrs?.[attr] !== rule.textPrefix + value || (rule.textPattern && !rule.textPattern.test(value))) continue;
+      if (rule.textUrl && value.length + rule.textPrefix.length > MAX_URL_LENGTH) continue;
       // The other attributes have their defaults, or a rule of fixed values: the form says nothing about them.
       if (Object.entries(mark.attrs ?? {}).some(([name, held]) => name !== attr && !(name in rule.attrs) && JSON.stringify(held) !== JSON.stringify(specs[name]?.default)))
         continue;

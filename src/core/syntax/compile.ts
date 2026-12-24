@@ -2,7 +2,7 @@
 // can read back, valid regular expressions, rules it can combine) and builds what the readers and writers use. A definition
 // it cannot honour throws a `SyntaxDefinitionError` that names the type, the rule and the reason.
 
-import type { Attrs, JsonValue, TextType } from '../index';
+import type { AttrSpec, Attrs, JsonValue, TextType } from '../index';
 import type {
   AtomRule,
   AttrMapping,
@@ -206,6 +206,8 @@ export interface CompiledTemplateMarkRule extends CompiledRuleBase {
   textPrefix: string;
   /** What the text between the open and close must be, with `textAttr`. */
   textPattern?: RegExp;
+  /** `textAttr` holds a URL (`format: 'url'`): the text is no longer than `MAX_URL_LENGTH`, with `textPrefix`. */
+  textUrl: boolean;
 }
 
 export interface CompiledTagMarkRule extends CompiledRuleBase {
@@ -400,7 +402,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     value: string,
     where: string,
     attrNames: readonly string[],
-    options: { patterns?: Readonly<Record<string, string>>; reserved?: Record<string, string> } = {},
+    options: { patterns?: Readonly<Record<string, string>>; reserved?: Record<string, string>; specs?: Readonly<Record<string, AttrSpec>> } = {},
   ) => {
     const fail = failer(name, where);
     for (const [placeholder, pattern] of Object.entries(options.patterns ?? {})) {
@@ -414,7 +416,9 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
       if (!(placeholder in (options.reserved ?? {})) && !attrNames.includes(placeholder))
         fail(`the template "${value}" has the placeholder {${placeholder}}, which is no attribute`);
     }
-    return new CompiledTemplate(value, { patterns: options.patterns, escapes: escapes.attribute, reserved: options.reserved, fail });
+    // The placeholders of URL attributes: a URL may be longer than another value.
+    const urls = new Set(Object.entries(options.specs ?? {}).flatMap(([attr, spec]) => (spec.format === 'url' ? [attr] : [])));
+    return new CompiledTemplate(value, { patterns: options.patterns, escapes: escapes.attribute, reserved: options.reserved, urls, fail });
   };
 
   const wrapper =
@@ -486,7 +490,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
         }
         const forms = [rule.prefix, ...(rule.alternatives ?? [])].map(prefix => {
           if (!prefix.trim()) fail('a prefix must hold more than whitespace');
-          const compiled = template(prefix, where, known, { reserved });
+          const compiled = template(prefix, where, known, { reserved, specs: info.attrs });
           // At a line start: the prefix (its first character repeated, for `repeat`), then its trailing whitespace or the end of the line.
           const trimmed = prefix.replace(/[ \t]+$/, '');
           const trailing = prefix.slice(trimmed.length);
@@ -618,8 +622,8 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
         if (content === 'blocks' ? info.textblock || !info.content : !info.textblock) fail(`its content '${content}' does not fit the block "${rule.block}"`);
         const forms = [{ open: rule.open, close: rule.close }, ...(rule.alternatives ?? [])].map(form => {
           if (!form.open || !form.close) fail('a block template needs an opening and a closing text');
-          const open = template(form.open, where, known, { patterns: rule.patterns });
-          const close = template(form.close, where, known, { patterns: rule.patterns });
+          const open = template(form.open, where, known, { patterns: rule.patterns, specs: info.attrs });
+          const close = template(form.close, where, known, { patterns: rule.patterns, specs: info.attrs });
           if (!open.head || !close.head) fail('a block template must start with literal text, opening and closing');
           return { open, close };
         });
@@ -676,6 +680,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     const where = `marks[${index}] (${rule.kind} rule of "${rule.mark}")`;
     const fail = failer(name, where);
     const known = markAttrs(rule.mark, where);
+    const specs = model.marks.get(rule.mark)?.attrs ?? {};
     checkFixed(rule.attrs, known, where);
     const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {}, readOnly: !!rule.readOnly };
     switch (rule.kind) {
@@ -691,8 +696,8 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
         textOnly(where, 'template');
         const forms = [{ open: rule.open, close: rule.close }, ...(rule.alternatives ?? [])].map(form => {
           const patterns = { ...rule.patterns, ...('patterns' in form ? form.patterns : undefined) };
-          const open = template(form.open, where, known, { patterns });
-          const close = template(form.close, where, known, { patterns });
+          const open = template(form.open, where, known, { patterns, specs });
+          const close = template(form.close, where, known, { patterns, specs });
           if (!open.head || !close.head) fail('a mark template must start with literal text, opening and closing');
           return { open, close };
         });
@@ -707,7 +712,19 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
             fail(`the pattern of "${rule.textAttr}" is not a valid regular expression (${(error as Error).message})`);
           }
         }
-        return { ...base, kind: 'template', rule, mark: rule.mark, forms, raw: rule.content === 'raw', textAttr: rule.textAttr, textPrefix: rule.textPrefix ?? '', textPattern };
+        const textUrl = !!rule.textAttr && specs[rule.textAttr]?.format === 'url';
+        return {
+          ...base,
+          kind: 'template',
+          rule,
+          mark: rule.mark,
+          forms,
+          raw: rule.content === 'raw',
+          textAttr: rule.textAttr,
+          textPrefix: rule.textPrefix ?? '',
+          textPattern,
+          textUrl,
+        };
       }
       case 'tag': {
         const attrMap = compileAttrMap(rule.attrMap);
@@ -737,6 +754,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
       const forms = [rule.template, ...(rule.alternatives ?? [])].map(value => {
         const compiled = template(typeof value === 'string' ? value : value.template, where, known, {
           patterns: { ...rule.patterns, ...(typeof value === 'string' ? undefined : value.patterns) },
+          specs: info.attrs,
         });
         if (!compiled.head) fail('an atom template must start with literal text');
         return compiled;

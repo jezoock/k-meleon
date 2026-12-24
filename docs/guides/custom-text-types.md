@@ -161,7 +161,9 @@ For brackets and other literal forms (BBCode, RTF), use `kind: 'template'`, for 
 { kind: 'template', mark: 'link', open: '[url={href}]', close: '[/url]' }
 ```
 
-`alternatives` are read but not written, `readOnly: true` rules too, and `patterns` restricts the values a placeholder reads.
+`alternatives` are read but not written, `readOnly: true` rules too, and `patterns` restricts the values a placeholder reads. A value spans at most 4,096 characters of the source; a longer one is no value (the template is read as text), never a shorter one. A value of an attribute of `format: 'url'` holds up to 8,192 characters (`MAX_URL_LENGTH`) once read, however it is escaped.
+
+A pattern runs from where its value starts and sees nothing before it: a lookbehind, `^` and `\b` see the start of the value. Make it stop at what ends the value, and leave out the first character of the opening where the value allows it: `[^\][]+` after `[url=` stops at `]` and at the next `[url=`, while `[^\]]+` runs over the openings that follow, and the template is tried again at each of them. Such a pattern costs up to 4,096 characters at each opening; what goes past that (a URL of more than 4,096 characters, an opening whose closing literal lies farther) shares a budget of 8 characters per character of the source, of which a document made of long links uses less than half. Once a source has spent it, its URLs of more than 4,096 characters are read as text. A URL's pattern runs within 4,097 characters first: a pattern that only matches once it sees the end of a longer value (`\S+\.pdf`) reads no URL longer than that.
 
 ## When rules are not enough: `codec`
 
@@ -265,7 +267,7 @@ So shared names are what makes a conversion keep things. Writing is then the job
 
 The value of an editor often comes from someone else.
 
-- Give every attribute that holds a URL `format: 'url'` (`link.href`, `image.src`, and your own). `isSafeUrl()` then refuses `javascript:`, `data:` and the like, however they are encoded, everywhere a value enters: reading, paste, `setDocument()`, commands. An unsafe link is dropped and its text kept. **The check is opt-in**: without `format: 'url'`, only the default rendering of `link` and `image` still checks.
+- Give every attribute that holds a URL `format: 'url'` (`link.href`, `image.src`, and your own). `isSafeUrl()` then refuses `javascript:`, `data:` and the like, however they are encoded, everywhere a value enters: reading, paste, `setDocument()`, commands. An unsafe link is dropped and its text kept, and so is a link whose URL is longer than `MAX_URL_LENGTH` (8,192 characters) in a template. **The check is opt-in**: without `format: 'url'`, only the default rendering of `link` and `image` still checks.
 - Give an attribute that you render in a class (`class: 'note-{kind}'`) `format: 'token'`, or a list of `values`: a token is one word of letters, digits, `_`, `+`, `#`, `.` and `-`, so a value cannot add classes of your page. `codeBlock.language` is one already.
 - Give a free text attribute that is written on a line of your syntax `format: 'line'`: no line end or control character, at most 1,024 characters.
 - `render` cannot produce scripts, frames, forms, `on*` attributes or unsafe URLs.
