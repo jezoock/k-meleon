@@ -8,10 +8,13 @@
 // again. Applying a list costs the size of the containers it changes and the blocks it moves, not the size of the tree for
 // each operation.
 //
-// The inverse operations are frozen and remembered: applied to the tree they were made for, where the same parent of the
-// same type is at the same depth, they put back what was there without the checks it passed once (the bounds of a
-// container, where a block may be, attribute values that a type registered since would refuse). Any other operation is
-// checked.
+// Inverse operations are trusted in one state only. Each model gives every tree it made (read, or returned by an
+// operation) a state, an object kept in a WeakMap of the model. The inverse list of an operation is remembered with the
+// state of the tree it returned and the state of the tree it was applied to. Applied by the same model, whole and in
+// order, to a tree of the first state, it puts back what was there without the checks that it passed once or that the
+// tree read never passed (the bounds of a container, where a block may be, attribute values a type registered since
+// refuses), and the tree it returns gets the second state back, so that undo and redo chain. Any other operation, an
+// inverse list applied elsewhere included, is checked.
 
 import type { JsonValue } from '../document';
 import type { ContentLoss } from '../editor';
@@ -19,7 +22,24 @@ import { attrsLength, blockAttrProblem, defaultAttrs, frozenJson, jsonEqual, tex
 import { opaqueDepths, opaqueHeight, sizeOf } from './format';
 import type { FormatContext } from './format';
 import { MAX_ATTRS_LENGTH, MAX_BLOCKS, MAX_DEPTH, hasOwn, isPlainObject } from './limits';
-import { adopt, admits, admitsName, blockProblem, containerBlock, error, kindOf, leafBlock, outOfBounds, pathOf, textBlock, treeOf, walkBlocks, withNewIds } from './tree';
+import {
+  adopt,
+  admits,
+  admitsName,
+  blockProblem,
+  containerBlock,
+  error,
+  isMade,
+  kindOf,
+  leafBlock,
+  outOfBounds,
+  pathOf,
+  snapshot,
+  textBlock,
+  treeOf,
+  walkBlocks,
+  withNewIds,
+} from './tree';
 import type { Block, BlockAttrs, BlockError, BlockOperation, BlockPosition, BlockTree, BlockType, ContainerBlock, ConversionResult, OperationResult, OpaqueBlock } from './types';
 
 type Step = { ok: true; inverse: BlockOperation } | { ok: false; error: BlockError };
@@ -125,11 +145,14 @@ interface Index {
   count: number;
 }
 
-/** The index of the trees operations returned; an operation takes it from its tree, and gives it to the tree it returns. */
+/**
+ * The index of the trees operations returned; an operation takes it from its tree, and gives it to the tree it returns.
+ * Only trees this module made are indexed: another can change.
+ */
 const indexes = new WeakMap<BlockTree, Index>();
 
 const takeIndex = (tree: BlockTree): Index | undefined => {
-  const cached = indexes.get(tree);
+  const cached = isMade(tree) ? indexes.get(tree) : undefined;
   if (cached) {
     indexes.delete(tree);
     return cached;
@@ -150,16 +173,46 @@ const takeIndex = (tree: BlockTree): Index | undefined => {
 
 // ----- Inverse operations -----
 
-/** What an inverse operation puts back: a block in a parent of a type at a depth, or attributes or text of a block of a type. */
-type Restore = { parentType: string | null; depth: number } | { blockType: string };
+/** The state of a tree, for a model: an object of its own. Two trees of one state hold the same blocks. */
+type State = object;
 
-const restores = new WeakMap<object, Restore>();
+/** An inverse list a model made: its operations, the state it applies to, the state it gives back. */
+interface Inverse {
+  operations: readonly BlockOperation[];
+  from: State;
+  to: State;
+}
 
-const inverseOf = <O extends BlockOperation>(operation: O, restore: Restore): O => {
-  const frozen = Object.freeze(operation);
-  restores.set(frozen, restore);
-  return frozen;
+/** What a model trusts: the state of each tree it made, and its inverse lists, by their first operation. */
+interface Trust {
+  states: WeakMap<BlockTree, State>;
+  inverses: WeakMap<BlockOperation, Inverse>;
+}
+
+const trusts = new WeakMap<FormatContext, Trust>();
+
+const trustOf = (context: FormatContext): Trust => {
+  let trust = trusts.get(context);
+  if (!trust) trusts.set(context, (trust = { states: new WeakMap(), inverses: new WeakMap() }));
+  return trust;
 };
+
+/** The state of a tree this module made (a new one the first time a model sees it); none for another tree. */
+const stateOf = (trust: Trust, tree: BlockTree): State | undefined => {
+  if (!isMade(tree)) return undefined;
+  let state = trust.states.get(tree);
+  if (!state) trust.states.set(tree, (state = {}));
+  return state;
+};
+
+/** The inverse list that starts at an index of a list and applies to a state, when the list holds all of it there. */
+const inverseAt = (trust: Trust, list: readonly BlockOperation[], at: number, state: State | undefined): Inverse | undefined => {
+  const inverse = state && isPlainObject(list[at]) ? trust.inverses.get(list[at]) : undefined;
+  if (!inverse || inverse.from !== state || at + inverse.operations.length > list.length) return undefined;
+  return inverse.operations.every((operation, i) => list[at + i] === operation) ? inverse : undefined;
+};
+
+const inverseOf = <O extends BlockOperation>(operation: O): O => Object.freeze(operation);
 
 // ----- Where a block may go -----
 
@@ -246,6 +299,8 @@ class Draft {
   drafted = false;
   /** The containers copied, by id. */
   private readonly copies = new Set<string>();
+  /** What `depthsOf()` gave for the blocks moved, as they are: a block that changes is another object. */
+  private readonly depths = new Map<Block, ReturnType<typeof depthsOf>>();
 
   constructor(
     private readonly context: FormatContext,
@@ -350,15 +405,18 @@ class Draft {
   /** The tree the draft is, made once. */
   finish(): BlockTree {
     if (!this.changed || !this.root) return this.tree;
-    const tree = treeOf(Object.freeze(this.frozen(this.root)));
+    const blocks = Object.freeze(this.frozen(this.root));
+    // A tree made of the blocks of a tree made elsewhere holds blocks that can change: it is not indexed.
+    if (!isMade(this.tree)) return Object.freeze({ blocks });
+    const tree = treeOf(blocks);
     indexes.set(tree, this.index);
     return tree;
   }
 
-  /** Whether an operation is an inverse that puts a block back in this parent: the same type at the same depth. */
-  private restoresIn(operation: BlockOperation, parent: string | null): boolean {
-    const restore = restores.get(operation);
-    return !!restore && 'depth' in restore && restore.parentType === this.typeName(parent) && restore.depth === this.depthOf(parent);
+  private depthsOf(block: Block): ReturnType<typeof depthsOf> {
+    let depths = this.depths.get(block);
+    if (!depths) this.depths.set(block, (depths = depthsOf(this.context, block)));
+    return depths;
   }
 
   /** The parent named by an operation: the top level, or a container of the draft. */
@@ -378,7 +436,8 @@ class Draft {
     return taken;
   }
 
-  apply(operation: BlockOperation): Step {
+  /** Applies an operation: checked, or, `trusted`, an operation of an inverse list in the state it was made for. */
+  apply(operation: BlockOperation, trusted: boolean): Step {
     if (!isPlainObject(operation)) return fail('bad-operation', 'An operation is an object: { op, ... }.');
     const op = operation as BlockOperation;
     const { registry } = this.context;
@@ -393,29 +452,30 @@ class Draft {
         const type = this.typeOf(parent);
         const depth = this.depthOf(parent) + 1;
         let size: number;
-        if (this.restoresIn(op, parent)) {
-          if (this.takenIn(op.block)) return fail('duplicate-id', 'A block put back has an id that is already in the tree.');
-          size = sizeOf(op.block);
+        const given = (trusted ? op.block : snapshot(op.block)) as Block;
+        if (trusted) {
+          if (this.takenIn(given)) return fail('duplicate-id', 'A block put back has an id that is already in the tree.');
+          size = sizeOf(given);
         } else {
           const bounds = takeProblem(type, count);
           if (bounds) return { ok: false, error: bounds };
-          const checked = blockProblem(registry, op.block, type, depth, id => this.slots.has(id), depthsIn);
+          const checked = blockProblem(registry, given, type, depth, id => this.slots.has(id), depthsIn);
           if (checked.error) return { ok: false, error: checked.error };
           size = checked.size;
         }
         if (this.index.count + size > MAX_BLOCKS) return fail('too-large', `A tree holds at most ${MAX_BLOCKS} blocks.`);
-        const block = adopt(op.block);
+        const block = adopt(given);
         this.children(parent).insert(op.index, block);
         this.remember(block, parent);
         this.index.count += size;
         this.changed = true;
-        return { ok: true, inverse: inverseOf({ op: 'remove', id: block.id }, { parentType: this.typeName(parent), depth: depth - 1 }) };
+        return { ok: true, inverse: inverseOf({ op: 'remove', id: block.id }) };
       }
       case 'remove': {
         const slot = this.slot(op.id);
         if (!slot) return fail('not-found', `There is no block ${JSON.stringify(op.id)} in the tree.`);
         const parent = slot.parent;
-        if (!this.restoresIn(op, parent)) {
+        if (!trusted) {
           const bounds = loseProblem(this.typeOf(parent), this.countOf(parent));
           if (bounds) return { ok: false, error: bounds };
         }
@@ -426,7 +486,7 @@ class Draft {
         this.forget(block);
         this.index.count -= sizeOf(block);
         this.changed = true;
-        return { ok: true, inverse: inverseOf({ op: 'insert', parent, index, block }, { parentType: this.typeName(parent), depth: this.depthOf(parent) }) };
+        return { ok: true, inverse: inverseOf({ op: 'insert', parent, index, block }) };
       }
       case 'move': {
         const slot = this.slot(op.id);
@@ -435,30 +495,33 @@ class Draft {
         if (problem) return { ok: false, error: problem };
         const from = slot.parent;
         const to = op.parent;
-        const block = this.current(op.id);
-        const back = (index: number) =>
-          inverseOf<BlockOperation>({ op: 'move', id: block.id, parent: from, index }, { parentType: this.typeName(from), depth: this.depthOf(from) });
+        const id = op.id as string;
+        const back = (index: number) => inverseOf<BlockOperation>({ op: 'move', id, parent: from, index });
         if (to === from) {
           const count = this.countOf(from);
           if (!isIndex(op.index, count - 1)) return fail('bad-index', `${JSON.stringify(op.index)} is not an index from 0 to ${count - 1}.`);
-          const index = this.indexIn(from, op.id);
+          const index = this.indexIn(from, id);
           if (index !== op.index) {
+            // A container being changed moves as it is: the tree is made of its draft at the end.
             const children = this.children(from);
-            children.remove(op.id);
-            children.insert(op.index, block);
+            children.remove(id);
+            children.insert(op.index, slot.block);
             this.changed = true;
           }
           return { ok: true, inverse: back(index) };
         }
-        for (let id: string | null = to; id !== null; id = (this.slots.get(id) as Slot).parent)
-          if (id === op.id) return fail('into-itself', `The block "${block.id}" cannot move into itself.`);
+        for (let at: string | null = to; at !== null; at = (this.slots.get(at) as Slot).parent)
+          if (at === id) return fail('into-itself', `The block "${id}" cannot move into itself.`);
         const count = this.countOf(to);
         if (!isIndex(op.index, count)) return fail('bad-index', `${JSON.stringify(op.index)} is not an index from 0 to ${count}.`);
-        if (!this.restoresIn(op, to)) {
+        let block = slot.block;
+        if (!trusted) {
           const toType = this.typeOf(to);
           const bounds = loseProblem(this.typeOf(from), this.countOf(from)) ?? takeProblem(toType, count);
           if (bounds) return { ok: false, error: bounds };
-          const placement = placementProblem(this.context, block, depthsOf(this.context, block), toType, this.depthOf(to) + 1);
+          // What the block holds is checked as it now is.
+          block = this.current(id);
+          const placement = placementProblem(this.context, block, this.depthsOf(block), toType, this.depthOf(to) + 1);
           if (placement) return { ok: false, error: placement };
         }
         const children = this.children(from);
@@ -477,22 +540,23 @@ class Draft {
         const freed = new Set<string>();
         walkBlocks([old], item => freed.add(item.id));
         let size: number;
-        if (this.restoresIn(op, parent)) {
-          if (this.takenIn(op.block, freed)) return fail('duplicate-id', 'A block put back has an id that is already in the tree.');
-          size = sizeOf(op.block);
+        const given = (trusted ? op.block : snapshot(op.block)) as Block;
+        if (trusted) {
+          if (this.takenIn(given, freed)) return fail('duplicate-id', 'A block put back has an id that is already in the tree.');
+          size = sizeOf(given);
         } else {
-          const checked = blockProblem(registry, op.block, this.typeOf(parent), this.depthOf(parent) + 1, id => this.slots.has(id) && !freed.has(id), depthsIn);
+          const checked = blockProblem(registry, given, this.typeOf(parent), this.depthOf(parent) + 1, id => this.slots.has(id) && !freed.has(id), depthsIn);
           if (checked.error) return { ok: false, error: checked.error };
           size = checked.size;
         }
         if (this.index.count - freed.size + size > MAX_BLOCKS) return fail('too-large', `A tree holds at most ${MAX_BLOCKS} blocks.`);
-        const block = adopt(op.block);
+        const block = adopt(given);
         this.children(parent).set(op.id, block);
         this.forget(old);
         this.remember(block, parent);
         this.index.count += size - freed.size;
         this.changed = true;
-        return { ok: true, inverse: inverseOf({ op: 'replace', id: block.id, block: old }, { parentType: this.typeName(parent), depth: this.depthOf(parent) }) };
+        return { ok: true, inverse: inverseOf({ op: 'replace', id: block.id, block: old }) };
       }
       case 'setAttrs': {
         const slot = this.slot(op.id);
@@ -502,8 +566,7 @@ class Draft {
         const type = registry.get(block.type);
         if (!type) return fail('bad-block', `The block type "${block.type}" is not registered.`);
         if (!isPlainObject(op.attrs)) return fail('bad-operation', 'The attributes are an object.');
-        const restore = restores.get(op);
-        const restoring = !!restore && 'blockType' in restore && restore.blockType === block.type;
+        const restoring = trusted;
         const current = slot.draft ? slot.draft.attrs : block.attrs;
         const attrs: Record<string, JsonValue> = { ...current };
         const old: Record<string, JsonValue> = {};
@@ -518,7 +581,7 @@ class Draft {
           if (value === undefined) delete attrs[name];
           else attrs[name] = restoring ? value : frozenJson(value);
         }
-        const inverse = inverseOf<BlockOperation>({ op: 'setAttrs', id: block.id, attrs: Object.freeze(old) }, { blockType: block.type });
+        const inverse = inverseOf<BlockOperation>({ op: 'setAttrs', id: block.id, attrs: Object.freeze(old) });
         if (Object.keys(old).every(name => jsonEqual(old[name], attrs[name]))) return { ok: true, inverse };
         if (!restoring && attrsLength(type, attrs, block.kind === 'text' ? block.textType : undefined) > MAX_ATTRS_LENGTH)
           return fail('too-large', `The attributes of "${type.name}" are longer than ${MAX_ATTRS_LENGTH} characters as written.`);
@@ -544,21 +607,17 @@ class Draft {
         const type = registry.get(block.type);
         if (!type) return fail('bad-block', `The block type "${block.type}" is not registered.`);
         if (op.value !== undefined && typeof op.value !== 'string') return fail('bad-operation', 'The value of a text block is a string.');
-        const restore = restores.get(op);
-        const restoring = !!restore && 'blockType' in restore && restore.blockType === block.type;
+        const restoring = trusted;
         if (op.textType !== undefined && !restoring) {
           const problem = textTypeProblem(type, op.textType);
           if (problem) return fail('bad-block', `The text type ${JSON.stringify(op.textType)} ${problem}.`);
         }
-        const inverse = inverseOf<BlockOperation>(
-          {
-            op: 'setText',
-            id: block.id,
-            ...(op.value !== undefined ? { value: block.value } : {}),
-            ...(op.textType !== undefined ? { textType: block.textType } : {}),
-          },
-          { blockType: block.type },
-        );
+        const inverse = inverseOf<BlockOperation>({
+          op: 'setText',
+          id: block.id,
+          ...(op.value !== undefined ? { value: block.value } : {}),
+          ...(op.textType !== undefined ? { textType: block.textType } : {}),
+        });
         const value = op.value ?? block.value;
         const textType = op.textType ?? block.textType;
         if (value === block.value && textType === block.textType) return { ok: true, inverse };
@@ -586,7 +645,7 @@ class Draft {
         this.remember(copy, parent);
         this.index.count += size;
         this.changed = true;
-        return { ok: true, inverse: inverseOf({ op: 'remove', id: copy.id }, { parentType: this.typeName(parent), depth: this.depthOf(parent) }) };
+        return { ok: true, inverse: inverseOf({ op: 'remove', id: copy.id }) };
       }
       default:
         return fail('bad-operation', `${JSON.stringify((op as { op?: unknown }).op)} is not an operation (insert, remove, move, replace, setAttrs, setText, duplicate).`);
@@ -605,15 +664,29 @@ export const applyOperations = (context: FormatContext, tree: BlockTree, operati
     const index = takeIndex(tree);
     if (!index) return fail('bad-operation', 'The tree holds two blocks with the same id.');
     const draft = new Draft(context, tree, index);
+    const trust = trustOf(context);
+    const before = stateOf(trust, tree);
+    // The state of the draft: known while the operations are whole inverse lists made for it.
+    let state = before;
     const inverse: BlockOperation[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const step = draft.apply(list[i]);
-      if (step.ok === false) return { ok: false, error: list.length > 1 ? { ...step.error, operation: i } : step.error };
-      inverse.push(step.inverse);
+    for (let i = 0; i < list.length;) {
+      const trusted = inverseAt(trust, list, i, state);
+      const end = trusted ? i + trusted.operations.length : i + 1;
+      for (; i < end; i++) {
+        const step = draft.apply(list[i], !!trusted);
+        if (step.ok === false) return { ok: false, error: list.length > 1 ? { ...step.error, operation: i } : step.error };
+        inverse.push(step.inverse);
+      }
+      state = trusted?.to;
     }
     const result = draft.finish();
-    if (result === tree && !draft.drafted) indexes.set(tree, index);
-    return { ok: true, tree: result, inverse: inverse.reverse() };
+    if (result === tree && !draft.drafted && isMade(tree)) indexes.set(tree, index);
+    inverse.reverse();
+    Object.freeze(inverse);
+    if (result !== tree && isMade(result)) trust.states.set(result, state ?? {});
+    const after = stateOf(trust, result);
+    if (before && after && inverse.length) trust.inverses.set(inverse[0], { operations: inverse, from: after, to: before });
+    return { ok: true, tree: result, inverse: inverse.slice() };
   } catch (thrown) {
     // Only a tree or an operation made by hand, with getters or cycles, gets here.
     return fail('bad-operation', `The operations could not be applied: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
