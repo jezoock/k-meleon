@@ -183,6 +183,26 @@ describe('random trees', () => {
       expect(ids.size).toBe(count);
     }
   });
+
+  it('list as targets of a block exactly the other containers where it moves, and moved there, it reads back as itself', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const { tree } = randomTree(seed, 40);
+      const blocks: Block[] = [];
+      walkBlocks(tree.blocks, block => blocks.push(block));
+      const containers = blocks.filter(block => block.kind === 'container');
+      for (const block of blocks.filter((_, i) => i % 3 === 0)) {
+        const targets = new Set(model.moveTargets(tree, block.id));
+        const own = containers.find(container => (container as ContainerBlock).children.includes(block))?.id;
+        for (const parent of [null, ...containers.map(container => container.id)]) {
+          const result = model.apply(tree, { op: 'move', id: block.id, parent, index: 0 });
+          if (parent !== null && parent !== own) expect(result.ok, `${seed} ${block.id} into ${parent}`).toBe(targets.has(parent));
+          if (!result.ok) continue;
+          const written = model.serialize(result.tree);
+          expect(shape(model.parse(written).tree), `${seed} ${block.id} into ${parent}`).toEqual(shape(result.tree));
+        }
+      }
+    }
+  });
 });
 
 const PIECES = [

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureModel, fixtureRegistry } from '../fixtures/block-types';
 import { createBlockModel, defineBlockType, walkBlocks } from '../../src/core/blocks';
-import type { Block, BlockTree, ContainerBlock } from '../../src/core/blocks';
+import type { Block, BlockOperation, BlockTree, ContainerBlock } from '../../src/core/blocks';
 import { expectLinearTime } from '../helpers/timing';
 
 const model = fixtureModel();
@@ -182,10 +182,11 @@ describe('large and deep input', () => {
     expect(model.fromJSON(deepArray)).toMatchObject({ ok: true, losses: [{ kind: 'attr', name: 'image.alt', count: 1 }] });
   });
 
-  it('keeps at most 100,000 blocks of a value; the rest is text', () => {
-    const { tree } = model.parse('<!-- km:separator /-->'.repeat(100_005));
-    expect(tree.blocks).toHaveLength(100_001);
-    expect(tree.blocks[100_000]).toMatchObject({ kind: 'text', value: '<!-- km:separator /-->'.repeat(5) });
+  it('keeps at most 100,000 blocks of a value; the rest is text, in one block', () => {
+    const { tree, losses } = model.parse('<!-- km:separator /-->'.repeat(100_005));
+    expect(tree.blocks).toHaveLength(100_000);
+    expect(tree.blocks[99_999]).toMatchObject({ kind: 'text', value: '<!-- km:separator /-->'.repeat(6) });
+    expect(losses).toEqual([{ kind: 'block', name: 'separator', count: 6, fallback: 'paragraph' }]);
   });
 
   it('drops attributes of a delimiter longer than 64 KiB, and reports it', () => {
@@ -262,5 +263,115 @@ describe('reading and writing in linear time', () => {
   ])('reads JSON of %s', (name, input, size) => {
     const deepModel = nesting();
     expectLinearTime(input, json => deepModel.fromJSON(json), size, name);
+  });
+
+  // Containers 1,000 deep with a block beside each, and a large block at the bottom: each part is written once.
+  const deepWithSiblings = (size: number) =>
+    `${'<!-- km:group --><!-- km:separator /-->'.repeat(1000)}<!-- km:paragraph -->${'x'.repeat(size * 10)}<!-- /km:paragraph -->${'<!-- /km:group -->'.repeat(1000)}`;
+
+  it('writes a value, and its JSON, at any depth', () => {
+    const deepModel = nesting();
+    expectLinearTime(
+      size => deepModel.parse(deepWithSiblings(size)).tree,
+      tree => deepModel.serialize(tree),
+      100_000,
+      'serialize, 1,000 deep',
+    );
+    expectLinearTime(
+      size => deepModel.parse(deepWithSiblings(size)).tree,
+      tree => deepModel.toJSON(tree),
+      100_000,
+      'toJSON, 1,000 deep',
+    );
+    expectLinearTime(
+      size => JSON.stringify(deepModel.toJSON(deepModel.parse(deepWithSiblings(size)).tree)),
+      json => deepModel.fromJSON(json),
+      100_000,
+      'fromJSON, 1,000 deep',
+    );
+    // Blocks of types not registered, written into the source of one opaque block.
+    expectLinearTime(
+      size =>
+        `{"format":"k-meleon/blocks","version":1,"blocks":[${'{"type":"acme/g","children":[{"type":"separator"},'.repeat(1000)}${JSON.stringify({ type: 'paragraph', value: 'x'.repeat(size * 10) })}${']}'.repeat(1000)}]}`,
+      json => deepModel.fromJSON(json),
+      100_000,
+      'fromJSON of blocks not registered, 1,000 deep',
+    );
+  });
+});
+
+describe('operations in linear time', () => {
+  const deepModel = nesting();
+  const parsed = (value: string) => deepModel.parse(value).tree;
+  const paragraphs = (size: number) => parsed('<!-- km:paragraph -->\na\n<!-- /km:paragraph -->\n'.repeat(size));
+
+  it.each<[string, (size: number) => BlockOperation[] | ((tree: BlockTree) => BlockOperation[]), (size: number) => BlockTree]>([
+    ['removes', () => tree => tree.blocks.map(block => ({ op: 'remove', id: block.id })), paragraphs],
+    ['removes, from the end', () => tree => [...tree.blocks].reverse().map(block => ({ op: 'remove', id: block.id })), paragraphs],
+    ['text set, from the end', () => tree => [...tree.blocks].reverse().map(block => ({ op: 'setText', id: block.id, value: 'z' })), paragraphs],
+    ['duplicates', () => tree => tree.blocks.map(block => ({ op: 'duplicate', id: block.id })), paragraphs],
+    [
+      'moves into groups',
+      () => tree =>
+        tree.blocks
+          .filter(block => block.type === 'paragraph')
+          .map((block, i) => ({ op: 'move', id: block.id, parent: tree.blocks[tree.blocks.length - 1 - (i % 100)].id, index: 0 })),
+      size => parsed(`${'<!-- km:paragraph -->\na\n<!-- /km:paragraph -->\n'.repeat(size)}${'<!-- km:group /-->'.repeat(100)}`),
+    ],
+  ])('applies a list of %s', (name, list, input) => {
+    expectLinearTime(
+      size => {
+        const tree = input(size);
+        const operations = list(size);
+        return { tree, operations: typeof operations === 'function' ? operations(tree) : operations };
+      },
+      ({ tree, operations }) => {
+        const result = deepModel.apply(tree, operations);
+        if (!result.ok) throw new Error(result.error.message);
+      },
+      20_000,
+      name,
+    );
+  });
+
+  it('undoes a list of removes', () => {
+    expectLinearTime(
+      size => {
+        const tree = paragraphs(size);
+        const result = deepModel.apply(
+          tree,
+          tree.blocks.map(block => ({ op: 'remove', id: block.id })),
+        );
+        if (!result.ok) throw new Error(result.error.message);
+        return result;
+      },
+      result => {
+        const undone = deepModel.apply(result.tree as BlockTree, result.inverse as BlockOperation[]);
+        if (!undone.ok) throw new Error(undone.error.message);
+      },
+      20_000,
+      'undo of removes',
+    );
+  });
+
+  it('lists where a block can move', () => {
+    expectLinearTime(
+      size => parsed(`<!-- km:paragraph -->x<!-- /km:paragraph -->${'<!-- km:group /-->'.repeat(size)}`),
+      tree => deepModel.moveTargets(tree, tree.blocks[0].id),
+      20_000,
+      'targets',
+    );
+    expectLinearTime(
+      size => parsed(`<!-- km:group -->${'<!-- km:separator /-->'.repeat(size)}<!-- /km:group -->${'<!-- km:group /-->'.repeat(size / 10)}`),
+      tree => deepModel.moveTargets(tree, tree.blocks[0].id),
+      20_000,
+      'targets of a large block',
+    );
+    expectLinearTime(
+      size => parsed(`<!-- km:acme/big -->${'y'.repeat(size * 50)}<!-- /km:acme/big -->${'<!-- km:group /-->'.repeat(size / 10)}`),
+      tree => deepModel.moveTargets(tree, tree.blocks[0].id),
+      20_000,
+      'targets of a large opaque block',
+    );
   });
 });
