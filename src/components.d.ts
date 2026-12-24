@@ -10,6 +10,8 @@ import { EditorEngine } from "./engine";
 export { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 export { EditorEngine } from "./engine";
 export namespace Components {
+    interface KmBlockBuilder {
+    }
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
      * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
@@ -202,6 +204,12 @@ export interface KmEditorCustomEvent<T> extends CustomEvent<T> {
     target: HTMLKmEditorElement;
 }
 declare global {
+    interface HTMLKmBlockBuilderElement extends Components.KmBlockBuilder, HTMLStencilElement {
+    }
+    var HTMLKmBlockBuilderElement: {
+        prototype: HTMLKmBlockBuilderElement;
+        new (): HTMLKmBlockBuilderElement;
+    };
     interface HTMLKmEditorElementEventMap {
         "kmInput": ValueChangeDetail;
         "kmChange": ValueChangeDetail;
@@ -253,11 +261,14 @@ declare global {
         new (): HTMLKmToolbarElement;
     };
     interface HTMLElementTagNameMap {
+        "km-block-builder": HTMLKmBlockBuilderElement;
         "km-editor": HTMLKmEditorElement;
         "km-toolbar": HTMLKmToolbarElement;
     }
 }
 declare namespace LocalJSX {
+    interface KmBlockBuilder {
+    }
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
      * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
@@ -442,6 +453,7 @@ declare namespace LocalJSX {
     }
 
     interface IntrinsicElements {
+        "km-block-builder": KmBlockBuilder;
         "km-editor": Omit<KmEditor, keyof KmEditorAttributes> & { [K in keyof KmEditor & keyof KmEditorAttributes]?: KmEditor[K] } & { [K in keyof KmEditor & keyof KmEditorAttributes as `attr:${K}`]?: KmEditorAttributes[K] } & { [K in keyof KmEditor & keyof KmEditorAttributes as `prop:${K}`]?: KmEditor[K] };
         "km-toolbar": Omit<KmToolbar, keyof KmToolbarAttributes> & { [K in keyof KmToolbar & keyof KmToolbarAttributes]?: KmToolbar[K] } & { [K in keyof KmToolbar & keyof KmToolbarAttributes as `attr:${K}`]?: KmToolbarAttributes[K] } & { [K in keyof KmToolbar & keyof KmToolbarAttributes as `prop:${K}`]?: KmToolbar[K] };
     }
@@ -450,6 +462,7 @@ export { LocalJSX as JSX };
 declare module "@stencil/core" {
     export namespace JSX {
         interface IntrinsicElements {
+            "km-block-builder": LocalJSX.IntrinsicElements["km-block-builder"] & JSXBase.HTMLAttributes<HTMLKmBlockBuilderElement>;
             /**
              * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
              * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.

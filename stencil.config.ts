@@ -13,6 +13,7 @@ export const config: Config = {
   // Stencil finds the components of the `dot-stash` collection through the `dot-stash/components/<tag>.js` imports only so.
   tsconfig: 'tsconfig.build.json',
   minifyJs: true,
+  excludeUnusedDependencies: true,
   extras: {
     appendChildSlotFix: true,
     cloneNodeFix: true,
