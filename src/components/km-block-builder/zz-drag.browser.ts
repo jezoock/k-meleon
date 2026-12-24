@@ -32,7 +32,7 @@ const watch = () => {
   };
 };
 
-it.each(Array.from({ length: 6 }, (_, index) => index))('top level %i', async () => {
+it.each(Array.from({ length: 40 }, (_, index) => index))('top level %i', async () => {
   const builder = await mountBuilder(`${p('One')}\n${p('Two')}\n${p('Three')}`);
   const spy = watch();
   const [first, , third] = itemsOf(rootList(builder));
@@ -50,7 +50,7 @@ it.each(Array.from({ length: 6 }, (_, index) => index))('top level %i', async ()
   expect(texts(builder)).toEqual(['Two', 'Three', 'One']);
 });
 
-it.each(Array.from({ length: 8 }, (_, index) => index))('nested %i', async () => {
+it.each(Array.from({ length: 60 }, (_, index) => index))('nested %i', async () => {
   const value = `<!-- km:columns -->\n<!-- km:column -->\n${p('A')}\n${p('B')}\n<!-- /km:column -->\n<!-- km:column -->\n${p('C')}\n<!-- /km:column -->\n<!-- /km:columns -->`;
   const builder = await mountBuilder(value);
   builder.style.width = '600px';
