@@ -81,7 +81,7 @@
   },
   "scripts": {
     "prebuild": "node scripts/build-css.mjs --cache",
-    "build": "stencil build --docs && npm run build:text-types && npm run build:blocks && npm run build:labels && npm run build:css",
+    "build": "stencil build --docs && node scripts/prune-components.mjs && npm run build:text-types && npm run build:blocks && npm run build:labels && npm run build:css",
     "build:blocks": "node scripts/build-blocks.mjs",
     "build:css": "node scripts/build-css.mjs",
     "build:labels": "node scripts/build-labels.mjs",
