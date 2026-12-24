@@ -1,0 +1,94 @@
+// The texts of the block builder: label keys resolved as the editor resolves its `labels` (the host's translations first,
+// then the English texts below). The keys start with `block` so that one table (`k-meleon/labels/fr`) translates the
+// builder, its editors and their toolbars without two meanings for one key. The labels of the block types are their names
+// (`paragraph`, `heading`), over the `label` of the type.
+
+import type { EditorLabels } from '../../core';
+import type { BlockType } from '../../core/blocks';
+import { resolveText } from '../km-toolbar/labels';
+import type { LabelTable } from '../km-toolbar/labels';
+
+/** The English texts of the builder. `{name}` stands for a value the builder gives (see each key). */
+export const BLOCK_BUILDER_LABELS = {
+  // The list of the blocks (its accessible name), and the instructions of each block (its description).
+  blockList: 'Blocks',
+  blockInstructions:
+    'Up and Down arrows go to the previous and next block. To move this block, press Space or Enter, then the arrow keys; press Space or Enter again to drop it, or Escape to cancel.',
+  // What the list of blocks tells while a block is moved with the keyboard or dragged: `{label}` is the block, `{index}` its
+  // position from 1, `{count}` the number of blocks of its list.
+  blockGrabbed: '{label} picked up, position {index} of {count}.',
+  blockMovedTo: '{label} moved to position {index} of {count}.',
+  blockDropped: '{label} dropped at position {index} of {count}.',
+  blockCancelled: '{label} back to position {index} of {count}.',
+  // The name of a block in the list: `{type}` the label of its type, `{text}` the start of its text.
+  blockWithText: '{type}: {text}',
+  // The block toolbar, and its actions.
+  blockToolbar: 'Block tools',
+  blockHandle: 'Drag to move',
+  blockMoveUp: 'Move up',
+  blockMoveDown: 'Move down',
+  blockMoveTo: 'Move to…',
+  blockDuplicate: 'Duplicate',
+  blockDelete: 'Delete',
+  blockTransform: 'Transform to…',
+  blockInsertAfter: 'Add a block after',
+  // The inserters ("+"): at the end of a list, before a block (`{label}`), at the end of a container (`{label}`).
+  blockInsert: 'Add a block',
+  blockInsertBefore: 'Add a block before {label}',
+  blockInsertIn: 'Add a block to {label}',
+  blockInsertNone: 'No block can go here',
+  // The targets of "Move to…": the top level, a numbered block (`{type} {index}`: "Column 2"), a block in another ("Column 2 of
+  // Columns 1"), and the menu when there is nowhere to go.
+  blockTopLevel: 'Top level',
+  blockNumbered: '{type} {index}',
+  blockIn: '{block} of {parent}',
+  blockNoTarget: 'Nowhere to move',
+  blockNoTransform: 'No other type',
+  // A block the builder cannot read: `{type}` is the name of its type.
+  blockUnknown: 'Unknown block “{type}”',
+  blockUnknownHint: 'This block cannot be edited here. It is kept as it is.',
+  // What the builder tells (a polite live region): `{label}` the block, `{target}` where it went, `{type}` its new type.
+  blockAdded: '{label} added.',
+  blockMoved: '{label} moved to {target}.',
+  blockMovedUp: '{label} moved up, position {index} of {count}.',
+  blockMovedDown: '{label} moved down, position {index} of {count}.',
+  blockDuplicated: '{label} duplicated.',
+  blockDeleted: '{label} deleted.',
+  blockTransformed: '{label} transformed to {type}.',
+  // The confirmation of a transform that loses content: `{type}` is the target type.
+  blockTransformTo: 'Transform to {type}',
+  blockTransformLoss: 'Transforming to {type} loses content:',
+  blockTransformConfirm: 'Transform',
+} as const satisfies Record<string, string>;
+
+/** A key of the builder's own texts. */
+export type BlockBuilderLabelKey = keyof typeof BLOCK_BUILDER_LABELS;
+
+/** Puts values in a template: `{name}` → `values.name`; a name without a value stays as it is. */
+export const formatText = (template: string, values: Readonly<Record<string, string | number>> = {}): string =>
+  template.replace(/\{([\w-]+)\}/g, (match, name: string) => (Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match));
+
+/** A text of the builder: the host's `labels` first, then the English text, with its values. */
+export const builderText = (labels: EditorLabels, key: BlockBuilderLabelKey, values?: Readonly<Record<string, string | number>>): string =>
+  formatText(resolveText([key], [labels as LabelTable, BLOCK_BUILDER_LABELS], BLOCK_BUILDER_LABELS[key]), values);
+
+/** The label of a block type: the host's text for its name (`paragraph`), else the `label` of the type, else its name. */
+export const typeLabel = (labels: EditorLabels, name: string, type: BlockType | undefined): string => resolveText([name], [labels as LabelTable], type?.label || name);
+
+/** The start of a text, on one line: what names a text block in the list (at most `max` characters, with an ellipsis). */
+export const excerpt = (text: string, max = 40): string => {
+  const line = text
+    .slice(0, max * 4)
+    .replace(/\s+/g, ' ')
+    .trim();
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+};
+
+/** The texts of the lists (`ds-sortable`'s `labels`) from the builder's. */
+export const sortableLabels = (labels: EditorLabels) => ({
+  instructions: builderText(labels, 'blockInstructions'),
+  grabbed: builderText(labels, 'blockGrabbed'),
+  moved: builderText(labels, 'blockMovedTo'),
+  dropped: builderText(labels, 'blockDropped'),
+  cancelled: builderText(labels, 'blockCancelled'),
+});

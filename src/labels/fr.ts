@@ -1,4 +1,4 @@
-// The French texts of the editor and of its toolbar (`k-meleon/labels/fr`): a label table the host gives to `labels`
+// The French texts of the editor, of its toolbar and of the block builder (`k-meleon/labels/fr`): a label table the host gives to `labels`
 // (`editor.labels = fr`). It covers the standard vocabulary, the editor's own messages and the built-in text types; a key that
 // is not here keeps its English text. An entry point of its own, so that an English application does not load it.
 //
@@ -110,6 +110,45 @@ export const fr = {
   printA4: 'A4',
   more: '(À SUIVRE)',
   continued: '(SUITE)',
+  // The block builder (km-block-builder).
+  blockList: 'Blocs de la page',
+  blockInstructions:
+    'Flèches haut et bas pour aller au bloc précédent ou suivant. Pour déplacer ce bloc, appuyez sur Espace ou Entrée, puis sur les flèches\u00a0; appuyez de nouveau sur Espace ou Entrée pour le déposer, ou sur Échap pour annuler.',
+  blockGrabbed: '{label} saisi, position {index} sur {count}.',
+  blockMovedTo: '{label} déplacé en position {index} sur {count}.',
+  blockDropped: '{label} déposé en position {index} sur {count}.',
+  blockCancelled: '{label} remis en position {index} sur {count}.',
+  blockWithText: '{type}\u00a0: {text}',
+  blockToolbar: 'Outils du bloc',
+  blockHandle: 'Glisser pour déplacer',
+  blockMoveUp: 'Monter',
+  blockMoveDown: 'Descendre',
+  blockMoveTo: 'Déplacer vers…',
+  blockDuplicate: 'Dupliquer',
+  blockDelete: 'Supprimer',
+  blockTransform: 'Transformer en…',
+  blockInsertAfter: 'Ajouter un bloc après',
+  blockInsert: 'Ajouter un bloc',
+  blockInsertBefore: 'Ajouter un bloc avant {label}',
+  blockInsertIn: 'Ajouter un bloc dans {label}',
+  blockInsertNone: 'Aucun bloc ne peut aller ici',
+  blockTopLevel: 'Premier niveau',
+  blockNumbered: '{type} {index}',
+  blockIn: '{block} de {parent}',
+  blockNoTarget: 'Nulle part où le déplacer',
+  blockNoTransform: 'Aucun autre type',
+  blockUnknown: 'Bloc inconnu «\u00a0{type}\u00a0»',
+  blockUnknownHint: 'Ce bloc ne peut pas être modifié ici. Il est gardé tel quel.',
+  blockAdded: '{label} ajouté.',
+  blockMoved: '{label} déplacé vers {target}.',
+  blockMovedUp: '{label} monté, position {index} sur {count}.',
+  blockMovedDown: '{label} descendu, position {index} sur {count}.',
+  blockDuplicated: '{label} dupliqué.',
+  blockDeleted: '{label} supprimé.',
+  blockTransformed: '{label} transformé en {type}.',
+  blockTransformTo: 'Transformer en {type}',
+  blockTransformLoss: 'La transformation en {type} perd du contenu\u00a0:',
+  blockTransformConfirm: 'Transformer',
 } satisfies EditorLabels;
 
 export default fr;

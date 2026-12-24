@@ -7,6 +7,8 @@ declare module 'vitest/browser' {
   interface BrowserCommands {
     /** The node of an element in the accessibility tree of Chromium (CDP), `null` when it is not in the tree. */
     accessibleNode: (selector: string) => Promise<AccessibleNode | null>;
+    /** The mouse of Playwright: moved to a point of the page of the tests (in its CSS pixels), pressed, released. */
+    mouse: (action: 'move' | 'down' | 'up', x?: number, y?: number) => Promise<void>;
   }
 }
 
@@ -36,6 +38,13 @@ export const clipboardEvent = (type: 'copy' | 'cut' | 'paste', clipboardData: Da
   // event gets an empty `DataTransfer` of its own. The one of the test replaces it, as a property of the event.
   if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
   return event;
+};
+
+/** The mouse, step by step: moved to a point of the viewport (in 4 steps), pressed, released (a drag with a pointer). */
+export const mouse = {
+  move: (x: number, y: number) => commands.mouse('move', x, y),
+  down: () => commands.mouse('down'),
+  up: () => commands.mouse('up'),
 };
 
 /** A component element: the method the Stencil runtime adds to it. */

@@ -13,6 +13,9 @@ export const config: Config = {
   // Stencil finds the components of the `dot-stash` collection through the `dot-stash/components/<tag>.js` imports only so.
   tsconfig: 'tsconfig.build.json',
   minifyJs: true,
+  // km-block-builder uses ds-sortable of dot-stash (a collection): the lazy build defines that one only, not every component of
+  // the collection. The output for custom elements still writes them all; scripts/prune-components.mjs removes them.
+  excludeUnusedDependencies: true,
   extras: {
     appendChildSlotFix: true,
     cloneNodeFix: true,

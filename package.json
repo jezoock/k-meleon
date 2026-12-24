@@ -81,7 +81,7 @@
   },
   "scripts": {
     "prebuild": "node scripts/build-css.mjs --cache",
-    "build": "stencil build --docs && npm run build:text-types && npm run build:blocks && npm run build:labels && npm run build:css",
+    "build": "stencil build --docs && node scripts/prune-components.mjs && npm run build:text-types && npm run build:blocks && npm run build:labels && npm run build:css",
     "build:blocks": "node scripts/build-blocks.mjs",
     "build:css": "node scripts/build-css.mjs",
     "build:labels": "node scripts/build-labels.mjs",
@@ -131,7 +131,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "dot-stash": "https://github.com/jezoock/dot-stash/releases/download/v0.4.0/dot-stash-0.4.0.tgz",
+    "dot-stash": "https://github.com/jezoock/dot-stash/releases/download/v0.6.0/dot-stash-0.6.0.tgz",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-history": "^1.5.3",
     "prosemirror-inputrules": "^1.7.0",

@@ -520,6 +520,10 @@ Type: `Promise<boolean>`
 
 ## Dependencies
 
+### Used by
+
+ - [km-block-builder](../km-block-builder)
+
 ### Depends on
 
 - [km-toolbar](../km-toolbar)
@@ -528,6 +532,7 @@ Type: `Promise<boolean>`
 ```mermaid
 graph TD;
   km-editor --> km-toolbar
+  km-block-builder --> km-editor
   style km-editor fill:#f9f,stroke:#333,stroke-width:4px
 ```
 

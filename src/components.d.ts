@@ -5,11 +5,87 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
-import { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { BlockDocumentJson } from "./core/blocks";
 import { EditorEngine } from "./engine";
-export { CommandArgs, CommandId, CommandState, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { BlockDocumentJson } from "./core/blocks";
 export { EditorEngine } from "./engine";
 export namespace Components {
+    /**
+     * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
+     * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+     * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+     * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
+     * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
+     * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
+     */
+    interface KmBlockBuilder {
+        /**
+          * Whether the builder is valid; an invalid builder gets an `invalid` event.
+         */
+        "checkValidity": () => Promise<boolean>;
+        /**
+          * The user cannot change nor edit the blocks (disabled editors), and the value is not submitted. A disabled `<fieldset>` around it disables it too.
+         */
+        "disabled": boolean;
+        /**
+          * The content as JSON: `{ format: 'k-meleon/blocks', version: 1, blocks }` (docs/blocks.md, "The JSON form"), without ids.
+         */
+        "getDocument": () => Promise<BlockDocumentJson>;
+        /**
+          * The accessible name of the list of blocks. Default: the text `blockList` of `labels` ("Blocks").
+         */
+        "label": string;
+        /**
+          * The texts of the builder, of its editors and of their toolbars, to translate them: an object or a JSON string. The keys of the builder start with `block` (`blockMoveUp`: "Move up"; see the readme); the label of a block type is the text of its name (`paragraph`); the other keys are those of `<km-editor>`. `k-meleon/labels/fr` has them all in French.
+          * @default {}
+         */
+        "labels": EditorLabels | string;
+        /**
+          * The name of the field in the form data: the form data gets `value` under it (a builder without a name submits nothing).
+         */
+        "name": string;
+        /**
+          * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
+         */
+        "readonly": boolean;
+        /**
+          * As `checkValidity()`, and the browser shows the message of an invalid builder.
+         */
+        "reportValidity": () => Promise<boolean>;
+        /**
+          * The builder must have content for its form to be submitted (`valueMissing`): a block that is not an empty text block.
+         */
+        "required": boolean;
+        /**
+          * Replaces the content with a document of the JSON form (an object or its text), without `kmInput`: `value` is then the document written in the string format. Resolves with what could not be kept as it was (also reported with `kmError`, `content-dropped`); rejects with a `TypeError`, changing nothing, for what is not a document of this format and version.
+         */
+        "setDocument": (document: BlockDocumentJson | string) => Promise<ContentLoss[]>;
+        /**
+          * Focuses the selected block, else the first one (the editor of a text block), else the "+" at the end.
+         */
+        "setFocus": () => Promise<void>;
+        /**
+          * The message of an invalid builder (read-only): `labels.valueMissing`, else the browser's own.
+          * @readonly
+         */
+        "validationMessage": string;
+        /**
+          * The validity of the builder, as the `validity` of a native control (read-only; once the component is loaded).
+          * @readonly
+         */
+        "validity": ValidityState;
+        /**
+          * The content: each block between comment delimiters (`<!-- km:paragraph -->…<!-- /km:paragraph -->`, docs/blocks.md); a string without delimiters is one paragraph holding all of it. It is the string it was set to until the user changes the blocks, then the blocks written in the canonical form of the format (written when read): loading a value never makes a form dirty. Setting it replaces the blocks without `kmInput`; setting the value it already has does nothing. What could not be read as it was (an attribute refused for its default) is reported with `kmError` (`content-dropped`). Default: the empty string (no block).
+         */
+        "value": string;
+        /**
+          * Whether the form validates the builder (read-only): not while it is disabled or `readonly`.
+          * @readonly
+         */
+        "willValidate": boolean;
+    }
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
      * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
@@ -197,11 +273,45 @@ export namespace Components {
         "mobileWidth": number;
     }
 }
+export interface KmBlockBuilderCustomEvent<T> extends CustomEvent<T> {
+    detail: T;
+    target: HTMLKmBlockBuilderElement;
+}
 export interface KmEditorCustomEvent<T> extends CustomEvent<T> {
     detail: T;
     target: HTMLKmEditorElement;
 }
 declare global {
+    interface HTMLKmBlockBuilderElementEventMap {
+        "kmInput": ValueChangeDetail;
+        "kmChange": ValueChangeDetail;
+        "kmFocus": void;
+        "kmBlur": void;
+        "kmError": EditorErrorDetail;
+        "kmPrompt": PromptDetail;
+    }
+    /**
+     * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
+     * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+     * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+     * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
+     * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
+     * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
+     */
+    interface HTMLKmBlockBuilderElement extends Components.KmBlockBuilder, HTMLStencilElement {
+        addEventListener<K extends keyof HTMLKmBlockBuilderElementEventMap>(type: K, listener: (this: HTMLKmBlockBuilderElement, ev: KmBlockBuilderCustomEvent<HTMLKmBlockBuilderElementEventMap[K]>) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLKmBlockBuilderElementEventMap>(type: K, listener: (this: HTMLKmBlockBuilderElement, ev: KmBlockBuilderCustomEvent<HTMLKmBlockBuilderElementEventMap[K]>) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof DocumentEventMap>(type: K, listener: (this: Document, ev: DocumentEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
+    var HTMLKmBlockBuilderElement: {
+        prototype: HTMLKmBlockBuilderElement;
+        new (): HTMLKmBlockBuilderElement;
+    };
     interface HTMLKmEditorElementEventMap {
         "kmInput": ValueChangeDetail;
         "kmChange": ValueChangeDetail;
@@ -253,11 +363,94 @@ declare global {
         new (): HTMLKmToolbarElement;
     };
     interface HTMLElementTagNameMap {
+        "km-block-builder": HTMLKmBlockBuilderElement;
         "km-editor": HTMLKmEditorElement;
         "km-toolbar": HTMLKmToolbarElement;
     }
 }
 declare namespace LocalJSX {
+    /**
+     * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
+     * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+     * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+     * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
+     * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
+     * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
+     */
+    interface KmBlockBuilder {
+        /**
+          * The user cannot change nor edit the blocks (disabled editors), and the value is not submitted. A disabled `<fieldset>` around it disables it too.
+         */
+        "disabled"?: boolean;
+        /**
+          * The `id` of a `<form>` element to associate this element with.
+         */
+        "form"?: string;
+        /**
+          * The accessible name of the list of blocks. Default: the text `blockList` of `labels` ("Blocks").
+         */
+        "label"?: string;
+        /**
+          * The texts of the builder, of its editors and of their toolbars, to translate them: an object or a JSON string. The keys of the builder start with `block` (`blockMoveUp`: "Move up"; see the readme); the label of a block type is the text of its name (`paragraph`); the other keys are those of `<km-editor>`. `k-meleon/labels/fr` has them all in French.
+          * @default {}
+         */
+        "labels"?: EditorLabels | string;
+        /**
+          * The name of the field in the form data: the form data gets `value` under it (a builder without a name submits nothing).
+         */
+        "name"?: string;
+        /**
+          * The focus left the builder.
+         */
+        "onKmBlur"?: (event: KmBlockBuilderCustomEvent<void>) => void;
+        /**
+          * The focus left the builder with a value different from the one it had when the focus came (a change without the focus: at once).
+         */
+        "onKmChange"?: (event: KmBlockBuilderCustomEvent<ValueChangeDetail>) => void;
+        /**
+          * What the builder could not keep as it was: `content-dropped`, with the losses in `cause` (`ContentLoss[]`), when a value or a document was read (an attribute refused for its default, blocks past a bound). The `kmError` of the editors of the blocks bubble through the builder as they are (their `target` is the editor).
+         */
+        "onKmError"?: (event: KmBlockBuilderCustomEvent<EditorErrorDetail>) => void;
+        /**
+          * The focus came into the builder (a block, an editor, a toolbar).
+         */
+        "onKmFocus"?: (event: KmBlockBuilderCustomEvent<void>) => void;
+        /**
+          * Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read.
+         */
+        "onKmInput"?: (event: KmBlockBuilderCustomEvent<ValueChangeDetail>) => void;
+        /**
+          * A transform that loses content asks the user first: `detail.command` is `transform`, `detail.conversion` lists what is lost (its `report` names the block types), `apply()` transforms, `cancel()` does not. Cancelable: without `preventDefault()` the builder shows its own dialog; with it, the host shows its own and answers through `detail`, once. The `kmPrompt` of the editors of the blocks (the link dialog) bubble through the builder as they are.
+         */
+        "onKmPrompt"?: (event: KmBlockBuilderCustomEvent<PromptDetail>) => void;
+        /**
+          * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
+         */
+        "readonly"?: boolean;
+        /**
+          * The builder must have content for its form to be submitted (`valueMissing`): a block that is not an empty text block.
+         */
+        "required"?: boolean;
+        /**
+          * The message of an invalid builder (read-only): `labels.valueMissing`, else the browser's own.
+          * @readonly
+         */
+        "validationMessage"?: string;
+        /**
+          * The validity of the builder, as the `validity` of a native control (read-only; once the component is loaded).
+          * @readonly
+         */
+        "validity"?: ValidityState;
+        /**
+          * The content: each block between comment delimiters (`<!-- km:paragraph -->…<!-- /km:paragraph -->`, docs/blocks.md); a string without delimiters is one paragraph holding all of it. It is the string it was set to until the user changes the blocks, then the blocks written in the canonical form of the format (written when read): loading a value never makes a form dirty. Setting it replaces the blocks without `kmInput`; setting the value it already has does nothing. What could not be read as it was (an attribute refused for its default) is reported with `kmError` (`content-dropped`). Default: the empty string (no block).
+         */
+        "value"?: string;
+        /**
+          * Whether the form validates the builder (read-only): not while it is disabled or `readonly`.
+          * @readonly
+         */
+        "willValidate"?: boolean;
+    }
     /**
      * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
      * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.
@@ -417,6 +610,17 @@ declare namespace LocalJSX {
         "mobileWidth"?: number;
     }
 
+    interface KmBlockBuilderAttributes {
+        "value": string;
+        "name": string;
+        "readonly": boolean;
+        "disabled": boolean;
+        "required": boolean;
+        "label": string;
+        "labels": EditorLabels | string;
+        "validationMessage": string;
+        "willValidate": boolean;
+    }
     interface KmEditorAttributes {
         "value": string;
         "type": TextTypeName;
@@ -442,6 +646,7 @@ declare namespace LocalJSX {
     }
 
     interface IntrinsicElements {
+        "km-block-builder": Omit<KmBlockBuilder, keyof KmBlockBuilderAttributes> & { [K in keyof KmBlockBuilder & keyof KmBlockBuilderAttributes]?: KmBlockBuilder[K] } & { [K in keyof KmBlockBuilder & keyof KmBlockBuilderAttributes as `attr:${K}`]?: KmBlockBuilderAttributes[K] } & { [K in keyof KmBlockBuilder & keyof KmBlockBuilderAttributes as `prop:${K}`]?: KmBlockBuilder[K] };
         "km-editor": Omit<KmEditor, keyof KmEditorAttributes> & { [K in keyof KmEditor & keyof KmEditorAttributes]?: KmEditor[K] } & { [K in keyof KmEditor & keyof KmEditorAttributes as `attr:${K}`]?: KmEditorAttributes[K] } & { [K in keyof KmEditor & keyof KmEditorAttributes as `prop:${K}`]?: KmEditor[K] };
         "km-toolbar": Omit<KmToolbar, keyof KmToolbarAttributes> & { [K in keyof KmToolbar & keyof KmToolbarAttributes]?: KmToolbar[K] } & { [K in keyof KmToolbar & keyof KmToolbarAttributes as `attr:${K}`]?: KmToolbarAttributes[K] } & { [K in keyof KmToolbar & keyof KmToolbarAttributes as `prop:${K}`]?: KmToolbar[K] };
     }
@@ -450,6 +655,15 @@ export { LocalJSX as JSX };
 declare module "@stencil/core" {
     export namespace JSX {
         interface IntrinsicElements {
+            /**
+             * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
+             * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+             * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+             * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
+             * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
+             * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
+             */
+            "km-block-builder": LocalJSX.IntrinsicElements["km-block-builder"] & JSXBase.HTMLAttributes<HTMLKmBlockBuilderElement>;
             /**
              * A text editor, for plain text and, as plugins, other kinds of text (text types). Its content is `value`, a string in
              * the syntax of its text type (`plain`: the text, one paragraph per line); `getDocument()` gives it as JSON.

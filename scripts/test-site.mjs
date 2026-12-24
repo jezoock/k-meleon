@@ -1,7 +1,7 @@
 // Smoke test of the website (npm run test:site, after npm run build:site): serves site/dist as a static host would, under a
 // sub-path (/k-meleon/, like GitHub Pages), and opens it in Chromium. It checks that the playground upgrades <km-editor>, that
-// typing changes the value panel and the log, that the states and the form work, that the landing page and the published
-// examples load, and that no console error, page error or failed request appears.
+// typing changes the value panel and the log, that the states and the form work, that the block builder page works, that the
+// landing page and the published examples load, and that no console error, page error or failed request appears.
 //
 //   node scripts/test-site.mjs [--dir site/dist]
 //
@@ -155,6 +155,25 @@ describe('website', () => {
     await page.click('#form button[type=submit]');
     assert.match(await page.locator('#submitted').textContent(), /"message": "Hello form"/);
 
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
+  it('the block builder page draws its blocks, follows a move of the toolbar and the controls, and logs no error', async () => {
+    const { page, problems, close } = await open('blocks/');
+    await page.waitForFunction(() => document.querySelectorAll('#builder km-editor .km-editor__content').length === 4);
+    // The registered types, and the unknown one shown as text.
+    assert.equal(await page.locator('#builder .km-block-builder__block[data-type="column"]').count(), 2);
+    assert.match(await page.locator('#builder .km-block-builder__opaque-title').textContent(), /acme\/gallery/);
+    assert.match(await page.locator('#value').textContent(), /^<!-- km:heading \{"level":1\} -->/);
+    // A move with the toolbar of the first block changes the value panel and the log.
+    await page.locator('#builder > ds-sortable > .km-block-builder__block').first().focus();
+    await page.locator('#builder [data-action="moveDown"]').click();
+    assert.match(await page.locator('#value').textContent(), /^<!-- km:paragraph -->/);
+    assert.match(await page.locator('#log li').first().textContent(), /^kmInput/);
+    // The French texts.
+    await page.check('#french');
+    await page.waitForFunction(() => document.querySelector('#builder [data-action="moveDown"]')?.getAttribute('aria-label') === 'Descendre');
     assert.deepEqual(problems, []);
     await close();
   });

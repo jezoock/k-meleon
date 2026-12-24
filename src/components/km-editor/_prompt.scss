@@ -1,0 +1,91 @@
+// The dialog of the prompts (the link dialog, the confirmation of a conversion or of a transform), shared by km-editor and
+// km-block-builder: each loads it with its own stylesheet, so that the dialog has its structure whichever loads first.
+
+// The prompt of a command (the link dialog): fixed, placed by the component near the selection and inside the visual viewport
+// (its `left`, `top` and `width`). Fields and buttons are touch targets of 44 pixels. The look is the theme's.
+.km-prompt {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: var(--km-prompt-z-index, 1100);
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--km-prompt-gap, 0.75rem);
+  max-inline-size: 100vw;
+  max-block-size: 100dvh;
+  padding: var(--km-prompt-padding, 0.75rem);
+  overflow-y: auto;
+  font: inherit;
+}
+
+.km-prompt__field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.km-prompt__label {
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+.km-prompt__input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--km-prompt-touch-size, 44px);
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+}
+
+.km-prompt__error {
+  margin: 0;
+  font-size: 0.875em;
+}
+
+.km-prompt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.km-prompt__button {
+  box-sizing: border-box;
+  min-inline-size: var(--km-prompt-touch-size, 44px);
+  min-block-size: var(--km-prompt-touch-size, 44px);
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.km-prompt__button--remove {
+  margin-inline-end: auto;
+}
+
+// The confirmation of a conversion: what is lost, one line each, with how many.
+.km-prompt__conversion {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.km-prompt__message {
+  margin: 0;
+}
+
+.km-prompt__losses {
+  display: grid;
+  gap: 0.25rem;
+  max-block-size: 12rem;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.km-prompt__count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+
+  &::after {
+    content: ' \00d7';
+  }
+}

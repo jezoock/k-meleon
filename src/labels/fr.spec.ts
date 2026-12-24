@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fr } from './fr';
 import { BUILT_IN_TYPES } from '../built-in-types';
 import { DEFAULT_LABELS } from '../components/km-editor/form';
+import { BLOCK_BUILDER_LABELS } from '../components/km-block-builder/labels';
 import { STANDARD_LABELS } from '../components/km-toolbar/labels';
 import type { TextType } from '../core';
 import { plain } from '../types/plain';
@@ -31,13 +32,13 @@ const builtInTypes = async (): Promise<TextType[]> => [plain, ...(await Promise.
 const placeholders = (text: string) => (text.match(/\{[\w-]+\}/g) ?? []).sort();
 
 describe('the French label table', () => {
-  it('has a text for every key of the standard vocabulary, of the editor and of the built-in types', async () => {
-    const keys = [...Object.keys(STANDARD_LABELS), ...Object.keys(DEFAULT_LABELS), ...(await builtInTypes()).flatMap(keysOf)];
+  it('has a text for every key of the standard vocabulary, of the editor, of the block builder and of the built-in types', async () => {
+    const keys = [...Object.keys(STANDARD_LABELS), ...Object.keys(BLOCK_BUILDER_LABELS), ...Object.keys(DEFAULT_LABELS), ...(await builtInTypes()).flatMap(keysOf)];
     expect([...new Set(keys)].filter(key => !french[key]?.trim())).toEqual([]);
   });
 
   it('keeps the placeholders of the English texts', async () => {
-    const tables = [STANDARD_LABELS, ...(await builtInTypes()).map(type => type.labels ?? {})];
+    const tables = [STANDARD_LABELS, BLOCK_BUILDER_LABELS, ...(await builtInTypes()).map(type => type.labels ?? {})];
     for (const table of tables) {
       for (const [key, english] of Object.entries(table)) expect(placeholders(french[key] ?? ''), key).toEqual(placeholders(english ?? ''));
     }
