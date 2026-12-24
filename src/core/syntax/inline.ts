@@ -14,6 +14,7 @@ import type { Attrs, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledDelimiterRule, CompiledSyntax, CompiledTemplateAtomRule, CompiledTemplateMarkRule, EmphasisChar } from './compile';
 import type { BlockInfo, Draft } from './model';
 import { MAX_URL_LENGTH } from '../url';
+import { readScope } from './templates';
 import type { CompiledTemplate } from './templates';
 import { BLANKS, leadingWhitespace, trailingWhitespace, trimEnd as stripEnd, trimStart as stripStart } from './trim';
 
@@ -161,8 +162,13 @@ interface OpenerTok extends Tok {
 }
 type AnyTok = TextTok | AtomTok | RawTok | BoundaryTok | RunTok | OpenerTok;
 
-/** Reads the inline content of a textblock: drafts of text and atoms, with their marks (outermost first). */
-export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => {
+/**
+ * Reads the inline content of a textblock: drafts of text and atoms, with their marks (outermost first). It is a read of its
+ * own (`readScope()`): what its templates keep of the source, and their budget, are its own.
+ */
+export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => readScope(() => readInlineSource(syntax, block, source), true);
+
+const readInlineSource = (syntax: CompiledSyntax, block: BlockInfo, source: string): Draft[] => {
   const { model, whitespace } = syntax;
   if (block.code) return source ? [{ type: 'text', text: syntax.escapes.raw.read(source) }] : [];
   // Spaces and tabs at the start of a line, at the end of the content, and a single one before a line end, are not content.
