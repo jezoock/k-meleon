@@ -2,7 +2,7 @@ import { AttachInternals, Component, Element, Event, EventEmitter, Host, Listen,
 // The lists of blocks are ds-sortable of dot-stash (drag and drop, keyboard moves and their announcements), built with k-meleon.
 import 'dot-stash/components/ds-sortable.js';
 import type { ContentLoss, EditorErrorDetail, EditorLabels, PromptDetail, ValueChangeDetail } from '../../core';
-import { createBlockModel, getBlockTypeRegistry } from '../../core/blocks';
+import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, ContainerBlock, TextBlock } from '../../core/blocks';
 import type { AttrSpec } from '../../core/schema';
 import { getDefaultRegistry } from '../../default-registry';
@@ -26,7 +26,8 @@ import type { LabelTable } from '../km-toolbar/labels';
 import { placeMenu } from '../km-toolbar/placement';
 import { formatShortcut, isApplePlatform, toAriaKeyShortcut } from '../km-toolbar/shortcuts';
 import { backspacePlan, createFrom, enterPlan } from './across';
-import { registerBuiltInBlockTypes } from './block-types';
+import { behaviorOf } from './behaviors';
+import { columnCountOperations, columnsOf, removeColumnOperations } from './columns';
 import { BlockDocument } from './document';
 import type { HistoryFocus } from './document';
 import { caretEdge, restoreOrder } from './dom';
@@ -34,13 +35,15 @@ import { blockKeyStep, editorKeyAction, historyKey, isPlainKey, isToolbarShortcu
 import { builderText, excerpt, sortableLabels, typeLabel } from './labels';
 import type { BlockBuilderLabelKey } from './labels';
 import { blockRenderer } from './renderers';
-import type { BlockRenderContext, BlockRenderResult } from './renderers';
+import type { BlockFileActions, BlockRenderContext, BlockRenderResult } from './renderers';
 import { readSetting, settingFields } from './settings';
 import type { SettingField } from './settings';
 import { renderSettingsPanel } from './settings-panel';
 import { filterSlash, slashQuery, slashTypes } from './slash';
-import { blockInOrder, indexTree, insertableTypes, isFull, moveTargetsOf, neighbourOf, placeName, transformOptions } from './structure';
-import type { Naming, TransformOption } from './structure';
+import { blockInOrder, indexTree, insertableTypes, isFull, moveTargetsOf, neighbourOf, offeredTypes, parseNames, placeName, transformOptions } from './structure';
+import type { Naming, Offered, TransformOption } from './structure';
+import { Uploads, isImageFile, uploadedAttrs } from './upload';
+import type { BlockUpload } from './upload';
 
 /** The custom state of a builder whose invalid state the user should see (`:state(user-invalid)`). */
 const USER_INVALID_STATE = 'user-invalid';
@@ -52,6 +55,9 @@ const BLOCK_CLASS = 'km-block-builder__block';
 const SIDE_PANEL_WIDTH = 640;
 
 let nextId = 0;
+
+/** The field of the settings of `columns` that says how many columns it has: not an attribute. */
+const COLUMN_COUNT = '@columns';
 
 /** Where the focus goes once the builder is drawn: a block, its editor, a button of its toolbar, or an inserter (`parent`: '' at the top level). */
 type FocusTarget =
@@ -108,10 +114,10 @@ interface OrderChange {
 /** Whether an event target is an element (`Element` is Stencil's decorator here). */
 const isElement = (target: EventTarget | null): target is HTMLElement => !!target && (target as Node).nodeType === 1;
 
-/** The model of a builder: the block types of the page, with the builder's own (`paragraph`) where the page has none. */
+/** The model of a builder: the block types of the page, with the base types where the page has none of their names. */
 const builderModel = (): BlockModel => {
   const registry = getBlockTypeRegistry();
-  registerBuiltInBlockTypes(registry);
+  registerBaseBlockTypes(registry);
   return createBlockModel({ registry });
 };
 
@@ -120,7 +126,7 @@ const isTextField = (element: Element): boolean => element.localName === 'textar
 
 /**
  * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
- * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+ * blocks of the block types of the page and the base ones: headings, lists, quotes, code, images, separators, columns), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
  * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
  * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
  * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
@@ -190,6 +196,22 @@ export class KmBlockBuilder {
    */
   @Prop() labels: EditorLabels | string = {};
 
+  /**
+   * The block types the builder offers in "+", "/" and "Transform to…": a list of names, or the names separated by spaces
+   * (`allowed-blocks="paragraph heading image"`). The types that only go in one of them come with it (`list-item` with `list`,
+   * `column` with `columns`). Default: every registered type. The blocks a value already has are kept and edited whatever
+   * their type.
+   */
+  @Prop() allowedBlocks?: readonly string[] | string;
+
+  /**
+   * The upload of the host, for the files the user picks, drops or pastes into an image: it stores the file and resolves
+   * with the URL it is served at (or `{ url, alt, width, height }`); `signal` is aborted when the upload is cancelled or no
+   * longer wanted. Only a URL `isSafeUrl()` accepts is kept, never a `data:` or `blob:` one. Without it, an image takes a
+   * URL only.
+   */
+  @Prop() upload?: BlockUpload;
+
   /** Whether there is a change to undo (read-only; `kmHistoryChange` says when it changes). */
   @Prop() get canUndo(): boolean {
     return this.doc.canUndo;
@@ -239,6 +261,8 @@ export class KmBlockBuilder {
   @State() touch = false;
   /** The builder is wide enough for the settings panel beside the blocks. */
   @State() wide = false;
+  /** The builder is narrow: columns are one under the other. */
+  @State() narrow = false;
   /** The focus is in the builder. */
   @State() inSession = false;
   /** The "/" menu, if open. */
@@ -282,8 +306,15 @@ export class KmBlockBuilder {
   private slashOwner: HTMLElement | undefined;
   /** The block whose text type is being converted by its editor. */
   private converting: string | undefined;
-  /** Where the settings panel takes the focus once it is drawn. */
-  private focusSettings = false;
+  /** Where the settings panel takes the focus once it is drawn: a field, or its first (`''`). */
+  private focusSettings: string | undefined;
+  /** The uploads of images, by block: no part of the tree nor of its history. */
+  private readonly uploads = new Uploads(() => {
+    this.drawPending = true;
+    this.revision++;
+  });
+  /** The image block the file field is picking for. */
+  private picking: string | undefined;
   /** How many undos and redos were made: the fields of the settings panel are drawn anew after each. */
   private epoch = 0;
   private pointerQuery: MediaQueryList | undefined;
@@ -339,7 +370,10 @@ export class KmBlockBuilder {
   private measure = () => {
     this.touch = !!this.pointerQuery?.matches;
     const width = this.hostContainer.getBoundingClientRect().width;
-    if (width > 0) this.wide = width >= SIDE_PANEL_WIDTH;
+    if (width > 0) {
+      this.wide = width >= SIDE_PANEL_WIDTH;
+      this.narrow = !this.wide;
+    }
   };
 
   componentWillLoad() {
@@ -388,6 +422,13 @@ export class KmBlockBuilder {
     this.menu = undefined;
     this.slash = undefined;
     this.pendingPrompt?.dismiss();
+    this.uploads.clear();
+  }
+
+  @Watch('allowedBlocks')
+  allowedBlocksWatcher() {
+    this.menu = undefined;
+    this.closeSlash();
   }
 
   //#endregion
@@ -413,6 +454,7 @@ export class KmBlockBuilder {
     this.settingsErrors = {};
     this.epoch++;
     this.pendingPrompt?.dismiss();
+    this.uploads.clear();
     if (this.selectedId && !indexTree(this.doc.tree).places.has(this.selectedId)) this.selectedId = undefined;
     this.revision++;
     // A value from code is the one the focus session compares with from now on.
@@ -451,6 +493,8 @@ export class KmBlockBuilder {
     focus: FocusTarget | undefined,
     announcement?: string,
     history: { undo?: HistoryFocus; redo?: HistoryFocus } = {},
+    // A change the user did not just make (the answer of an upload): what is open and where the focus is are left as they are.
+    quiet = false,
   ): boolean {
     const before = this.doc.tree;
     const target = this.historyFocusOf(focus);
@@ -460,11 +504,14 @@ export class KmBlockBuilder {
       return false;
     }
     if (result.tree === before) return false;
-    this.menu = undefined;
-    this.closeSlash();
+    if (!quiet) {
+      this.menu = undefined;
+      this.closeSlash();
+    }
     this.pendingSync ??= { before };
     this.pendingSync.focus = history.redo;
-    this.pendingFocus = focus;
+    if (!quiet || focus) this.pendingFocus = focus;
+    this.pruneUploads();
     this.drawPending = true;
     this.revision++;
     if (announcement) this.announce(announcement);
@@ -530,6 +577,7 @@ export class KmBlockBuilder {
     if (id !== undefined) this.selectedId = id;
     else if (this.selectedId !== undefined && !places.has(this.selectedId)) this.selectedId = undefined;
     if (target && (focus === 'move' || (focus === 'session' && this.focusSession))) this.pendingFocus = target;
+    this.pruneUploads();
     this.drawPending = true;
     this.revision++;
     const key = direction === 'undo' ? 'blockUndone' : 'blockRedone';
@@ -644,6 +692,7 @@ export class KmBlockBuilder {
       this.menu = undefined;
       this.closeSlash();
       this.settingsOpen = false;
+      this.uploads.clear();
       // A prompt open (the builder's or the host's) is not the user's to answer any more, and a block picked up is put back.
       this.pendingPrompt?.dismiss();
       this.cancelPickUps();
@@ -703,6 +752,11 @@ export class KmBlockBuilder {
 
   private text(key: BlockBuilderLabelKey, values?: Readonly<Record<string, string | number>>): string {
     return builderText(this.labelTable(), key, values);
+  }
+
+  /** The block types the menus offer (`allowedBlocks`). */
+  private offered(): Offered {
+    return offeredTypes(this.doc.model, parseNames(this.allowedBlocks));
   }
 
   private typeName(name: string): string {
@@ -1081,12 +1135,12 @@ export class KmBlockBuilder {
     if (!caret) return false;
     const here: HistoryFocus = { kind: 'editor', id, selection: caret.selection };
     if (key === 'Enter') {
-      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret);
+      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret, this.offered());
       if (!plan) return false;
       const target: FocusTarget = { kind: 'editor', id: plan.block.id, at: 'start' };
       return this.act(plan.operation, target, this.text('blockAdded', { label: this.typeName(plan.block.type) }), { undo: here, redo: { kind: 'editor', id: plan.block.id } });
     }
-    const plan = backspacePlan(this.doc.model, this.doc.tree, id, caret);
+    const plan = backspacePlan(this.doc.model, this.doc.tree, id, caret, this.offered());
     if (!plan) return false;
     const toEnd = (block: Block): FocusTarget => (block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'end' } : { kind: 'block', id: block.id });
     if (plan.kind === 'move') {
@@ -1094,6 +1148,12 @@ export class KmBlockBuilder {
       return true;
     }
     const block = indexTree(this.doc.tree).places.get(id)?.block as Block;
+    if (plan.kind === 'unwrap') {
+      const container = indexTree(this.doc.tree).places.get(id)?.parent as ContainerBlock;
+      const label = this.text('blockTransformed', { label: this.blockName(container), type: this.typeName(plan.block.type) });
+      this.act(plan.operation, { kind: 'editor', id: plan.block.id, at: 'start' }, label, { undo: here, redo: { kind: 'editor', id: plan.block.id } });
+      return true;
+    }
     if (plan.kind === 'delete') {
       const target = toEnd(plan.previous);
       this.act(plan.operation, target, this.text('blockDeleted', { label: this.blockName(block) }), { undo: here });
@@ -1147,6 +1207,11 @@ export class KmBlockBuilder {
       event.preventDefault();
       const next = blockInOrder(this.doc.tree, id, step);
       if (next !== undefined) this.focusTarget({ kind: 'block', id: next });
+      return;
+    }
+    if (target.classList.contains('km-block-builder__action') && event.key === 'Escape') {
+      event.preventDefault();
+      this.focusTarget({ kind: 'block', id });
       return;
     }
     if (target.classList.contains('km-editor__content') && this.editorOf(id)?.contains(target)) {
@@ -1241,6 +1306,12 @@ export class KmBlockBuilder {
   private remove(id: string) {
     const place = this.placeOf(id);
     if (!place) return;
+    // A column goes, its blocks stay: they move into the column beside it.
+    if (place.block.type === 'column' && place.parent?.type === 'columns') {
+      const plan = removeColumnOperations(place.parent, id);
+      if (plan) this.act(plan.operations, { kind: 'block', id: plan.into }, this.text('blockDeleted', { label: this.blockName(place.block) }), { undo: { kind: 'block', id } });
+      return;
+    }
     const neighbour = neighbourOf(this.doc.tree, id);
     this.act(
       { op: 'remove', id },
@@ -1248,6 +1319,20 @@ export class KmBlockBuilder {
       this.text('blockDeleted', { label: this.blockName(place.block) }),
       { undo: { kind: 'block', id } },
     );
+  }
+
+  /** Where the focus goes on a new block: its editor, the first text in it for a list or a quote, else the block. */
+  private focusOfNew(block: Block): FocusTarget {
+    let text: Block | undefined = block;
+    while (text?.kind === 'container' && behaviorOf(text.type).focusInside) text = text.children[0];
+    return text?.kind === 'text' ? { kind: 'editor', id: text.id, at: 'start' } : { kind: 'block', id: block.id };
+  }
+
+  private setColumnCount(id: string, count: number) {
+    const block = this.placeOf(id)?.block;
+    if (block?.kind !== 'container' || this.isLocked) return;
+    const operations = columnCountOperations(this.doc.model, block, count);
+    if (operations) this.act(operations, undefined, this.text('blockColumnsChanged', { label: this.blockName(block), count }), this.both({ kind: 'block', id }));
   }
 
   private insert(type: string, parent: string | null, index: number) {
@@ -1259,7 +1344,7 @@ export class KmBlockBuilder {
     const { block } = created;
     this.act(
       { op: 'insert', parent, index, block },
-      block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'start' } : { kind: 'block', id: block.id },
+      this.focusOfNew(block),
       this.text('blockAdded', { label: this.typeName(type) }),
       // Undone: back to the block the user was on, else to the "+" of the list.
       { undo: this.selectedId !== undefined && this.placeOf(this.selectedId) ? { kind: 'block', id: this.selectedId } : { kind: 'inserter', parent: parent ?? '' } },
@@ -1417,7 +1502,7 @@ export class KmBlockBuilder {
 
   /** The entries of the inserter of a place: the block types that fit there, or a line that says none does. */
   private insertEntries(parent: string | null, index: number): MenuEntry[] {
-    const types = insertableTypes(this.doc.model, this.doc.tree, parent, index);
+    const types = insertableTypes(this.doc.model, this.doc.tree, parent, index, this.offered());
     if (!types.length) return [{ key: 'none', label: this.text('blockInsertNone'), disabled: true }];
     return types.map(type => ({ key: type, label: this.typeName(type), run: () => this.insert(type, parent, index) }));
   }
@@ -1527,9 +1612,12 @@ export class KmBlockBuilder {
     }
     let menu = this.slash?.id === id ? this.slash : undefined;
     if (!menu) {
+      // Not in code: "/" is content there, and Enter is never taken.
+      const type = this.placeOf(id)?.block.type;
+      if (type === undefined || behaviorOf(type).keepsEnter) return;
       // Only "/" itself, typed: not a text that is left starting with "/" once something is deleted.
       if (query !== '' || !grew || this.slashDismissed === id) return;
-      const entries = slashTypes(this.doc.model, this.doc.tree, id).map(entry => ({ ...entry, label: this.typeName(entry.type) }));
+      const entries = slashTypes(this.doc.model, this.doc.tree, id, this.offered()).map(entry => ({ ...entry, label: this.typeName(entry.type) }));
       menu = { id, query, active: 0, entries };
     }
     this.slash = { ...menu, query, active: 0 };
@@ -1574,8 +1662,9 @@ export class KmBlockBuilder {
           { op: 'setText', id: place.block.id, value: '' },
           { op: 'insert', parent: place.parent?.id ?? null, index: place.index + 1, block },
         ];
-    const target: FocusTarget = block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'start' } : { kind: 'block', id: block.id };
-    this.act(operations, target, this.text('blockAdded', { label: entry.label }), { undo: { kind: 'editor', id: place.block.id, selection: this.selections.get(place.block.id) } });
+    this.act(operations, this.focusOfNew(block), this.text('blockAdded', { label: entry.label }), {
+      undo: { kind: 'editor', id: place.block.id, selection: this.selections.get(place.block.id) },
+    });
   }
 
   /** The editable element of the menu's block gets the attributes of the combobox pattern while the menu shows options. */
@@ -1663,7 +1752,19 @@ export class KmBlockBuilder {
 
   private hasSettings(block: Block): boolean {
     if (block.kind === 'opaque') return false;
+    if (this.columnChoices(block).length) return true;
     return !!Object.keys(this.doc.model.registry.get(block.type)?.attrs ?? {}).length || (block.kind === 'text' && !!this.textTypesOf(block).length);
+  }
+
+  /** The numbers of columns a `columns` block may be given; empty for another block. */
+  private columnChoices(block: Block): number[] {
+    if (block.type !== 'columns' || block.kind !== 'container') return [];
+    const container = this.doc.model.registry.get(block.type)?.container;
+    const current = columnsOf(block).length;
+    if (!current || !this.doc.model.registry.has('column')) return [];
+    const min = Math.max(1, container?.min ?? 1);
+    const max = Math.min(container?.max ?? 4, 12);
+    return [...new Set([...Array.from({ length: Math.max(0, max - min + 1) }, (_, i) => min + i), current])].sort((a, b) => a - b);
   }
 
   /** The text of a key, which the block types and their attributes give: the host's, the standard one, else the key made a word. */
@@ -1676,9 +1777,14 @@ export class KmBlockBuilder {
       this.closeSettings(false);
       return;
     }
+    this.openSettings('');
+  }
+
+  private openSettings(field: string) {
     this.menu = undefined;
     this.settingsOpen = true;
-    this.focusSettings = true;
+    this.focusSettings = field;
+    this.drawPending = true;
   }
 
   /** Closes the panel; the focus goes back to its button when asked. */
@@ -1692,9 +1798,11 @@ export class KmBlockBuilder {
     if (!this.settingsOpen) return;
     const panel = this.settingsPanel;
     if (!panel) return;
-    if (this.focusSettings) {
-      this.focusSettings = false;
-      (panel.querySelector<HTMLElement>('[data-setting]') ?? panel.querySelector<HTMLElement>('button'))?.focus();
+    const field = this.focusSettings;
+    if (field !== undefined) {
+      this.focusSettings = undefined;
+      const wanted = field ? panel.querySelector<HTMLElement>(`[data-setting="${CSS.escape(field)}"]`) : null;
+      (wanted ?? panel.querySelector<HTMLElement>('[data-setting]') ?? panel.querySelector<HTMLElement>('button'))?.focus();
     }
     this.positionSheet();
   }
@@ -1778,18 +1886,38 @@ export class KmBlockBuilder {
     const fields = block.kind === 'opaque' ? [] : settingFields(type, block.attrs);
     const textTypes = block.kind === 'text' ? this.textTypesOf(block) : [];
     const epoch = this.epoch;
+    const counts = this.columnChoices(block);
+    const count = counts.length ? columnsOf(block as ContainerBlock).length : 0;
+    const countField = counts.length
+      ? [
+          {
+            name: COLUMN_COUNT,
+            kind: 'select' as const,
+            spec: { type: 'number' as const, values: counts },
+            text: String(counts.indexOf(count)),
+            checked: false,
+            choices: counts,
+            required: true,
+            label: this.text('blockColumnCount'),
+            choiceLabels: counts.map(String),
+          },
+        ]
+      : [];
     return renderSettingsPanel({
       key: `${this.uid}-${block.id}-${this.epoch}`,
       layout: this.wide && !this.touch ? 'side' : 'sheet',
       title: this.text('blockSettingsOf', { label: this.blockName(block) }),
       closeLabel: this.text('blockSettingsClose'),
       noneLabel: this.text('blockSettingsNone'),
-      fields: fields.map(field => ({
-        ...field,
-        label: this.word([`${block.type}.${field.name}`, field.name], humanize(field.name)),
-        choiceLabels: field.choices?.map(choice => (choice === null || choice === '' ? '—' : String(choice))),
-        error: this.settingsErrors[`${block.id}:${field.name}`],
-      })),
+      fields: [
+        ...countField,
+        ...fields.map(field => ({
+          ...field,
+          label: this.word([`${block.type}.${field.name}`, field.name], humanize(field.name)),
+          choiceLabels: field.choices?.map(choice => (choice === null || choice === '' ? '—' : String(choice))),
+          error: this.settingsErrors[`${block.id}:${field.name}`],
+        })),
+      ],
       textType:
         block.kind === 'text' && textTypes.length
           ? {
@@ -1800,11 +1928,168 @@ export class KmBlockBuilder {
           : undefined,
       onCommit: (field: SettingField, input) => {
         // A field drawn before an undo or a redo may still say it changed as it goes: what it holds is not committed anew.
-        if (epoch === this.epoch) this.commitSetting(block.id, field.name, field.spec, input);
+        if (epoch !== this.epoch) return;
+        if (field.name === COLUMN_COUNT) this.setColumnCount(block.id, counts[Number(input)]);
+        else this.commitSetting(block.id, field.name, field.spec, input);
       },
       onTextType: (value, select) => void this.changeTextType(block.id, value, select),
       onClose: () => this.closeSettings(true),
     });
+  }
+
+  //#endregion
+
+  //#region UPLOADS
+
+  /** A change of the tree may take away what an upload was for: the block, or the image it replaces. */
+  private pruneUploads() {
+    const { places } = indexTree(this.doc.tree);
+    this.uploads.keep(id => {
+      const block = places.get(id)?.block;
+      return block?.kind === 'leaf' ? block.attrs.src : null;
+    });
+  }
+
+  /** Gives a file to the upload of the host, for an image block. */
+  private startUpload(id: string, file: File) {
+    const block = this.placeOf(id)?.block;
+    if (!this.upload || this.isLocked || block?.kind !== 'leaf') return;
+    this.uploads.start(id, file, block.attrs.src, this.upload, result => this.finishUpload(id, file, result));
+    this.announce(this.text('blockUploading', { name: file.name }));
+  }
+
+  /** The answer of the upload of the host: one change of the history. `false` when its URL is refused. */
+  private finishUpload(id: string, file: File, result: unknown): boolean {
+    const block = this.placeOf(id)?.block;
+    if (this.isLocked || block?.kind !== 'leaf') return true;
+    const attrs = uploadedAttrs(result, this.doc.model.registry.get(block.type), block.attrs);
+    if (!attrs) {
+      this.announce(this.text('blockUploadRefused', { name: file.name }));
+      return false;
+    }
+    // Typing before the answer is not the same step as typing after it.
+    this.doc.seal();
+    this.act({ op: 'setAttrs', id, attrs }, this.holdsFocus(id), this.text('blockUploaded', { name: file.name }), this.both({ kind: 'block', id }), true);
+    return true;
+  }
+
+  /** The focus is on a button of the body of a block, which the next render may take away: it goes to the block. */
+  private holdsFocus(id: string): FocusTarget | undefined {
+    const active = (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement;
+    return active?.classList.contains('km-block-builder__action') && this.blockOf(active) === id ? { kind: 'block', id } : undefined;
+  }
+
+  private fileActions(block: Block): BlockFileActions {
+    const id = block.id;
+    /** A button that goes away with what it does: the focus stays on its block. */
+    const keepFocus = (run: () => void) => () => {
+      const target = this.holdsFocus(id);
+      run();
+      if (target) this.focusTarget(target);
+    };
+    return {
+      canUpload: !!this.upload,
+      upload: this.uploads.get(id),
+      selected: this.selectedId === id,
+      editSetting: name => {
+        this.selectedId = id;
+        this.openSettings(name);
+      },
+      choose: () => {
+        const input = this.hostContainer.querySelector<HTMLInputElement>(':scope > .km-block-builder__file');
+        if (!input) return;
+        this.picking = id;
+        input.value = '';
+        input.click();
+      },
+      retry: keepFocus(() => {
+        const file = this.uploads.get(id)?.file;
+        if (file) this.startUpload(id, file);
+      }),
+      cancel: keepFocus(() => {
+        this.uploads.cancel(id);
+        this.announce(this.text('blockUploadCancelled'));
+      }),
+    };
+  }
+
+  private fileChangeHandler = (event: Event) => {
+    // The builder's own field: its events are not those of the builder.
+    event.stopPropagation();
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (file && this.picking !== undefined) this.startUpload(this.picking, file);
+    this.picking = undefined;
+  };
+
+  /** Whether files the user brings are the builder's to take: there is an upload, and images. */
+  private get takesFiles(): boolean {
+    return !!this.upload && !this.isLocked && this.doc.model.registry.has('image');
+  }
+
+  /**
+   * Puts image files into blocks: the first one in the image block they are brought to, when it has no image; the others (or
+   * all) in new image blocks after the block they are brought to, at the nearest place that takes one. `false` when nowhere
+   * takes them.
+   */
+  private addImages(files: readonly File[], at: string | undefined): boolean {
+    const target = at === undefined ? undefined : this.placeOf(at);
+    const fill = target?.block.kind === 'leaf' && target.block.type === 'image' && !target.block.attrs.src && !this.uploads.get(target.block.id) ? target.block.id : undefined;
+    const rest = fill === undefined ? files : files.slice(1);
+    const operations: BlockOperation[] = [];
+    const added: string[] = [];
+    if (rest.length && this.offered()('image')) {
+      let place = target;
+      let spot: { parent: string | null; index: number } | undefined;
+      while (!spot) {
+        const parent = place?.parent?.id ?? null;
+        const index = place ? place.index + 1 : this.doc.tree.blocks.length;
+        if (insertableTypes(this.doc.model, this.doc.tree, parent, index).includes('image')) spot = { parent, index };
+        else if (!place) break;
+        else place = place.parent ? this.placeOf(place.parent.id) : undefined;
+      }
+      for (let i = 0; spot && i < rest.length; i++) {
+        const created = this.doc.model.createBlock('image');
+        if (!created.ok) break;
+        operations.push({ op: 'insert', parent: spot.parent, index: spot.index + i, block: created.block });
+        added.push(created.block.id);
+      }
+    }
+    // All of them, or those there is room for (a container that is full takes none).
+    while (operations.length && !this.doc.model.apply(this.doc.tree, operations).ok) {
+      operations.pop();
+      added.pop();
+    }
+    if (operations.length) this.act(operations, { kind: 'block', id: added[0] }, this.text('blockAdded', { label: this.typeName('image') }));
+    const targets = fill === undefined ? added : [fill, ...added];
+    targets.forEach((id, i) => this.startUpload(id, files[i]));
+    return targets.length > 0;
+  }
+
+  @Listen('dragover', { capture: true })
+  fileDragOverHandler(event: DragEvent) {
+    if (this.takesFiles && event.dataTransfer?.types.includes('Files')) event.preventDefault();
+  }
+
+  @Listen('drop', { capture: true })
+  fileDropHandler(event: DragEvent) {
+    if (!this.takesFiles) return;
+    const files = Array.from(event.dataTransfer?.files ?? []).filter(isImageFile);
+    if (!files.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.addImages(files, this.blockOf(event.target));
+  }
+
+  @Listen('paste', { capture: true })
+  filePasteHandler(event: ClipboardEvent) {
+    if (!this.takesFiles || !isElement(event.target) || !this.owns(event.target) || isTextField(event.target)) return;
+    const data = event.clipboardData;
+    const files = Array.from(data?.files ?? []).filter(isImageFile);
+    // A copy that also has text (from a page, a document) is pasted as text by the editor.
+    if (!files.length || (event.target.isContentEditable && (data?.types.includes('text/plain') || data?.types.includes('text/html')))) return;
+    if (!this.addImages(files, this.blockOf(event.target))) return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   //#endregion
@@ -2056,7 +2341,7 @@ export class KmBlockBuilder {
     const id = block.id;
     const parentId = parent?.id ?? null;
     const targets = this.doc.model.moveTargets(this.doc.tree, id);
-    const options = block.kind === 'opaque' ? [] : transformOptions(this.doc.model, this.doc.tree, id);
+    const options = block.kind === 'opaque' ? [] : transformOptions(this.doc.model, this.doc.tree, id, this.offered());
     const menuButton = (action: string, labelKey: BlockBuilderLabelKey, icon: string, disabled: boolean, entries: () => MenuEntry[], chevron?: string) => {
       const owner = `${action}:${id}`;
       const label = this.text(labelKey);
@@ -2115,6 +2400,7 @@ export class KmBlockBuilder {
         return [
           <km-editor
             key="editor"
+            {...blockRenderer(block.type)?.editorAttributes}
             class="km-block-builder__editor"
             type={block.textType}
             value={block.value}
@@ -2129,7 +2415,7 @@ export class KmBlockBuilder {
         ];
       case 'leaf':
         return (
-          blockRenderer(block.type)?.leaf?.(this.renderContext(block, label)) ?? (
+          blockRenderer(block.type)?.leaf?.({ ...this.renderContext(block, label), file: this.fileActions(block) }) ?? (
             <span class="km-block-builder__label" key="label">
               {label}
             </span>
@@ -2141,11 +2427,14 @@ export class KmBlockBuilder {
             {this.renderList(block, block.children)}
           </div>
         );
-        const body = blockRenderer(block.type)?.container?.(this.renderContext(block, label), list) ?? list;
+        const renderer = blockRenderer(block.type);
+        const body = renderer?.container?.(this.renderContext(block, label), list) ?? list;
         return [
-          <span class="km-block-builder__label" key="label">
-            {label}
-          </span>,
+          !renderer?.hideLabel && (
+            <span class="km-block-builder__label" key="label">
+              {label}
+            </span>
+          ),
           body,
         ];
       }
@@ -2209,7 +2498,8 @@ export class KmBlockBuilder {
   private renderList(parent: ContainerBlock | null, blocks: readonly Block[]) {
     const locked = this.isLocked;
     const parentKey = parent?.id ?? '';
-    const orientation = (parent && blockRenderer(parent.type)?.orientation) || 'vertical';
+    // Side by side only where there is room.
+    const orientation = (parent && !this.narrow && blockRenderer(parent.type)?.orientation) || 'vertical';
     const label = parent ? placeName(this.doc.tree, parent.id, this.naming()) : this.label || this.text('blockList');
     return [
       <ds-sortable
@@ -2250,6 +2540,18 @@ export class KmBlockBuilder {
         </div>
         {this.renderConfirm()}
         {this.renderSettings()}
+        {!!this.upload && !this.isLocked && (
+          <input
+            class="km-block-builder__file"
+            key="file"
+            type="file"
+            accept="image/*"
+            hidden
+            tabindex="-1"
+            onInput={(event: Event) => event.stopPropagation()}
+            onChange={this.fileChangeHandler}
+          />
+        )}
       </Host>
     );
   }

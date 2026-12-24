@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createBlockModel, createBlockTypeRegistry, defineBlockType } from '../../core/blocks';
+import { BASE_BLOCK_TYPES, createBlockModel, createBlockTypeRegistry, defineBlockType, paragraph, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockTree, ContainerBlock } from '../../core/blocks';
 import { fixtureModel } from '../../../test/fixtures/block-types';
-import { BUILT_IN_BLOCK_TYPES, paragraph, registerBuiltInBlockTypes } from './block-types';
 import { BlockDocument, MAX_HISTORY } from './document';
 import { restoreOrder } from './dom';
 import { blockKeyStep, editorKeyAction, isToolbarShortcut, rovingIndex } from './keys';
@@ -75,9 +74,8 @@ describe('the texts of the builder', () => {
   });
 });
 
-describe('the built-in block types', () => {
+describe('the base block types in the builder', () => {
   it('a paragraph of any text type, plain by default', () => {
-    expect(BUILT_IN_BLOCK_TYPES).toEqual([paragraph]);
     expect(paragraph.text).toEqual({ defaultType: 'plain' });
     const model = createBlockModel({ registry: createBlockTypeRegistry([paragraph]) });
     expect(model.parse('Just text').tree.blocks).toMatchObject([{ type: 'paragraph', kind: 'text', textType: 'plain', value: 'Just text' }]);
@@ -85,12 +83,12 @@ describe('the built-in block types', () => {
 
   it('are registered only where the registry has none of their names', () => {
     const registry = createBlockTypeRegistry();
-    registerBuiltInBlockTypes(registry);
-    registerBuiltInBlockTypes(registry);
-    expect(registry.get('paragraph')).toBe(paragraph);
+    registerBaseBlockTypes(registry);
+    registerBaseBlockTypes(registry);
+    expect(registry.names()).toEqual(BASE_BLOCK_TYPES.map(type => type.name));
     const own = defineBlockType({ name: 'paragraph', label: 'Mine', text: { defaultType: 'markdown' } });
     const other = createBlockTypeRegistry([own]);
-    registerBuiltInBlockTypes(other);
+    registerBaseBlockTypes(other);
     expect(other.get('paragraph')).toBe(own);
   });
 });

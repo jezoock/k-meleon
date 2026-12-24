@@ -59,7 +59,8 @@ describe('km-block-builder in a browser', () => {
       expect(itemsOf(left.querySelector('ds-sortable')).map(element => element.getAttribute('data-type'))).toEqual(['paragraph']);
       const separator = itemsOf(right.querySelector('ds-sortable'))[0];
       expect(separator.classList.contains('--leaf')).toBe(true);
-      expect(separator.querySelector('.km-block-builder__label')?.textContent).toBe('Separator');
+      // A base leaf has its own rendering: a rule for a separator.
+      expect(separator.querySelector('.km-block-builder__body > hr')).not.toBeNull();
       expect(right.querySelector('ds-sortable')?.getAttribute('aria-label')).toBe('Column 2 of Columns 1');
     });
 

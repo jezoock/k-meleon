@@ -42,7 +42,9 @@ export const classPart = (name: string): string =>
 const TEXT_ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\r': '&#13;', '\u0000': '\ufffd' };
 const ATTRIBUTE_ESCAPES: Readonly<Record<string, string>> = { ...TEXT_ESCAPES, '"': '&quot;', "'": '&#39;' };
 
+// eslint-disable-next-line no-control-regex -- NUL is what is looked for.
 export const escapeText = (text: string): string => text.replace(/[&<>\r\u0000]/g, character => TEXT_ESCAPES[character]);
+// eslint-disable-next-line no-control-regex
 export const escapeAttribute = (value: string): string => value.replace(/[&<>"'\r\u0000]/g, character => ATTRIBUTE_ESCAPES[character]);
 
 /** A positive integer a size attribute may hold. */

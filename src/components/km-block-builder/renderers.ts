@@ -1,6 +1,6 @@
 // How the builder draws the body of a block of a given type: the extension point of the block types that are not text
-// (docs/adr/0008-block-builder.md, "Renderers"). Internal for now: KM-33 sets the renderers of its blocks (image, separator,
-// columns) here; KM-34 decides what block types written outside k-meleon get.
+// (docs/adr/0008-block-builder.md, "Renderers"). Internal for now: those of the base blocks are in base-renderers.tsx; KM-34
+// decides what block types written outside k-meleon get.
 //
 // A renderer is a set of pure functions of the block: the builder calls them on each render, and keeps the elements they
 // return across renders as Stencil keeps any element (by position, or by `key`). A renderer must return the same structure
@@ -8,6 +8,26 @@
 
 import type { VNode } from '@stencil/core';
 import type { Block, BlockType, ContainerBlock, LeafBlock } from '../../core/blocks';
+import { BASE_RENDERERS } from './base-renderers';
+import type { UploadState } from './upload';
+
+/** What the builder offers the renderer of a leaf whose content is a file (the image). */
+export interface BlockFileActions {
+  /** The host takes files (`upload`). */
+  canUpload: boolean;
+  /** The upload of this block: pending, or what became of it when it did not end well. */
+  upload: UploadState | undefined;
+  /** The block is the selected one. */
+  selected: boolean;
+  /** Opens the settings of the block on one of its fields. */
+  editSetting(name: string): void;
+  /** Asks the user for a file, and gives it to the host. */
+  choose(): void;
+  /** Gives the file of a failed upload to the host again. */
+  retry(): void;
+  /** Cancels a pending upload, or forgets a failed one. */
+  cancel(): void;
+}
 
 /** What a renderer gets: the block, its type, its label (translated), whether the user can change it, and the builder's texts. */
 export interface BlockRenderContext<B extends Block = Block> {
@@ -20,6 +40,8 @@ export interface BlockRenderContext<B extends Block = Block> {
   readonly: boolean;
   /** A text of the builder's `labels` (a label key), with its English fallback. */
   text(key: string, fallback: string): string;
+  /** For a leaf block. */
+  file?: BlockFileActions;
 }
 
 /** What drawing a part may return: elements of the vdom, a text (shown as text), or nothing. */
@@ -36,6 +58,10 @@ export interface BlockRenderer {
    * toolbars, and the "+" at its end), which it must hold once, at the same place on each render. Default: the list.
    */
   container?(context: BlockRenderContext<ContainerBlock>, list: VNode): BlockRenderResult;
+  /** The label of the type is not shown above the body of a container (what it draws says what it is). */
+  hideLabel?: boolean;
+  /** Attributes of the `<km-editor>` of a text block (`spellcheck` for code). */
+  editorAttributes?: Readonly<Record<string, string>>;
   /** Classes of the element of the block, besides the builder's (`km-block-builder__block`, `--<kind>`, `--selected`; the type is its `data-type`). */
   classes?(context: BlockRenderContext): readonly string[];
 }
@@ -48,5 +74,6 @@ export const setBlockRenderer = (name: string, renderer: BlockRenderer | undefin
   else renderers.delete(name);
 };
 
-/** How the blocks of a type are drawn; `undefined` for the defaults. */
-export const blockRenderer = (name: string): BlockRenderer | undefined => renderers.get(name);
+/** How the blocks of a type are drawn: what was set, else how a base block of the name is; `undefined` for the defaults. */
+export const blockRenderer = (name: string): BlockRenderer | undefined =>
+  renderers.get(name) ?? (Object.prototype.hasOwnProperty.call(BASE_RENDERERS, name) ? BASE_RENDERERS[name] : undefined);

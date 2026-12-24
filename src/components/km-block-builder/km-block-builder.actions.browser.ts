@@ -464,7 +464,7 @@ describe('km-block-builder: inserting', () => {
     const builder = await mountBuilder(p('One'));
     const inputs = inputsOf(builder);
     await click(builder, builder.querySelector(':scope > .km-block-builder__inserter .km-block-builder__insert'));
-    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Columns', 'Image']);
+    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Columns', 'Image', 'List', 'Quote', 'Code']);
     await choose(builder, 'Heading');
     await settle(builder);
     expect(typesOf(rootList(builder))).toEqual(['paragraph', 'heading']);
@@ -490,7 +490,7 @@ describe('km-block-builder: inserting', () => {
     await choose(builder, 'Column');
     const column = itemsOf(item(builder, 0).querySelector('ds-sortable'))[0];
     await click(builder, column.querySelector('.km-block-builder__insert') as HTMLElement);
-    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Image']);
+    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Image', 'List', 'Quote', 'Code']);
   });
 
   it('"+" before a block, and "Add a block after" in the toolbar', async () => {
@@ -528,7 +528,7 @@ describe('km-block-builder: transform', () => {
     const key = item(builder, 0).dataset.key;
     await select(builder, item(builder, 0));
     await click(builder, toolbarButton(builder, 'transform'));
-    expect(menuLabels(builder)).toEqual(['Heading']);
+    expect(menuLabels(builder)).toEqual(['Heading', 'Code']);
     await choose(builder, 'Heading');
     expect(builder.value).toBe(`<!-- km:heading -->\nText\n<!-- /km:heading -->\n<!-- km:separator /-->`);
     expect(item(builder, 0).dataset.key).toBe(key);
