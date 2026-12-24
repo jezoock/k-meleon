@@ -40,6 +40,10 @@
       "types": "./dist/components/*.d.ts",
       "import": "./dist/components/*.js"
     },
+    "./blocks": {
+      "types": "./dist/types/core/blocks/index.d.ts",
+      "import": "./dist/blocks/index.js"
+    },
     "./types/*": {
       "types": "./dist/text-types/*.d.ts",
       "import": "./dist/text-types/*.js"
@@ -77,7 +81,8 @@
   },
   "scripts": {
     "prebuild": "node scripts/build-css.mjs --cache",
-    "build": "stencil build --docs && npm run build:text-types && npm run build:labels && npm run build:css",
+    "build": "stencil build --docs && npm run build:text-types && npm run build:blocks && npm run build:labels && npm run build:css",
+    "build:blocks": "node scripts/build-blocks.mjs",
     "build:css": "node scripts/build-css.mjs",
     "build:labels": "node scripts/build-labels.mjs",
     "build:text-types": "node scripts/build-text-types.mjs",

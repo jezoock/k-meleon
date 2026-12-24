@@ -240,11 +240,11 @@ The text and placeholder of the editor have a contrast of at least 4.5:1 with th
 
 | Script                              | What it does                                                                                                   |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `npm run build`                     | Builds `dist/` (lazy build, standalone custom elements, `dist/text-types/`, `dist/css/`), `loader/` and `www/` |
+| `npm run build`                     | Builds `dist/` (lazy build, custom elements, `text-types/`, `blocks/`, `css/`), `loader/` and `www/`           |
 | `npm run build:css`                 | Compiles the theme (`scss/themes/default`) to `dist/css/k-meleon.css` (`build` runs it after Stencil)          |
 | `npm run examples`                  | Builds and packs k-meleon (`npm pack`), then installs the archive in each example (`examples/`) and builds it  |
 | `npm run test:examples`             | Opens the built examples under device emulation (Chromium: a phone, a desktop; WebKit: an iPhone)              |
-| `npm run check:build`               | Checks that `k-meleon/types/<name>` resolves and imports in Node ESM (after a build)                           |
+| `npm run check:build`               | Checks that `k-meleon/types/<name>` and `k-meleon/blocks` import in Node ESM (after a build)                   |
 | `npm run check:package`             | Installs the archive of `npm pack` by its address in a new project and checks it (after a build; the release)  |
 | `npm run release:notes`             | Prints the notes of the release: the section of CHANGELOG.md for the version (`-- --tag v<version>` checks it) |
 | `npm start`                         | Dev server (watch and serve `www/`)                                                                            |
@@ -263,6 +263,7 @@ src/
   components/km-editor/   the <km-editor> component, its styles and tests
   components/km-toolbar/  the <km-toolbar> component: items from the text type, icons, roving tabindex, menus, mobile layout
   core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, reading and writing values
+  core/blocks/            the block model of the block builder (V3): k-meleon/blocks
   engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it
   types/plain/            the plain text type
   types/markdown/         the Markdown text type (data)
@@ -275,12 +276,14 @@ src/
 scss/themes/default/     the theme (SCSS, shipped in the package), and the test of its contrast
 scripts/                  the build of the text type entry points and of the theme, and the check
 test/
-  fixtures/               text types and a plugin written against the contracts (test-only)
+  fixtures/               text types, block types and a plugin written against the contracts (test-only)
+  blocks/                 the block model against hostile values and JSON, and its linear-time tests
   markdown/               the differential test of the Markdown type against commonmark.js (a dev dependency)
   helpers/                helpers of the unit and browser tests
   setup/                  Vitest setup files
 docs/
   architecture.md         layers, data flow, extension points
+  blocks.md               the value format of the block builder and k-meleon/blocks
   types/                  one page per text type
   adr/                    architecture decision records
   roadmap.md              the plan, in French
