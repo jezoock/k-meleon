@@ -106,6 +106,24 @@ const onInput = (event: KmEditorCustomEvent<ValueChangeDetail>) => save(event.ta
 editor.addEventListener('kmInput', onInput as EventListener);
 ```
 
+### Block builder
+
+`<km-block-builder>` (V3, experimental) edits a page as a list of blocks, in the manner of WordPress Gutenberg: each text block has its own `<km-editor>`, of any text type; containers (columns) nest blocks. The user adds blocks with "+", reorders them by drag and drop or with the keyboard, and moves, duplicates, transforms and deletes them from a block toolbar ("Move to…" names each place: "Column 2 of Columns 1"). Its `value` is a string with each block between comment delimiters ([The block format](docs/blocks.md)), given back verbatim until the first change; it is a form field, as `<km-editor>` is.
+
+```html
+<km-block-builder name="page" label="Page"></km-block-builder>
+```
+
+```js
+import { defineBlockType, getBlockTypeRegistry } from 'k-meleon/blocks';
+
+getBlockTypeRegistry().register(defineBlockType({ name: 'heading', label: 'Heading', text: { defaultType: 'plain' } })); // the builder brings `paragraph`
+builder.value = '<!-- km:heading -->\nTitle\n<!-- /km:heading -->\n<!-- km:paragraph -->\nText\n<!-- /km:paragraph -->';
+builder.addEventListener('kmInput', event => console.log(event.detail.value));
+```
+
+See [the readme of km-block-builder](src/components/km-block-builder/readme.md) for its actions, keys, accessibility and styling, and [ADR 0008](docs/adr/0008-block-builder.md) for its design.
+
 ### Toolbar
 
 `<km-toolbar>` is generated from the `toolbar` of the active text type, its commands and its key bindings (WAI-ARIA toolbar pattern: one Tab stop, the arrow keys, Alt+F10 from the editor, Escape back). The editor renders it with the `toolbar` property, or put it anywhere with the id of the editor, even before the editor is in the page:
@@ -262,6 +280,7 @@ The text and placeholder of the editor have a contrast of at least 4.5:1 with th
 src/
   components/km-editor/   the <km-editor> component, its styles and tests
   components/km-toolbar/  the <km-toolbar> component: items from the text type, icons, roving tabindex, menus, mobile layout
+  components/km-block-builder/  the <km-block-builder> component: lists of blocks, keys, toolbar, renderers
   core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, reading and writing values
   core/blocks/            the block model of the block builder (V3): k-meleon/blocks
   engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it

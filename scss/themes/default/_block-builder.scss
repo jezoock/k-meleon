@@ -1,0 +1,45 @@
+@use './tokens' as *;
+
+// km-block-builder: the boxes of the blocks and their states, the handle, the block toolbar, the "+" buttons, the menus and the
+// box of an unknown block. The structure (layout, sizes, the icons) is in km-block-builder.scss; the custom properties are
+// documented in src/components/km-block-builder/readme.md. Declared with :where() (no specificity), on the element: the roles
+// (`--km-color-*`) change with the mode, light or dark.
+
+:where(km-block-builder) {
+  --km-block-builder-gap: #{ds-spacing(2)};
+  --km-block-builder-block-radius: #{ds-radius(sm)};
+  --km-block-builder-block-hover-border-color: var(--km-color-separator);
+  --km-block-builder-selected-border-color: var(--km-color-border);
+  --km-block-builder-grabbed-background: var(--km-color-surface-alt);
+  --km-block-builder-grabbed-border-color: var(--km-color-accent);
+  --km-block-builder-focus-outline: #{ds-focus(width) ds-focus(style)} var(--km-color-accent);
+  --km-block-builder-muted-color: var(--km-color-text-muted);
+  --km-block-builder-border-color: var(--km-color-border);
+  --km-block-builder-toolbar-color: var(--km-color-text);
+  --km-block-builder-toolbar-background: var(--km-color-menu-background);
+  --km-block-builder-toolbar-radius: #{ds-radius(sm)};
+  --km-block-builder-toolbar-shadow: 0 0.125rem 0.5rem var(--km-color-shadow);
+  --km-block-builder-button-color: var(--km-color-text);
+  --km-block-builder-button-background: transparent;
+  --km-block-builder-button-hover-background: var(--km-color-hover);
+  --km-block-builder-button-radius: #{ds-radius(sm)};
+  --km-block-builder-menu-background: var(--km-color-menu-background);
+  --km-block-builder-menu-color: var(--km-color-text);
+  --km-block-builder-menu-radius: #{ds-radius(sm)};
+  --km-block-builder-menu-shadow: 0 0.25rem 0.75rem var(--km-color-shadow);
+  --km-block-builder-opaque-background: var(--km-color-readonly-background);
+  --km-block-builder-opaque-border-color: var(--km-color-separator);
+
+  color: var(--km-color-text);
+  color-scheme: var(--km-color-scheme);
+}
+
+km-block-builder {
+  font-family: var(--km-editor-font-family, #{ds-font-family(text, paragraph)});
+}
+
+// An unavailable button or entry shows no hover.
+.km-block-builder__button[aria-disabled='true']:hover,
+.km-block-builder__menu-item[aria-disabled='true']:hover {
+  background: transparent;
+}

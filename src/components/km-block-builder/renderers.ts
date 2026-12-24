@@ -36,7 +36,7 @@ export interface BlockRenderer {
    * toolbars, and the "+" at its end), which it must hold once, at the same place on each render. Default: the list.
    */
   container?(context: BlockRenderContext<ContainerBlock>, list: VNode): BlockRenderResult;
-  /** Classes of the element of the block, besides the builder's (`km-block-builder__block`, `--<kind>`, `--type-<name>`). */
+  /** Classes of the element of the block, besides the builder's (`km-block-builder__block`, `--<kind>`, `--selected`; the type is its `data-type`). */
   classes?(context: BlockRenderContext): readonly string[];
 }
 

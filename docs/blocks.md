@@ -1,6 +1,6 @@
 # The block format
 
-The value of the block builder (V3) is a string: each block between comment delimiters, in the manner of WordPress Gutenberg. This page describes the format and the model that reads it, `k-meleon/blocks`. The decisions behind it are in [ADR 0007](adr/0007-block-model.md). The model and its shapes are experimental until KM-35.
+The value of the block builder (V3) is a string: each block between comment delimiters, in the manner of WordPress Gutenberg. This page describes the format and the model that reads it, `k-meleon/blocks`; the component that edits it, `<km-block-builder>`, has [its readme](../src/components/km-block-builder/readme.md). The decisions behind them are in [ADR 0007](adr/0007-block-model.md) and [ADR 0008](adr/0008-block-builder.md). The model and its shapes are experimental until KM-35.
 
 ```html
 <!-- km:heading {"level":1} -->
@@ -40,7 +40,7 @@ Some **Markdown**.
 - A block that is not closed ends where its parent ends, or at the end of the value. A closing delimiter closes the nearest open block of its name.
 - Text outside any block is a block of the default type (`paragraph`). **A value with no delimiters at all is one paragraph holding the whole string**, as it is.
 - Attributes are checked against the block type: an unknown attribute, or a value its type refuses (a `javascript:` URL in an image's `src`), is dropped for its default and reported, as a `ContentLoss` (`{ kind: 'attr', name: 'image.src', count: 1, fallback: '""' }`). `__proto__`, `constructor` and `prototype` are never copied.
-- **A block the model cannot read is kept as it is**: a block of an unknown type, a block where its type may not be (a column outside columns), a block without a required attribute, a separator with content. It is an opaque block that holds its source, written back unchanged. The builder can move or remove it, not edit it. Once its type is registered, it reads as that block.
+- **A block the model cannot read is kept as it is**: a block of an unknown type, a block where its type may not be (a column outside columns), a block without a required attribute, a separator with content. It is an opaque block that holds its source, written back unchanged. The builder shows it as text, never as markup, and can move, duplicate or remove it, not edit it. Once its type is registered, it reads as that block.
 - The source of an opaque block reads alone as one block. A closing delimiter in it that closes nothing of the source is escaped, `<!--\ /km:columns -->`, and the blocks it leaves open are closed. Moved anywhere, it closes and opens nothing around it. It may move only where its type may be (an unknown type counts as a block of the group `content`) and where it reads back as the same opaque block.
 - Blocks nest at most 1,024 levels deep. A value holds at most 100,000 blocks, every block counted: a top-level block that would pass the bound, and the rest of the value, is one text block holding that text as it is, and the blocks it held are reported lost. What is too deep stays in the value, in the source of an opaque block.
 

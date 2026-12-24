@@ -32,11 +32,11 @@ Node.js 22 or later is needed to build, not to use the archive (the Angular exam
 | An application with a bundler, that wants every component, loaded when used                  | `import { defineCustomElements } from 'k-meleon/loader'`                               | Pre-registered, as lazy loaders     | Nothing else                |
 | An application with a bundler, that wants only some components, and a say in what it bundles | `import { defineCustomElement } from 'k-meleon/components/km-editor.js'`               | `plain` only: you register the rest | `@stencil/core` (a peer)    |
 
-- **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain`, `markdown`, [`html`](types/html.md), [`rtf`](types/rtf.md) and `screenplay`.
+- **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`, `km-block-builder`, and `ds-sortable`, which the builder uses) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain`, `markdown`, [`html`](types/html.md), [`rtf`](types/rtf.md) and `screenplay`.
 - **The standalone custom elements** (`k-meleon/components/<tag>.js`) are one module per tag, each with a `defineCustomElement()`; nothing is defined by importing them. The bundler of the application bundles them, so only the components used end up in the build. They import the Stencil runtime (`@stencil/core`) instead of bundling it. They do **not** run the global script, so the built-in types are **not** pre-registered: the application registers what it uses (`plain` is always there), and the bundler includes only those. `defineCustomElement()` of `km-editor` also defines `km-toolbar`, which it renders for its `toolbar` property; the examples define both, which does no harm. `k-meleon/components` (no tag) re-exports the core and the Stencil helpers, and defines nothing.
 - **The core**, `import { registerTextType } from 'k-meleon'`, is the same in both: the registry of text types lives on `globalThis`, so a type registered from `k-meleon` reaches the editors of the lazy build and of the standalone components alike.
 - **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node; it imports nothing. See [The block format](blocks.md); it is experimental until KM-35.
-- **Types for TypeScript**: `HTMLKmEditorElement` and `HTMLKmToolbarElement` are global once one of the entry points is imported; `Components`, `JSX` and the detail types (`ValueChangeDetail`, `EditorProperties`, `EditorEventMap`…) are exported by `k-meleon`.
+- **Types for TypeScript**: `HTMLKmEditorElement`, `HTMLKmToolbarElement` and `HTMLKmBlockBuilderElement` are global once one of the entry points is imported; `Components`, `JSX` and the detail types (`ValueChangeDetail`, `EditorProperties`, `EditorEventMap`…) are exported by `k-meleon`.
 
 The editing engine, ProseMirror, is bundled in the components: an application that also uses ProseMirror gets a second copy of it.
 
@@ -96,6 +96,20 @@ form.addEventListener('submit', event => {
 ```
 
 All the examples submit this way, in each framework, so the form needs no state of its own. For a controlled value, bind `value` and `kmInput` as below. Angular's reactive forms need a `ControlValueAccessor` (below).
+
+## The block builder
+
+`<km-block-builder>` (V3, experimental until KM-35) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). The page registers its block types in the registry of the page before setting a value; the builder brings `paragraph`.
+
+```js
+import { defineBlockType, getBlockTypeRegistry } from 'k-meleon/blocks';
+
+getBlockTypeRegistry().register(defineBlockType({ name: 'separator', label: 'Separator' }));
+builder.value = stored; // given back verbatim until the user changes something
+builder.addEventListener('kmInput', event => save(event.detail.value));
+```
+
+It uses `ds-sortable` of dot-stash, which the lazy build defines with it and `defineCustomElement()` of `k-meleon/components/km-block-builder.js` defines too. Its texts come from `labels` (`k-meleon/labels/fr` has them in French). See [the readme of km-block-builder](../src/components/km-block-builder/readme.md).
 
 ## Events and properties
 
