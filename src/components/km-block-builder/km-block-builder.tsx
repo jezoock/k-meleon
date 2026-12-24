@@ -767,6 +767,13 @@ export class KmBlockBuilder {
     return toolbar && this.owns(toolbar) ? toolbar : null;
   }
 
+  /** Into the toolbar of a block, on its stop: a toolbar keeps the focus on an unavailable button. */
+  private focusToolbar(id: string) {
+    const button = this.toolbarOf(id)?.querySelector<HTMLElement>(`[data-action="${this.toolbarStop ?? 'moveUp'}"]`);
+    if (button) button.focus();
+    else this.focusTarget({ kind: 'button', id, action: this.toolbarStop ?? 'moveUp' });
+  }
+
   /** Moves the focus now when the element is there, else once the builder is drawn. */
   private focusTarget(target: FocusTarget) {
     this.pendingFocus = target;
@@ -1013,7 +1020,7 @@ export class KmBlockBuilder {
       if (format?.contains(target) && this.selectedId !== undefined) {
         event.preventDefault();
         event.stopPropagation();
-        this.focusTarget({ kind: 'button', id: this.selectedId, action: this.toolbarStop ?? 'moveUp' });
+        this.focusToolbar(this.selectedId);
         return;
       }
       if (target.closest('.km-block-builder__toolbar')) {
@@ -1031,7 +1038,7 @@ export class KmBlockBuilder {
       // Before the formatting toolbar, which would take it: the toolbar of the block first.
       event.preventDefault();
       event.stopPropagation();
-      this.focusTarget({ kind: 'button', id, action: this.toolbarStop ?? 'moveUp' });
+      this.focusToolbar(id);
       return;
     }
     if (this.isLocked || event.isComposing || event.keyCode === 229) return;
@@ -1764,6 +1771,7 @@ export class KmBlockBuilder {
     const type = block.kind === 'opaque' ? undefined : this.doc.model.registry.get(block.type);
     const fields = block.kind === 'opaque' ? [] : settingFields(type, block.attrs);
     const textTypes = block.kind === 'text' ? this.textTypesOf(block) : [];
+    const epoch = this.epoch;
     return renderSettingsPanel({
       key: `${this.uid}-${block.id}-${this.epoch}`,
       layout: this.wide && !this.touch ? 'side' : 'sheet',
@@ -1784,7 +1792,10 @@ export class KmBlockBuilder {
               options: textTypes.map(name => ({ value: name, label: this.word([name], getDefaultRegistry().get(name)?.label ?? humanize(name)) })),
             }
           : undefined,
-      onCommit: (field: SettingField, input) => this.commitSetting(block.id, field.name, field.spec, input),
+      onCommit: (field: SettingField, input) => {
+        // A field drawn before an undo or a redo may still say it changed as it goes: what it holds is not committed anew.
+        if (epoch === this.epoch) this.commitSetting(block.id, field.name, field.spec, input);
+      },
       onTextType: (value, select) => void this.changeTextType(block.id, value, select),
       onClose: () => this.closeSettings(true),
     });
