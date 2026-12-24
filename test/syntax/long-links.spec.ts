@@ -91,7 +91,7 @@ const embeds = (name: string, patterns?: Record<string, string>) =>
     name,
     schema: {
       ...bbcode.schema,
-      atoms: { ...bbcode.schema.atoms, embed: { attrs: { src: url }, text: '{src}' } },
+      atoms: { embed: { attrs: { src: url }, text: '{src}' } },
       blocks: { ...bbcode.schema.blocks, paragraph: { content: '(text | embed)*' } },
     },
     syntax: { ...bbcode.syntax, atoms: [{ kind: 'template', atom: 'embed', template: '!embed {src}', ...(patterns ? { patterns } : {}) }] },
@@ -228,7 +228,7 @@ describe('values are read whole or not at all', () => {
     ['a pattern', embeds('embed-pattern', { src: '\\S+' })],
     ['no pattern', embeds('embed-rest')],
   ])('a URL at the end of a template, of %s, of more than 8,192 characters is text, not a shorter URL', (_name, type) => {
-    const content = (source: string) => readValue(type, source).content?.[0].content;
+    const content = (source: string) => (readValue(type, source).content?.[0] as { content?: KmNode[] } | undefined)?.content;
     for (const length of [MAX_URL_LENGTH + 1, 9000, 20_000]) {
       const source = `!embed ${longUrl(length)}`;
       expect(content(source)).toEqual([{ type: 'text', text: source }]);
@@ -245,12 +245,12 @@ describe('values are read whole or not at all', () => {
       name: 'bbcode-tag',
       schema: {
         ...bbcode.schema,
-        atoms: { ...bbcode.schema.atoms, tag: { attrs: { name: { type: 'string' } }, text: '#{name}' } },
+        atoms: { tag: { attrs: { name: { type: 'string' } }, text: '#{name}' } },
         blocks: { ...bbcode.schema.blocks, paragraph: { content: '(text | tag)*' } },
       },
       syntax: { ...bbcode.syntax, atoms: [{ kind: 'template', atom: 'tag', template: '#{name}', patterns: { name: '\\w+' } }] },
     } as TextType;
-    const content = (source: string) => readValue(type, source).content?.[0].content;
+    const content = (source: string) => (readValue(type, source).content?.[0] as { content?: KmNode[] } | undefined)?.content;
     expect(content(`#${'a'.repeat(TEMPLATE_WINDOW)}`)).toEqual([{ type: 'tag', attrs: { name: 'a'.repeat(TEMPLATE_WINDOW) } }]);
     expect(content(`#${'a'.repeat(TEMPLATE_WINDOW + 1)}`)).toEqual([{ type: 'text', text: `#${'a'.repeat(TEMPLATE_WINDOW + 1)}` }]);
   });
@@ -269,7 +269,7 @@ describe('values are read whole or not at all', () => {
     // 8,000 openings run over 41,000 characters each: the budget of long URLs is spent; the ordinary bounds stay.
     const openings = `${'[url='.repeat(8000)}${'x'.repeat(41_000)} ] `;
     const source = `${openings}[url=https://e.invalid/]short[/url] [url=${longUrl(5000)}]long[/url]`;
-    const content = readValue(overOpenings, source).content?.[0].content ?? [];
+    const content = (readValue(overOpenings, source).content?.[0] as { content?: KmNode[] } | undefined)?.content ?? [];
     expect(urls({ type: 'paragraph', content } as KmNode)).toEqual(['https://e.invalid/']);
     // Without them, the long one is a link.
     expect(urls(readValue(overOpenings, `[url=${longUrl(5000)}]long[/url]`))).toEqual([longUrl(5000)]);
