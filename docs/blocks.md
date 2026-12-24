@@ -1,6 +1,6 @@
 # The block format
 
-The value of the block builder (V3) is a string: each block between comment delimiters, in the manner of WordPress Gutenberg. This page describes the format and the model that reads it, `k-meleon/blocks`; the component that edits it, `<km-block-builder>`, has [its readme](../src/components/km-block-builder/readme.md). The decisions behind them are in [ADR 0007](adr/0007-block-model.md) and [ADR 0008](adr/0008-block-builder.md). The model and its shapes are experimental until KM-35.
+The value of the block builder (V3) is a string: each block between comment delimiters, in the manner of WordPress Gutenberg. This page describes the format and the model that reads it, `k-meleon/blocks`; the component that edits it, `<km-block-builder>`, has [its readme](../src/components/km-block-builder/readme.md). The decisions behind them are in [ADR 0007](adr/0007-block-model.md), [ADR 0008](adr/0008-block-builder.md) and [ADR 0009](adr/0009-base-blocks.md). The model and its shapes are experimental until KM-35.
 
 ```html
 <!-- km:heading {"level":1} -->
@@ -91,3 +91,32 @@ if (created.ok) {
 - Trees are immutable. `apply(tree, operations)` applies `insert`, `remove`, `move`, `replace`, `setAttrs`, `setText` and `duplicate`. It returns a new tree that shares what did not change, and the inverse operations, or `{ ok: false, error }`, the tree untouched, when an operation breaks a rule. A list of operations is applied whole or not at all, in time linear in its length and in the size of the containers it changes.
 - An operation is refused when it takes a container further from its `min` and `max`; a value read with one column can take a second. A new block must have its containers within their bounds. The inverse operations always restore the tree they came from, even one the rules would refuse now (a container out of bounds, a block whose type was registered since), when they are applied by the same model, whole and in order, to the tree the operations returned, or to a tree an undo or a redo gave back for it. Applied anywhere else, they are checked as any operation. A block given to an operation is copied, then checked: changing it afterwards changes nothing.
 - `moveTargets(tree, id)` lists the containers a block may move to (`null`: the top level); `convert(block, type)` makes a block of another type of the same kind, keeping its id, for a `replace`, and reports what it drops.
+
+## The base block types
+
+`k-meleon/blocks` has the types of the blocks a page is made of: `paragraph`, `heading` (`level`), `list` (`ordered`, `start`) and `list-item`, `quote` (`citation`), `code` (`language`, plain text), `separator`, `columns` (2 to 4 `column`s) and `image` (`src`, `alt`, `caption`, `width`, `height`). `<km-block-builder>` registers those whose name the page has not taken; a server that reads values does the same:
+
+```ts
+import { createBlockModel, createBlockTypeRegistry, registerBaseBlockTypes } from 'k-meleon/blocks';
+
+const registry = createBlockTypeRegistry();
+registerBaseBlockTypes(registry);
+const model = createBlockModel({ registry });
+```
+
+## Static HTML
+
+A value holds texts and delimiters, not the markup of its blocks. To show a page without k-meleon, write its HTML and store it beside the value:
+
+```ts
+import { renderBlocksToHtml } from 'k-meleon/blocks';
+import markdown from 'k-meleon/types/markdown';
+
+const { html, losses } = await renderBlocksToHtml(value, { textTypes: [markdown] });
+```
+
+- `textTypes` are the types of the text blocks, as a list or a registry. In a page that registered them with `registerTextType()`, leave it out. `plain` needs none.
+- `registry` is the registry of block types (default: the page's); the base types stand in for what it lacks.
+- The output is semantic HTML, one top-level block per line: `<h1>`–`<h6>`, `<p>`, `<ul>`/`<ol>`, `<blockquote>`, `<pre><code class="language-…">`, `<hr>`, `<figure class="km-image">`, `<div class="km-columns km-columns--2"><div class="km-column">`. The theme (`k-meleon.css`) lays the columns out; without it, give `.km-columns` a `display: flex`.
+- A block of a type of the page is a `<div class="km-block-<name>">` around its text or blocks; a leaf of such a type, an unknown block and a text whose type is missing are left out and listed in `losses`. `unknown: 'text'` writes their source as escaped text instead.
+- The values are untrusted input, and the output is safe to put in a page: only a fixed list of elements and attributes, every text and attribute escaped, URLs checked (`javascript:`, `data:` and `blob:` are not written), no `style` and no event handler, never the source of a block as markup. The names in `losses` come from the value: escape them where you show them. Time is linear in the size of the content.

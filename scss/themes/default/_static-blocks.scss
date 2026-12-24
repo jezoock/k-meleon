@@ -1,0 +1,36 @@
+@use './tokens' as *;
+
+// Minimal styles for the HTML of `renderBlocksToHtml()` (docs/blocks.md, "Static HTML"), for a page that loads the theme. Only
+// what the elements do not say by themselves: columns side by side (one under the other where they do not fit), images that
+// fit their line, and the spaces of a plain text. No specificity (:where): a rule
+// of the page wins.
+
+:where(.km-columns) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: #{ds-spacing(3)};
+  align-items: flex-start;
+}
+
+:where(.km-column) {
+  flex: 1 1 var(--km-column-min-width, 14rem);
+  min-inline-size: 0;
+}
+
+:where(.km-image) {
+  margin-inline: 0;
+}
+
+:where(.km-image img) {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+:where(.km-text-plain) {
+  white-space: pre-wrap;
+}
+
+:where(.km-block-unknown) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,6 @@
 # km-block-builder
 
-A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and other text blocks, each edited by its own `<km-editor>`, and the blocks of the block types the page registers (headings, images, separators, columns…). The user adds, reorders, nests, duplicates, transforms and deletes them. The value is a string with each block between comment delimiters: [The block format](../../../docs/blocks.md). The decisions are in [ADR 0007](../../../docs/adr/0007-block-model.md) (the model) and [ADR 0008](../../../docs/adr/0008-block-builder.md) (the component). Experimental until KM-35.
+A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and other text blocks, each edited by its own `<km-editor>`, the [base blocks](#the-base-blocks) (headings, lists, quotes, code, images, separators, columns) and the blocks of the block types the page registers. The user adds, reorders, nests, duplicates, transforms and deletes them. The value is a string with each block between comment delimiters: [The block format](../../../docs/blocks.md). The decisions are in [ADR 0007](../../../docs/adr/0007-block-model.md) (the model) and [ADR 0008](../../../docs/adr/0008-block-builder.md) (the component) and [ADR 0009](../../../docs/adr/0009-base-blocks.md) (the base blocks). Experimental until KM-35.
 
 ## Usage
 
@@ -8,24 +8,50 @@ A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and
 <km-block-builder name="page" label="Page"></km-block-builder>
 
 <script type="module">
-  import { defineBlockType, getBlockTypeRegistry } from 'k-meleon/blocks';
-
-  // The block types of the page (the builder brings `paragraph` only), registered before the builders read a value.
-  getBlockTypeRegistry().register(defineBlockType({ name: 'heading', label: 'Heading', attrs: { level: { type: 'number', default: 2, values: [1, 2, 3] } }, text: { defaultType: 'plain' } }));
-
   const builder = document.querySelector('km-block-builder');
   builder.value = '<!-- km:heading -->\nTitle\n<!-- /km:heading -->\n<!-- km:paragraph -->\nText\n<!-- /km:paragraph -->';
   builder.addEventListener('kmInput', event => console.log(event.detail.value));
 </script>
 ```
 
-- **Blocks**: a text block is a `<km-editor>` of the block's text type (`type`) with its text (`value`); a container (columns, a column) is a nested list of its blocks, with a "+" at its end; a leaf (a separator, an image) shows the label of its type until KM-33 gives it a rendering; a block of a type the page has not registered is an "Unknown block" box, which shows its source as text (never as HTML) and which can be moved, duplicated and deleted, not edited.
-- **Block types**: the builder reads the registry of the page (`getBlockTypeRegistry()` of `k-meleon/blocks`), the one every bundle of the package shares. It registers its own `paragraph` (a text block of any text type, `plain` by default) when the registry has no type of that name; a page that registers its own `paragraph`, before or after, gets it. Register the types before setting a value: a value read before its type is registered keeps those blocks as unknown ones. The text types of the text blocks are those of the editors ([Text types](../km-editor/readme.md#text-types)).
+- **Blocks**: a text block is a `<km-editor>` of the block's text type (`type`) with its text (`value`); a container (a list, a quote, columns, a column) is a nested list of its blocks, with a "+" at its end; a leaf is the separator, the image, or, for a type of the page, the label of its type; a block of a type the page has not registered is an "Unknown block" box, which shows its source as text (never as HTML) and which can be moved, duplicated and deleted, not edited.
+- **Block types**: the builder reads the registry of the page (`getBlockTypeRegistry()` of `k-meleon/blocks`), the one every bundle of the package shares. It registers each [base type](#the-base-blocks) whose name the registry does not have; a page that registers its own type of one of these names, before or after, gets it. Register the types before setting a value: a value read before its type is registered keeps those blocks as unknown ones. The text types of the text blocks are those of the editors ([Text types](../km-editor/readme.md#text-types)).
 - **Content**: `value` is the string. It gives back the string it was set to, verbatim, until the first change of the blocks, then the blocks written in the canonical form (ADR 0007, "The value contract"). Setting `value` to the value it has does nothing. `getDocument()` gives the JSON form (`{ format: 'k-meleon/blocks', version: 1, blocks }`); `setDocument(json)` takes it, as an object or as text, and resolves what it could not keep; a document that is not one of the format rejects with a `TypeError`, and nothing changes.
 - **What is dropped**: a value or a document whose parts break the rules of their types (an attribute out of its values, a URL that is not safe) is read with those parts dropped or set to their defaults; `kmError` (`code: 'content-dropped'`, `cause`: the losses, as `ContentLoss[]`) says so, once the builder is loaded for a value given before.
 - **Changes**: every change of the user (typing in a block, and each action below) is an operation of the model (`apply()`), and emits `kmInput`, whose `detail.value` is written when it is read. A change from code (`value`, `setDocument()`, a form reset) emits nothing. [Undo and redo](#undo-and-redo) take back the changes.
 - **Events**: `kmInput`, `kmChange` (the focus leaves the builder with another value), `kmFocus` and `kmBlur` (the focus enters and leaves the builder: moving between its blocks, editors, toolbars and menus emits nothing), `kmHistoryChange`, `kmError`, and `kmPrompt` (the confirmation of a transform that loses content, below). The editors of the blocks keep their `kmInput`, `kmChange`, `kmFocus` and `kmBlur` to the builder; their `kmError`, `kmPrompt` (a link, an image…), `kmSelectionChange`, `kmModeChange` and `kmTypeChange` reach the page, with the editor as their target. The types of the events are `KmBlockBuilderCustomEvent<Detail>` of the package root.
 - **States**: `readonly` (the blocks are read and reached, the editors are read-only, nothing is added, moved or removed: no "+", no handle, no toolbar, no settings), `disabled`, `required`; see [Forms](#forms).
+
+## The base blocks
+
+| Block       | What it is                                                              | Settings                                              |
+| ----------- | ----------------------------------------------------------------------- | ----------------------------------------------------- |
+| `paragraph` | a text of any text type, `plain` by default                             | text type                                             |
+| `heading`   | a title                                                                 | `level` 1 to 6, text type                             |
+| `list`      | items (`list-item`, one text each), bulleted or numbered; no nesting    | `ordered`, `start`                                    |
+| `quote`     | paragraphs, headings, lists and code                                    | `citation`                                            |
+| `code`      | plain text; Enter is always content                                     | `language`                                            |
+| `image`     | a picture by its URL, with a caption                                    | `src`, `alt`, `caption`, `width`, `height`            |
+| `separator` | a rule                                                                  |                                                       |
+| `columns`   | 2 to 4 `column`s of any block but columns; they wrap, and stack in a builder under 480 px | the number of columns                              |
+
+Changing the number of columns loses no block: a new column is empty, and the blocks of a column that goes (by the setting, or "Delete" on the column) move into the column beside it.
+
+**`allowedBlocks`** bounds what the builder offers ("+", "/", "Transform to…", Enter, dropped images): a list, or the names in the attribute, `<km-block-builder allowed-blocks="paragraph heading list image">`. `list-item` comes with `list`, `column` with `columns`. The blocks a value has are kept and edited whatever their type.
+
+## Images and uploads
+
+Without an upload, an image takes a URL ("Add an image address", or its settings): `http`, `https` or relative, as `isSafeUrl()` accepts; `data:` and `blob:` are refused. A host that stores files gives the builder its upload:
+
+```js
+builder.upload = async (file, { signal }) => {
+  const response = await fetch('/images', { method: 'POST', body: file, signal });
+  if (!response.ok) throw new Error('refused');
+  return (await response.json()).url; // or { url, alt, width, height }
+};
+```
+
+The image then has "Upload an image" (and "Replace the image" once it has one, on the selected block), and image files dropped or pasted onto the builder go to it, into the empty image they are brought to or into new image blocks. While it runs the block says so, with "Cancel upload" (`signal` is aborted); a rejection shows "Try again" and "Dismiss". Only a URL that passes the check is kept; another one is refused and said so. The value changes when the answer comes (one step of the history); an upload whose block is gone, undone or given another image, or whose builder is locked or given another value, is aborted and its answer ignored.
 
 ## Actions
 
@@ -41,7 +67,7 @@ A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and
 | Settings                | the toolbar                                                      | the [settings panel](#settings) of the block                                                                                                                                |
 | Undo, redo              | the buttons above the blocks; Mod-z, Mod-Shift-z, Mod-y          | [Undo and redo](#undo-and-redo)                                                                                                                                             |
 
-A change the rules refuse (deleting a column below the `min` of its columns) changes nothing. The toolbar is that of the selected block: the block that has the focus, or holds it. **Transforming** a block that would lose content (another text type, attributes the other type does not have) asks first, as `convertTo({ confirm: true })` of the editor does: `kmPrompt` (cancelable; `detail.command` is `'transform'`, `detail.conversion` has the report, with the block type names as `from` and `to`, the message and each loss with its text) is emitted first, and a host that cancels it shows its own dialog and answers with `detail.apply()` or `detail.cancel()`; else the builder shows its own confirmation (`.km-prompt`, as the editor's), whose Cancel button has the focus, and which a press elsewhere or the focus leaving the builder dismisses. Locking the builder (`readonly`, `disabled`) dismisses either: an answer after that changes nothing.
+A change the rules refuse (deleting the only item of a list, or one of the two last columns) changes nothing. The toolbar is that of the selected block: the block that has the focus, or holds it. **Transforming** a block that would lose content (another text type, attributes the other type does not have) asks first, as `convertTo({ confirm: true })` of the editor does: `kmPrompt` (cancelable; `detail.command` is `'transform'`, `detail.conversion` has the report, with the block type names as `from` and `to`, the message and each loss with its text) is emitted first, and a host that cancels it shows its own dialog and answers with `detail.apply()` or `detail.cancel()`; else the builder shows its own confirmation (`.km-prompt`, as the editor's), whose Cancel button has the focus, and which a press elsewhere or the focus leaving the builder dismisses. Locking the builder (`readonly`, `disabled`) dismisses either: an answer after that changes nothing.
 
 ## Undo and redo
 
@@ -49,7 +75,8 @@ The builder has **one history** for the whole page: typing, the commands of the 
 
 ## Enter and Backspace across blocks
 
-- **Enter** at the end of a text block makes a new paragraph after it, of the same text type, when the type does nothing with Enter there: plain text, and a paragraph or a heading of Markdown, HTML or RTF. In a list, a quote, a table or code, in a screenplay, in code types and in a type that binds Enter, it stays the type's. **Shift-Enter** stays in the block.
+- **Lists, quotes, code**: Enter at the end of a list item makes the next item; on the empty last item of a list, or the empty last paragraph of a quote, it leaves it (a paragraph after). In code, Enter is never taken. Backspace in the only, empty item of a list (or block of a quote) turns it into a paragraph; items and code join only their own kind.
+- **Enter** at the end of a text block makes a new paragraph after it, of the same text type, when the type does nothing with Enter there: plain text, and a paragraph or a heading of Markdown, HTML or RTF. In a list, a quote, a table or code of a text, in a screenplay, in code types and in a type that binds Enter, it stays the type's. **Shift-Enter** stays in the block.
 - **Backspace** at the start of an empty text block deletes it and goes to the end of the block before. At the start of a text block with text, it joins the block just before it in the same list when both have the same text type, the block that goes has no attribute but its defaults, and both strings can be kept as they are (not RTF); else only the focus goes there.
 
 ## The "/" menu
@@ -66,7 +93,7 @@ One formatting toolbar (`<km-toolbar>`), above the blocks, is connected to the e
 
 ## Phones
 
-With a coarse pointer (`(pointer: coarse)`), while the focus is in the builder, its tools (the toolbar of the block, undo, redo, the formatting toolbar) are fixed at the bottom of the screen, above the on-screen keyboard, and the builder has room below its last block for them; their rows scroll sideways. Targets are at least 44 px (`--km-block-builder-touch-size`); columns wrap. The "+" in the margin above a block is left out: "Add a block before" is in the toolbar.
+With a coarse pointer (`(pointer: coarse)`), while the focus is in the builder, its tools (the toolbar of the block, undo, redo, the formatting toolbar) are fixed at the bottom of the screen, above the on-screen keyboard, and the builder has room below its last block for them; their rows scroll sideways. Targets are at least 44 px (`--km-block-builder-touch-size`); columns are one under the other. The "+" in the margin above a block is left out: "Add a block before" is in the toolbar.
 
 ## Keyboard
 
@@ -118,7 +145,7 @@ The keys of the editors are theirs ([Keyboard](../km-editor/readme.md#keyboard))
 
 - **Classes**: `km-block-builder` on the element, and the states `--readonly`, `--disabled`, `--empty` (no block), `--invalid`, `--touch` (a coarse pointer), `--settings-side`. Each block is `.km-block-builder__block` with `--text`, `--container`, `--leaf` or `--opaque`, and `--selected`; `data-type` is its type, `data-key` its id. The parts: `__list` (`--vertical`, `--horizontal`), `__handle`, `__insert-before`, `__toolbar`, `__button`, `__body`, `__editor`, `__label`, `__children`, `__inserter`, `__insert`, `__menu`, `__menu-item`, `__slash`, `__option`, `__bar` (`--docked`), `__history`, `__format`, `__settings` (`--side`, `--sheet`), `__field`, `__input`, `__field-error`, `__opaque`, `__source`, `__confirm`, `__status`.
 - **Theme**: `k-meleon/dist/css/k-meleon.css` sets the properties below from the roles of the theme (`--km-color-*`), light and dark; without it, the builder falls back to system colors. Override one with a rule on `km-block-builder` (the theme declares them with no specificity).
-- **Custom properties**: the lists and blocks: `--km-block-builder-gap`, `--km-block-builder-block-padding-block`, `--km-block-builder-block-padding-inline` (the start leaves room for the handle), `--km-block-builder-block-border-color`, `--km-block-builder-block-hover-border-color`, `--km-block-builder-selected-border-color`, `--km-block-builder-block-radius`, `--km-block-builder-grabbed-background`, `--km-block-builder-grabbed-border-color`, `--km-block-builder-focus-outline`, `--km-block-builder-focus-outline-offset`, `--km-block-builder-muted-color` (the handle, labels, hints), `--km-block-builder-disabled-opacity`; the toolbar and buttons: `--km-block-builder-toolbar-background`, `--km-block-builder-toolbar-color`, `--km-block-builder-toolbar-radius`, `--km-block-builder-toolbar-shadow`, `--km-block-builder-border-color`, `--km-block-builder-button-size`, `--km-block-builder-button-color`, `--km-block-builder-button-background`, `--km-block-builder-button-hover-background`, `--km-block-builder-button-radius`; the menus: `--km-block-builder-menu-background`, `--km-block-builder-menu-color`, `--km-block-builder-menu-radius`, `--km-block-builder-menu-shadow`, `--km-block-builder-menu-min-width`, `--km-block-builder-menu-z-index`; the tools above the blocks: `--km-block-builder-bar-background`, `--km-block-builder-bar-space` (the room between them and the first block), `--km-block-builder-bar-z-index`; the settings: `--km-block-builder-settings-width`, `--km-block-builder-input-background`, `--km-block-builder-error-color`, `--km-block-builder-sheet-z-index`; phones: `--km-block-builder-touch-size`, `--km-block-builder-dock-z-index`; unknown blocks: `--km-block-builder-opaque-background`, `--km-block-builder-opaque-border-color`, `--km-block-builder-source-font-family`, `--km-block-builder-source-max-height`. The confirmation is a `.km-prompt` ([Styling](../km-editor/readme.md#styling)).
+- **Custom properties**: the lists and blocks: `--km-block-builder-gap`, `--km-block-builder-block-padding-block`, `--km-block-builder-block-padding-inline` (the start leaves room for the handle), `--km-block-builder-block-border-color`, `--km-block-builder-block-hover-border-color`, `--km-block-builder-selected-border-color`, `--km-block-builder-block-radius`, `--km-block-builder-grabbed-background`, `--km-block-builder-grabbed-border-color`, `--km-block-builder-focus-outline`, `--km-block-builder-focus-outline-offset`, `--km-block-builder-muted-color` (the handle, labels, hints), `--km-block-builder-disabled-opacity`; the toolbar and buttons: `--km-block-builder-toolbar-background`, `--km-block-builder-toolbar-color`, `--km-block-builder-toolbar-radius`, `--km-block-builder-toolbar-shadow`, `--km-block-builder-border-color`, `--km-block-builder-button-size`, `--km-block-builder-button-color`, `--km-block-builder-button-background`, `--km-block-builder-button-hover-background`, `--km-block-builder-button-radius`; the menus: `--km-block-builder-menu-background`, `--km-block-builder-menu-color`, `--km-block-builder-menu-radius`, `--km-block-builder-menu-shadow`, `--km-block-builder-menu-min-width`, `--km-block-builder-menu-z-index`; the tools above the blocks: `--km-block-builder-bar-background`, `--km-block-builder-bar-space` (the room between them and the first block), `--km-block-builder-bar-z-index`; the settings: `--km-block-builder-settings-width`, `--km-block-builder-input-background`, `--km-block-builder-error-color`, `--km-block-builder-sheet-z-index`; phones: `--km-block-builder-touch-size`, `--km-block-builder-dock-z-index`; the base blocks: `--km-block-builder-heading-<level>-size`, `--km-block-builder-code-background`, `--km-block-builder-quote-border-color`, `--km-block-builder-separator-color`, `--km-block-builder-column-min-width`; unknown blocks: `--km-block-builder-opaque-background`, `--km-block-builder-opaque-border-color`, `--km-block-builder-source-font-family`, `--km-block-builder-source-max-height`. The confirmation is a `.km-prompt` ([Styling](../km-editor/readme.md#styling)).
 - The lists are `ds-sortable`: the builder sets their `--ds-sortable-*` properties from its own.
 
 ## Texts

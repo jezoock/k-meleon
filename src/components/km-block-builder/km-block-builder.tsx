@@ -54,6 +54,9 @@ const BLOCK_CLASS = 'km-block-builder__block';
 /** The width of a builder from which the settings of a block are a panel beside the blocks, not a sheet. */
 const SIDE_PANEL_WIDTH = 640;
 
+/** The width of a builder under which columns are one under the other (and moved with Up and Down). */
+const STACK_WIDTH = 480;
+
 let nextId = 0;
 
 /** The field of the settings of `columns` that says how many columns it has: not an attribute. */
@@ -374,7 +377,7 @@ export class KmBlockBuilder {
     const width = this.hostContainer.getBoundingClientRect().width;
     if (width > 0) {
       this.wide = width >= SIDE_PANEL_WIDTH;
-      this.narrow = !this.wide;
+      this.narrow = width < STACK_WIDTH;
     }
   };
 

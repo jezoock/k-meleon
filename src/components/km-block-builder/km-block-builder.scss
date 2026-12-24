@@ -57,12 +57,13 @@ km-toolbar.km-block-builder__format {
   gap: var(--km-block-builder-gap, 0.75rem);
 }
 
-// Columns side by side (a renderer that says `horizontal`): each child takes its share of the row.
+// Columns side by side (a renderer that says `horizontal`): each child takes its share of the row, and goes to the next one
+// where it would be narrower than a text needs.
 .km-block-builder__list--horizontal {
-  flex-flow: row nowrap;
+  flex-flow: row wrap;
 
   > .km-block-builder__block {
-    flex: 1 1 0;
+    flex: 1 1 var(--km-block-builder-column-min-width, 12rem);
     min-inline-size: 0;
   }
 }
@@ -632,14 +633,6 @@ km-block-builder.--touch {
   .km-block-builder__input,
   .km-block-builder__field--checkbox {
     min-block-size: var(--km-block-builder-touch-size, 2.75rem);
-  }
-
-  .km-block-builder__list--horizontal {
-    flex-wrap: wrap;
-
-    > .km-block-builder__block {
-      flex-basis: 12rem;
-    }
   }
 
   .km-block-builder__inserter {
