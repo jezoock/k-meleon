@@ -62,6 +62,7 @@ export const fr = {
   text: 'Texte',
   level: 'Niveau',
   language: 'Langage',
+  info: 'Détails du bloc de code',
   start: 'Numéro de départ',
   alt: 'Texte alternatif',
   href: 'Adresse du lien',

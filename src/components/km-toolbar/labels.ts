@@ -60,6 +60,7 @@ export const STANDARD_LABELS: LabelTable = {
   text: 'Text',
   level: 'Level',
   language: 'Language',
+  info: 'Code block details',
   start: 'Start number',
   alt: 'Alternative text',
   href: 'Link address',

@@ -1,7 +1,8 @@
 // What copy and cut put in the clipboard as HTML: the content as the rich view renders it, through the same safety as the
 // view (docs/adr/0003-text-type-contract.md): only elements of the allow-list, no `on*` attributes, no URL that is not safe,
 // no style, no class or attribute of the engine. What stays is what another application, or another k-meleon editor, needs:
-// the elements, links and images, `start` of lists, the language of a code block (`language-js`), an entity (`data-km-entity`),
+// the elements, links and images, `start` of lists, the language of a code block (`language-js`) and the rest of its info
+// string (`data-km-info`, inert), an entity (`data-km-entity`),
 // and, on the first element, the `data-pm-slice` that tells a k-meleon editor how far the slice is open (its paste uses it).
 
 import { DOMSerializer } from 'prosemirror-model';
@@ -22,6 +23,7 @@ const ELEMENT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
   li: new Set(['value']),
   td: new Set(['colspan', 'rowspan']),
   th: new Set(['colspan', 'rowspan', 'scope']),
+  pre: new Set(['data-km-info']),
   span: new Set(['data-km-entity', 'data-id', 'data-km-soft-break']),
 };
 

@@ -84,6 +84,12 @@ Tâches reprises de la section « En attente ».
 | KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode ; presse-papiers RTF | fait ([#29](https://github.com/jezoock/k-meleon/pull/29)) |
 | KM-36 | Release 0.3.0 (types HTML et RTF) ; installation des navigateurs bornée dans la CI                                               | fait ([#30](https://github.com/jezoock/k-meleon/pull/30)) |
 
+## Suites de la 0.3.0
+
+| ID    | Livrable                                                                                               | Statut                                                    |
+| ----- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| KM-37 | Markdown garde la fin de la ligne d'ouverture des blocs de code (` ```js title="a" `), hors de la page | fait ([#31](https://github.com/jezoock/k-meleon/pull/31)) |
+
 ## En attente
 
 Mises en attente le 21 décembre 2026, pour se concentrer sur le script et l'existant ; elles seront replanifiées plus tard.

@@ -16,6 +16,7 @@ export type Block =
   | { block: 'blockquote'; children: Block[] }
   | { block: 'bulletList'; loose?: true; tasks?: (boolean | null)[]; items: Block[][] }
   | { block: 'orderedList'; loose?: true; tasks?: (boolean | null)[]; start: number; items: Block[][] }
+  /** `language` is the whole info string. */
   | { block: 'code'; language: string; text: string }
   | { block: 'rule' };
 
@@ -79,6 +80,13 @@ const tasksOf = (items: KmElementNode[]) => {
   return tasks.some(task => task !== null) ? { tasks } : {};
 };
 
+/** The info string of a code block, put together as commonmark.js has it: the language, a space, the rest (`info`). */
+const infoString = (language: unknown, info: unknown): string => {
+  if (typeof info !== 'string') return String(language ?? '');
+  // An `info` that starts with the token of the language is the whole info string (`{.haskell}`).
+  return typeof language === 'string' && /[\w+#.-]+/.exec(info)?.[0] !== language ? `${language} ${info}` : info;
+};
+
 const kmBlock = (node: KmElementNode): Block => {
   const attrs = node.attrs ?? {};
   const children = (node.content ?? []) as KmElementNode[];
@@ -103,7 +111,7 @@ const kmBlock = (node: KmElementNode): Block => {
         items: children.map(item => ((item.content ?? []) as KmElementNode[]).map(kmBlock)),
       };
     case 'codeBlock':
-      return { block: 'code', language: String(attrs.language ?? ''), text: (node.content ?? []).map(child => (child as KmTextNode).text).join('') };
+      return { block: 'code', language: infoString(attrs.language, attrs.info), text: (node.content ?? []).map(child => (child as KmTextNode).text).join('') };
     case 'horizontalRule':
       return { block: 'rule' };
     default:

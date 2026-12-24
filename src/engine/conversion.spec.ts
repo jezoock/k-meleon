@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KmDocument, TextType } from '../core';
+import { html } from '../types/html';
 import { markdown } from '../types/markdown';
 import { plain } from '../types/plain';
 import { convertDocument } from './conversion';
@@ -82,6 +83,13 @@ describe('convertDocument, the attributes the target does not declare', () => {
       { kind: 'attr', name: 'codeBlock.language', count: 1 },
       { kind: 'attr', name: 'orderedList.start', count: 1 },
     ]);
+  });
+
+  it('count the rest of an info string that the target does not keep (HTML)', () => {
+    const { document, losses } = convertDocument(markdown, html, read(markdown, '```js title="a"\ncode\n```\n\n```ts\nx\n```'));
+    expect(document.content[0]).toEqual({ type: 'codeBlock', attrs: { language: 'js' }, content: [{ type: 'text', text: 'code' }] });
+    expect(losses).toEqual([{ kind: 'attr', name: 'codeBlock.info', count: 1 }]);
+    expect(write(html, document)).not.toContain('title');
   });
 
   it('turn a block whose attribute value the target does not allow into its default block', () => {
