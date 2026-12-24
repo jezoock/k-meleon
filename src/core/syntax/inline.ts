@@ -3,7 +3,7 @@
 // generalized: one pass collects text, escapes, atoms, raw spans, delimiter runs and template openers; template marks
 // close against the nearest opener (emphasis inside them is resolved first); emphasis is resolved with the delimiter
 // stack (flanking, the rule of three, the longest delimiter that fits). It is linear in the length of the text but for
-// the patterns of template values, which run in the bound of their value (TEMPLATE_WINDOW, or a URL's).
+// the patterns of template values, which run in the bound of their value (TEMPLATE_WINDOW; a long URL on a budget per source).
 //
 // Writing nests the marks (the longest running outside), moves the whitespace at the edges of delimited marks outside
 // them, and escapes what would read as syntax. It then reads its own output back: when that is not the content (a

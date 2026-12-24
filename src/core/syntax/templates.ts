@@ -288,9 +288,10 @@ const positionsOf =
   };
 
 /**
- * What reading may spend, per character of a source, on the values that go past the ordinary bounds: the URLs of more than
- * `TEMPLATE_WINDOW` characters, and the openings whose literals lie that far. A long link costs about twice its length
- * (its pattern, then its text), so that a document of long links spends half of it.
+ * What reading may spend, per character of a source, on what goes past the ordinary bounds: the URLs of more than
+ * `TEMPLATE_WINDOW` characters, and the openings whose literals lie that far. A long link costs about two and a half times
+ * its length (its pattern within the ordinary window, then within its bound, then its text): a document made of long links
+ * spends less than half of it.
  */
 const WIDE_BUDGET = 8;
 
