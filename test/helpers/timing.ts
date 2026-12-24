@@ -24,12 +24,22 @@ const timed = (work: () => unknown): number => {
 /**
  * Checks that `run` takes about linear time on `input(size)`, against `input(size / 4)`. When the large input is done in
  * less than the smallest time the check can fail at (`FLOOR * MAX_GROWTH`), nothing else is timed: run again, it could
- * only be faster.
+ * only be faster. A `ceiling`, in milliseconds, also bounds the fastest run of the large input: linear work with a constant
+ * far too large (each character of the input read thousands of times) is caught too. Keep it far above what the input
+ * takes, so that a slow machine passes.
  */
-export const expectLinearTime = <T>(input: (size: number) => T, run: (value: T) => unknown, size: number, label = ''): void => {
+export const expectLinearTime = <T>(input: (size: number) => T, run: (value: T) => unknown, size: number, label = '', ceiling = CEILING): void => {
   const large = input(size);
   let time = timed(() => run(large));
   expect(time, `${label} (hang guard)`).toBeLessThan(CEILING);
+  if (time < Math.min(ceiling, FLOOR * MAX_GROWTH)) return;
+  // Above the ceiling, a few runs more: the fastest counts.
+  for (let i = 0; i < RUNS && time >= ceiling; i++)
+    time = Math.min(
+      time,
+      timed(() => run(large)),
+    );
+  expect(time, `${label}: ${time.toFixed(0)} ms, above the ceiling of ${ceiling} ms`).toBeLessThan(ceiling);
   if (time < FLOOR * MAX_GROWTH) return;
   const small = input(Math.floor(size / 4));
   let base = Infinity;

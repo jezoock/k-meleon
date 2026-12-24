@@ -2,6 +2,8 @@
 // (`format: 'url'`) at most `MAX_URL_LENGTH` once read. Long links of the BBCode fixture, of a BBCode with titles, images and
 // escaped URLs, and reading that stays linear. The Markdown cases: test/markdown/long-links.spec.ts.
 
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { KmDocument, KmNode, SyntaxDefinition, TextType } from '../../src/core';
 import { readValue, writeValue } from '../../src/core/format';
@@ -52,6 +54,48 @@ const wide = {
     escapes: { attribute: { prefix: { char: '\\', chars: '\\]"' }, unicode: { above: 127, template: '\\u{code}?', units: 'utf16', signed: true } } },
   } satisfies SyntaxDefinition,
 } as TextType;
+
+/** A BBCode of one link rule, `[url={href}]`, of a pattern or none, with the escapes of `wide` or none. */
+const oneLink = (name: string, pattern: string | undefined, escaped: boolean): TextType =>
+  ({
+    ...bbcode,
+    name,
+    syntax: {
+      ...bbcode.syntax,
+      marks: [{ kind: 'template', mark: 'link', open: '[url={href}]', close: '[/url]', ...(pattern ? { patterns: { href: pattern } } : {}) }],
+      escapes: escaped ? wide.syntax?.escapes : {},
+    },
+  }) as TextType;
+/** A URL pattern that runs over the openings after it (`[url=` is part of a URL), with `\uN?` escapes. */
+const overOpenings = oneLink('bbcode-over-openings', '(?:[^\\]\\s\\\\]|\\\\.)+', true);
+/** No pattern: a URL up to the first `]` that is not escaped. */
+const lazyEscaped = oneLink('bbcode-lazy-escaped', undefined, true);
+const lazyPlain = oneLink('bbcode-lazy-plain', undefined, false);
+/** A URL pattern without escapes: a URL's bound is 8,192 characters. */
+const plainPattern = oneLink('bbcode-plain-pattern', '[^\\]\\s]+', false);
+/** Two values, the URL second: what is found of it is kept by where it starts, for one read. */
+const twoValues = {
+  ...bbcode,
+  name: 'bbcode-two-values',
+  schema: { ...bbcode.schema, marks: { ...bbcode.schema.marks, link: { attrs: { href: url, x: optional } } } },
+  syntax: {
+    ...bbcode.syntax,
+    marks: [{ kind: 'template', mark: 'link', open: '[a={x} h={href} end]', close: '[/a]', patterns: { x: '[a-z]*', href: '(?:[^\\]\\\\]|\\\\.)+' } }],
+    escapes: { attribute: { prefix: { char: '\\', chars: '\\]' } } },
+  },
+} as TextType;
+/** An atom whose template ends with a URL of a pattern, and one whose URL is the rest of the template, without a pattern. */
+const embeds = (name: string, patterns?: Record<string, string>) =>
+  ({
+    ...bbcode,
+    name,
+    schema: {
+      ...bbcode.schema,
+      atoms: { ...bbcode.schema.atoms, embed: { attrs: { src: url }, text: '{src}' } },
+      blocks: { ...bbcode.schema.blocks, paragraph: { content: '(text | embed)*' } },
+    },
+    syntax: { ...bbcode.syntax, atoms: [{ kind: 'template', atom: 'embed', template: '!embed {src}', ...(patterns ? { patterns } : {}) }] },
+  }) as TextType;
 
 const doc = (...content: KmNode[]): KmDocument => ({ type: 'doc', content: [{ type: 'paragraph', content }] });
 const text = (value: string, ...marks: string[]): KmNode => ({ type: 'text', text: value, ...(marks.length ? { marks: marks.map(type => ({ type })) } : {}) });
@@ -179,14 +223,84 @@ describe('long links and images of a syntax with titles and escapes', () => {
   });
 });
 
+describe('values are read whole or not at all', () => {
+  it.each([
+    ['a pattern', embeds('embed-pattern', { src: '\\S+' })],
+    ['no pattern', embeds('embed-rest')],
+  ])('a URL at the end of a template, of %s, of more than 8,192 characters is text, not a shorter URL', (_name, type) => {
+    const content = (source: string) => readValue(type, source).content?.[0].content;
+    for (const length of [MAX_URL_LENGTH + 1, 9000, 20_000]) {
+      const source = `!embed ${longUrl(length)}`;
+      expect(content(source)).toEqual([{ type: 'text', text: source }]);
+    }
+    expect(content(`!embed ${longUrl(MAX_URL_LENGTH)} after`)).toEqual([
+      { type: 'embed', attrs: { src: longUrl(MAX_URL_LENGTH) } },
+      { type: 'text', text: ' after' },
+    ]);
+  });
+
+  it('a value that is no URL, of more than 4,096 characters, at the end of a template is text', () => {
+    const type = {
+      ...bbcode,
+      name: 'bbcode-tag',
+      schema: {
+        ...bbcode.schema,
+        atoms: { ...bbcode.schema.atoms, tag: { attrs: { name: { type: 'string' } }, text: '#{name}' } },
+        blocks: { ...bbcode.schema.blocks, paragraph: { content: '(text | tag)*' } },
+      },
+      syntax: { ...bbcode.syntax, atoms: [{ kind: 'template', atom: 'tag', template: '#{name}', patterns: { name: '\\w+' } }] },
+    } as TextType;
+    const content = (source: string) => readValue(type, source).content?.[0].content;
+    expect(content(`#${'a'.repeat(TEMPLATE_WINDOW)}`)).toEqual([{ type: 'tag', attrs: { name: 'a'.repeat(TEMPLATE_WINDOW) } }]);
+    expect(content(`#${'a'.repeat(TEMPLATE_WINDOW + 1)}`)).toEqual([{ type: 'text', text: `#${'a'.repeat(TEMPLATE_WINDOW + 1)}` }]);
+  });
+
+  it('reads every long link of a document of long links', () => {
+    const hrefs = Array.from({ length: 12 }, (_, i) => longUrl(MAX_URL_LENGTH - i, i % 2 ? 'é]"\\' : 'a'));
+    const document = doc(...hrefs.flatMap((href, i) => [text(`${i} `), { type: 'text', text: 'text', marks: [{ type: 'link', attrs: { href, title: null } }] } as KmNode]));
+    const source = writeValue(wide, document);
+    expect(urls(readValue(wide, source))).toEqual(hrefs);
+    expect(urls(readValue(bbcode, writeValue(bbcode, doc(...hrefs.slice(0, 12).flatMap((href, i) => (i % 2 ? [] : [text(`${i} `), link('text', href)]))))))).toEqual(
+      hrefs.filter((_, i) => i % 2 === 0),
+    );
+  });
+
+  it('reads short links after openings that spent what long URLs may take, and long ones as text', () => {
+    // 8,000 openings run over 41,000 characters each: the budget of long URLs is spent; the ordinary bounds stay.
+    const openings = `${'[url='.repeat(8000)}${'x'.repeat(41_000)} ] `;
+    const source = `${openings}[url=https://e.invalid/]short[/url] [url=${longUrl(5000)}]long[/url]`;
+    const content = readValue(overOpenings, source).content?.[0].content ?? [];
+    expect(urls({ type: 'paragraph', content } as KmNode)).toEqual(['https://e.invalid/']);
+    // Without them, the long one is a link.
+    expect(urls(readValue(overOpenings, `[url=${longUrl(5000)}]long[/url]`))).toEqual([longUrl(5000)]);
+  });
+
+  it('keeps nothing of a read once it ends', () => {
+    // Each of the 500 URLs of an opening runs over the next ones, and is found where it starts: kept for that read only.
+    const unit = '[a= h=' + '\\\\'.repeat(4);
+    const source = (unit.repeat(500) + ' end] ').repeat(20);
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    readValue(twoValues, source);
+    gc();
+    const retained = process.memoryUsage().heapUsed - before;
+    // The source is about 100,000 characters: what a read keeps of it, a few bytes a character, is dropped.
+    expect(retained, `${(retained / 1e6).toFixed(1)} MB retained`).toBeLessThan(10e6);
+  });
+});
+
 describe('reading template values stays linear', () => {
   const SIZE = 200_000;
   const rep = (piece: string, size: number) => piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
+  /** Far above what these inputs take, far below the seconds that long URLs took when they were not bounded together. */
+  const CEILING = 1500;
   const linear = (type: TextType, input: (size: number) => string) => {
-    expectLinearTime(input, source => readValue(type, source), SIZE, 'read');
+    expectLinearTime(input, source => readValue(type, source), SIZE, 'read', CEILING);
     const documents = new Map<number, KmDocument>();
     const document = (size: number) => documents.get(size) ?? (documents.set(size, readValue(type, input(size))).get(size) as KmDocument);
-    expectLinearTime(document, value => writeValue(type, value), SIZE, 'write');
+    expectLinearTime(document, value => writeValue(type, value), SIZE, 'write', CEILING);
   };
 
   it.each([
@@ -204,4 +318,14 @@ describe('reading template values stays linear', () => {
     ['images whose URLs run over each other', (size: number) => rep(`${'[img='.repeat(1000)}b]${'c'.repeat(3000)}[/im `, size)],
     ['images whose URLs share a title', (size: number) => rep(`${'[img='.repeat(1000)}b title="${'c'.repeat(8000)}" x `, size)],
   ])('with titles and escapes: %s', (_name, input) => linear(wide, input), 20_000);
+
+  // Openings whose URL runs far, and then fails: each would run over the URLs after it, up to 81,920 characters.
+  it.each([
+    ['URLs over the openings after them, then a space', overOpenings, (size: number) => rep(`${'[url='.repeat(8000)}${'x'.repeat(41_000)} ] `, size)],
+    ['the same over escapes', overOpenings, (size: number) => rep(`${'[url='.repeat(8000)}${'\\\\'.repeat(20_500)} ] `, size)],
+    ['no pattern, escapes: openings before a far ]', lazyEscaped, (size: number) => rep(`${'[url='.repeat(2000)}${'x'.repeat(60_000)}] `, size)],
+    ['no pattern, no escapes: openings before a far ]', lazyPlain, (size: number) => rep(`${'[url='.repeat(2000)}${'x'.repeat(5000)}] `, size)],
+    ['a pattern, no escapes: openings, then a space', plainPattern, (size: number) => rep(`${'[url='.repeat(800)}${'x'.repeat(4000)} ] `, size)],
+    ['a URL after a value, over the openings after it', twoValues, (size: number) => rep(`${'[a= h=\\\\\\\\'.repeat(500)} end] `, size)],
+  ])('long URLs that fail: %s', (_name, type, input) => linear(type, input), 30_000);
 });
