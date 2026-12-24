@@ -3,7 +3,7 @@
 // generalized: one pass collects text, escapes, atoms, raw spans, delimiter runs and template openers; template marks
 // close against the nearest opener (emphasis inside them is resolved first); emphasis is resolved with the delimiter
 // stack (flanking, the rule of three, the longest delimiter that fits). It is linear in the length of the text but for
-// template matches, which are bounded (TEMPLATE_WINDOW).
+// the patterns of template values, which run in the bound of their value (TEMPLATE_WINDOW, or a URL's).
 //
 // Writing nests the marks (the longest running outside), moves the whitespace at the edges of delimited marks outside
 // them, and escapes what would read as syntax. It then reads its own output back: when that is not the content (a
@@ -13,6 +13,7 @@
 import type { Attrs, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledDelimiterRule, CompiledSyntax, CompiledTemplateAtomRule, CompiledTemplateMarkRule, EmphasisChar } from './compile';
 import type { BlockInfo, Draft } from './model';
+import { MAX_URL_LENGTH } from '../url';
 import type { CompiledTemplate } from './templates';
 import { BLANKS, leadingWhitespace, trailingWhitespace, trimEnd as stripEnd, trimStart as stripStart } from './trim';
 
@@ -440,6 +441,7 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         if (rule.textAttr) {
           if (rule.textPattern && !rule.textPattern.test(inner)) continue;
           textValues[rule.textAttr] = rule.textPrefix + inner;
+          if (rule.textUrl && textValues[rule.textAttr].length > MAX_URL_LENGTH) continue;
         }
         const mark = markOf(rule, { ...match.values, ...close.values, ...textValues });
         if (!mark) continue;
@@ -1096,6 +1098,7 @@ const ownText = (writer: Writer, pieces: Piece[], index: number): { text: string
     for (const rule of rules) {
       const attr = rule.textAttr as string;
       if (!fixedMatch(rule.attrs, mark.attrs) || mark.attrs?.[attr] !== rule.textPrefix + value || (rule.textPattern && !rule.textPattern.test(value))) continue;
+      if (rule.textUrl && value.length + rule.textPrefix.length > MAX_URL_LENGTH) continue;
       // The other attributes have their defaults, or a rule of fixed values: the form says nothing about them.
       if (Object.entries(mark.attrs ?? {}).some(([name, held]) => name !== attr && !(name in rule.attrs) && JSON.stringify(held) !== JSON.stringify(specs[name]?.default)))
         continue;

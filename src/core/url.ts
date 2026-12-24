@@ -5,6 +5,13 @@
 /** The schemes a URL may have: others (`javascript`, `vbscript`, `data`, `file`…) are refused. Relative URLs and `#fragments` are fine. */
 export const SAFE_URL_SCHEMES: readonly string[] = ['http', 'https', 'mailto', 'tel'];
 
+/**
+ * The longest URL a text type reads and writes, in UTF-16 code units (`url.length`), measured on the URL itself, not on how a
+ * syntax writes it (escaped). Signed URLs and long query strings fit. A longer URL is no link: the syntax engine and the RTF
+ * codec drop the link (or turn an image into its alt text) and keep its text, when they read and when they write.
+ */
+export const MAX_URL_LENGTH = 8192;
+
 /** Control characters (tab and line ends included) and the invisible characters a browser does not show: dropped wherever they are. */
 // eslint-disable-next-line no-control-regex
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u180e\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\ufeff]/g;

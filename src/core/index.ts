@@ -1,5 +1,5 @@
 // The core of k-meleon: framework-agnostic TypeScript, with no Stencil and no ProseMirror import (docs/architecture.md).
-// The contracts between the editor, the text types and the plugins (types only), the registry of text types, `defineTextType()` and two constants.
+// The contracts between the editor, the text types and the plugins (types only), the registry of text types, `defineTextType()` and a few constants.
 
 /** The version of the core API: raised when the contracts between the editor and the text types change. */
 export const VERSION = '0.3.0';
@@ -12,7 +12,7 @@ export type { CheckedReferences } from './define';
 export type { TextTypeIssue } from './validate';
 export { TEXT_TYPE_NAME, createTextTypeRegistry, resolveTextType } from './registry';
 export { inputRulesOf, syntaxInputRules } from './input-rules';
-export { SAFE_URL_SCHEMES, isSafeUrl } from './url';
+export { MAX_URL_LENGTH, SAFE_URL_SCHEMES, isSafeUrl } from './url';
 
 export type { AutocompleteTrigger, CreateAutocomplete, DataProvider, Suggestion } from './autocomplete';
 export type {
