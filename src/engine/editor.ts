@@ -4,6 +4,7 @@
 
 import type { Node, NodeType, Schema } from 'prosemirror-model';
 import { baseKeymap, chainCommands } from 'prosemirror-commands';
+import { undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { AllSelection, EditorState, Selection, TextSelection } from 'prosemirror-state';
@@ -33,7 +34,7 @@ import type { SourceAccess } from './caret';
 import { BY_COMMAND, FROM_CODE, blockFlowPlugin, capitalsPlugin, usesTab } from './behaviors';
 import { clipboardPlugin } from './clipboard';
 import { BlockJsonCache, fromEngineDocument, toEngineDocument } from './document';
-import { inputRulesPlugins } from './input-rules';
+import { enterRuleMatches, inputRulesPlugins } from './input-rules';
 import { CORE_KEYMAP, toEngineChord } from './keymap';
 import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from './operations';
 import { splitAtSoftBreak } from './soft-breaks';
@@ -112,6 +113,34 @@ export interface EditorEngineOptions {
   host?: HTMLElement;
   /** The label of the checkboxes of task list items, the start of their accessible names (`refreshCheckboxes()`). Default `Completed`. */
   checkboxLabel?(): string;
+}
+
+/** A collapsed or ranged selection as two positions of the document. */
+export interface CaretSelection {
+  anchor: number;
+  head: number;
+}
+
+/**
+ * Where the caret is, for a host that takes Enter, Backspace or "/" for itself (the block builder): each flag is true only when
+ * the key would do nothing of its own in the editor.
+ */
+export interface CaretContext {
+  selection: CaretSelection;
+  /** Enter at this caret would only start an empty paragraph after the content: the host may start something of its own. */
+  atFreeEnd: boolean;
+  /** Backspace at this caret would delete nothing and undo nothing: it is at the start of a first paragraph or heading. */
+  atFreeStart: boolean;
+  /** One empty paragraph. */
+  empty: boolean;
+  /** The text of a document that is one paragraph of text only; `undefined` otherwise. */
+  line: string | undefined;
+}
+
+/** Two contents joined into one value, with the caret at the place where they meet. */
+export interface JoinedContent {
+  value: string;
+  selection: CaretSelection;
 }
 
 /** The content of the editor at a moment, to tell later whether it changed (`EditorEngine.snapshot()`). Opaque. */
@@ -383,6 +412,96 @@ export class EditorEngine {
     this.source = value === undefined ? undefined : { doc: state.doc, value };
     this.view?.updateState(state);
     this.notify(state.doc, 'api', emit);
+  }
+
+  // What a host asks (the block builder)
+
+  /** The selection now. */
+  get caretSelection(): CaretSelection {
+    const { anchor, head } = this.state.selection;
+    return { anchor, head };
+  }
+
+  /** Where the caret is, and what Enter and Backspace would do there (see `CaretContext`). */
+  caretContext(): CaretContext {
+    const { doc, selection } = this.state;
+    const behaviors = this.textType.behaviors;
+    const caret = selection instanceof TextSelection && selection.empty ? selection.$from : undefined;
+    // A caret in a textblock that is a child of the document, not code: nothing around it that Enter or Backspace would leave.
+    const plainBlock = !!caret && caret.depth === 1 && !caret.parent.type.spec.code;
+    const atEnd = plainBlock && caret.parentOffset === caret.parent.content.size && caret.after(1) === doc.content.size;
+    const atStart = plainBlock && caret.parentOffset === 0 && caret.before(1) === 0;
+    const flows = !!behaviors?.blockFlow || !!behaviors?.indentation;
+    const binds = (key: string) =>
+      [this.textType.keymap, ...(this.textType.plugins ?? []).map(plugin => plugin.keymap)].some(map => Object.keys(map ?? {}).some(chord => toEngineChord(chord) === key));
+    const only = doc.childCount === 1 ? doc.firstChild : null;
+    let line: string | undefined;
+    if (only && only.type.name === defaultBlockOf(this.textType)) {
+      let text = true;
+      only.forEach(child => (text &&= child.isText));
+      if (text) line = only.textContent;
+    }
+    return {
+      selection: this.caretSelection,
+      atFreeEnd: atEnd && !flows && !binds('Enter') && !enterRuleMatches(this.schema, inputRulesOf(this.textType), this.state),
+      atFreeStart: atStart && !binds('Backspace') && !undoInputRule(this.state),
+      empty: this.isEmpty,
+      line,
+    };
+  }
+
+  /**
+   * The content of this editor followed by another value of its type, as one value that holds both texts verbatim: `value` is the
+   * two strings as they are, or with a line end or a blank line between them, and reads back as the two contents one after the
+   * other (the last paragraph and the first one made one where the two strings put end to end read so). `undefined` when no
+   * such string exists (RTF, whose value is one document), so that nothing is rewritten.
+   */
+  joinWith(value: string): JoinedContent | undefined {
+    const first = this.getValue();
+    const before = this.state.doc;
+    let lost = false;
+    const read = (text: string): Node => {
+      const { node, losses } = toEngineDocument(this.schema, readValue(this.textType, text, { resolveType: this.resolveType }));
+      lost ||= losses.length > 0;
+      return node;
+    };
+    const after = read(value);
+    const nothing = (doc: Node) => isEmptyDocument(doc, this.schema.nodes[defaultBlockOf(this.textType)]);
+    const at = (position: number): CaretSelection => {
+      const { anchor } = Selection.near(read(joined).resolve(position), 1);
+      return { anchor, head: anchor };
+    };
+    let joined = value;
+    if (nothing(before)) return { value, selection: at(0) };
+    joined = first;
+    if (nothing(after)) return { value: first, selection: at(read(first).content.size) };
+    const reads = (text: string, doc: Node) => {
+      lost = false;
+      const node = read(text);
+      return !lost && node.eq(doc);
+    };
+    const last = before.lastChild as Node;
+    const next = after.firstChild as Node;
+    if (last.isTextblock && next.isTextblock && !last.type.spec.code && !next.type.spec.code) {
+      const inline = last.copy(last.content.append(next.content));
+      const merged = before.type.create(before.attrs, before.content.replaceChild(before.childCount - 1, inline).append(after.content.cut(next.nodeSize)));
+      if (reads((joined = first + value), merged)) return { value: joined, selection: at(before.content.size - 1) };
+    }
+    const both = before.type.create(before.attrs, before.content.append(after.content));
+    for (const separator of ['', '\n', '\n\n']) if (reads((joined = first + separator + value), both)) return { value: joined, selection: at(before.content.size) };
+    return undefined;
+  }
+
+  /**
+   * Gives the editor a value and a selection that a host keeps (its undo): the value is put in as a change of code would be
+   * (no `kmInput`), then the selection, scrolled to.
+   */
+  restore(value: string | undefined, selection?: CaretSelection): void {
+    if (value !== undefined && value !== this.getValue()) this.setValue(value, { addToHistory: true });
+    if (!selection) return;
+    const { doc } = this.state;
+    const clamp = (position: number) => Math.min(Math.max(0, position), doc.content.size);
+    this.dispatch(this.state.tr.setSelection(TextSelection.between(doc.resolve(clamp(selection.anchor)), doc.resolve(clamp(selection.head)))).scrollIntoView());
   }
 
   // State and transactions

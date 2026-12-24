@@ -71,3 +71,18 @@ export const rovingIndex = (event: KeyInput, index: number, count: number, axis:
 
 /** Alt+F10: from a block or its editor, to the block toolbar (as from an editor to its formatting toolbar). */
 export const isToolbarShortcut = (event: KeyInput): boolean => event.key === 'F10' && !!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+
+/**
+ * The keys of the history of the builder: Mod-z undoes, Mod-Shift-z and Mod-y redo (`Mod`: Command on Apple platforms,
+ * Control elsewhere), as in an editor.
+ */
+export const historyKey = (event: KeyInput, apple: boolean): 'undo' | 'redo' | undefined => {
+  const mod = apple ? event.metaKey : event.ctrlKey;
+  if (!mod || event.altKey || (apple ? event.ctrlKey : event.metaKey)) return undefined;
+  const key = event.key.toLowerCase();
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+  return key === 'y' && !event.shiftKey ? 'redo' : undefined;
+};
+
+/** Whether a key is pressed alone: no modifier. */
+export const isPlainKey = (event: KeyInput): boolean => !hasModifier(event);

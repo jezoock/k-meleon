@@ -16,6 +16,9 @@ const REFRESH_EVENTS = ['kmSelectionChange', 'kmInput', 'kmFocus', 'kmBlur', 'km
 /** The attributes of the editor whose changes show in the buttons: `readonly`, `disabled` (by its form too: its class), `mode`. */
 const EDITOR_ATTRIBUTES = ['class', 'readonly', 'disabled', 'mode'];
 
+/** The commands a component that keeps the history of its editors (`data-km-history="host"`: the block builder) has itself. */
+const HOST_HISTORY = new Set<CommandId>(['undo', 'redo']);
+
 /** Under this width (CSS pixels) a toolbar in `auto` layout is a mobile one. */
 const DEFAULT_MOBILE_WIDTH = 480;
 
@@ -389,7 +392,8 @@ export class KmToolbar {
   }
 
   private get items(): ToolbarItemModel[] {
-    return this.spec ? buildToolbar(this.spec, { labels: this.labelTables, apple: this.apple }) : [];
+    const omit = this.current?.getAttribute('data-km-history') === 'host' ? HOST_HISTORY : undefined;
+    return this.spec ? buildToolbar(this.spec, { labels: this.labelTables, apple: this.apple, omit }) : [];
   }
 
   private isDisabled(button: ToolbarButtonModel): boolean {

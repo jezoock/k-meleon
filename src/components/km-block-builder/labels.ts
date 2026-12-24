@@ -59,6 +59,28 @@ export const BLOCK_BUILDER_LABELS = {
   blockTransformTo: 'Transform to {type}',
   blockTransformLoss: 'Transforming to {type} loses content:',
   blockTransformConfirm: 'Transform',
+  // Undo and redo: the toolbar of the history, and what was undone or redone (`{label}` the block concerned).
+  blockHistory: 'History',
+  blockUndo: 'Undo',
+  blockRedo: 'Redo',
+  blockUndone: 'Undone: {label}.',
+  blockRedone: 'Redone: {label}.',
+  blockUndoneAll: 'Undone.',
+  blockRedoneAll: 'Redone.',
+  // "+" before the selected block, in its toolbar.
+  blockInsertPrevious: 'Add a block before',
+  // Enter and Backspace across blocks: `{label}` the block joined to the one before it.
+  blockJoined: '{label} joined to the block before it.',
+  // The "/" menu: its name, and how many blocks the filter keeps.
+  blockSlash: 'Blocks to add',
+  blockSlashCount: '{count} blocks to add.',
+  // The settings of a block: `{label}` the block.
+  blockSettings: 'Block settings',
+  blockSettingsOf: 'Settings of {label}',
+  blockSettingsClose: 'Close',
+  blockSettingsNone: 'This block has no settings.',
+  blockTextType: 'Text type',
+  blockSettingInvalid: 'This value is not allowed.',
 } as const satisfies Record<string, string>;
 
 /** A key of the builder's own texts. */

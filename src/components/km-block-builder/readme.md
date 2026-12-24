@@ -108,7 +108,8 @@ A page of 1,000 blocks opens in a little over a second, each block with a live e
 
 A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
 blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
-out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
+settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
 comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
 field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
 `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
@@ -117,6 +118,8 @@ field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `
 
 | Property            | Attribute            | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Type                     | Default     |
 | ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ | ----------- |
+| `canRedo`           | `can-redo`           | Whether there is an undone change to redo (read-only).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `boolean`                | `undefined` |
+| `canUndo`           | `can-undo`           | Whether there is a change to undo (read-only; `kmHistoryChange` says when it changes).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `boolean`                | `undefined` |
 | `disabled`          | `disabled`           | The user cannot change nor edit the blocks (disabled editors), and the value is not submitted. A disabled `<fieldset>` around it disables it too.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `boolean`                | `undefined` |
 | `label`             | `label`              | The accessible name of the list of blocks. Default: the text `blockList` of `labels` ("Blocks").                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `string`                 | `undefined` |
 | `labels`            | `labels`             | The texts of the builder, of its editors and of their toolbars, to translate them: an object or a JSON string. The keys of the builder start with `block` (`blockMoveUp`: "Move up"; see the readme); the label of a block type is the text of its name (`paragraph`); the other keys are those of `<km-editor>`. `k-meleon/labels/fr` has them all in French.                                                                                                                                                                                                                                                                                   | `EditorLabels \| string` | `{}`        |
@@ -131,14 +134,15 @@ field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `
 
 ## Events
 
-| Event      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Type                             |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `kmBlur`   | The focus left the builder.                                                                                                                                                                                                                                                                                                                                                                                                                                     | `CustomEvent<void>`              |
-| `kmChange` | The focus left the builder with a value different from the one it had when the focus came (a change without the focus: at once).                                                                                                                                                                                                                                                                                                                                | `CustomEvent<ValueChangeDetail>` |
-| `kmError`  | What the builder could not keep as it was: `content-dropped`, with the losses in `cause` (`ContentLoss[]`), when a value or a document was read (an attribute refused for its default, blocks past a bound). The `kmError` of the editors of the blocks bubble through the builder as they are (their `target` is the editor).                                                                                                                                  | `CustomEvent<EditorErrorDetail>` |
-| `kmFocus`  | The focus came into the builder (a block, an editor, a toolbar).                                                                                                                                                                                                                                                                                                                                                                                                | `CustomEvent<void>`              |
-| `kmInput`  | Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read.                                                                                                                                                                                                                                                                                                                       | `CustomEvent<ValueChangeDetail>` |
-| `kmPrompt` | A transform that loses content asks the user first: `detail.command` is `transform`, `detail.conversion` lists what is lost (its `report` names the block types), `apply()` transforms, `cancel()` does not. Cancelable: without `preventDefault()` the builder shows its own dialog; with it, the host shows its own and answers through `detail`, once. The `kmPrompt` of the editors of the blocks (the link dialog) bubble through the builder as they are. | `CustomEvent<PromptDetail>`      |
+| Event             | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Type                              |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `kmBlur`          | The focus left the builder.                                                                                                                                                                                                                                                                                                                                                                                                                                     | `CustomEvent<void>`               |
+| `kmChange`        | The focus left the builder with a value different from the one it had when the focus came (a change without the focus: at once).                                                                                                                                                                                                                                                                                                                                | `CustomEvent<ValueChangeDetail>`  |
+| `kmError`         | What the builder could not keep as it was: `content-dropped`, with the losses in `cause` (`ContentLoss[]`), when a value or a document was read (an attribute refused for its default, blocks past a bound). The `kmError` of the editors of the blocks bubble through the builder as they are (their `target` is the editor).                                                                                                                                  | `CustomEvent<EditorErrorDetail>`  |
+| `kmFocus`         | The focus came into the builder (a block, an editor, a toolbar).                                                                                                                                                                                                                                                                                                                                                                                                | `CustomEvent<void>`               |
+| `kmHistoryChange` | `canUndo` or `canRedo` changed.                                                                                                                                                                                                                                                                                                                                                                                                                                 | `CustomEvent<BlockHistoryDetail>` |
+| `kmInput`         | Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read.                                                                                                                                                                                                                                                                                                                       | `CustomEvent<ValueChangeDetail>`  |
+| `kmPrompt`        | A transform that loses content asks the user first: `detail.command` is `transform`, `detail.conversion` lists what is lost (its `report` names the block types), `apply()` transforms, `cancel()` does not. Cancelable: without `preventDefault()` the builder shows its own dialog; with it, the host shows its own and answers through `detail`, once. The `kmPrompt` of the editors of the blocks (the link dialog) bubble through the builder as they are. | `CustomEvent<PromptDetail>`       |
 
 
 ## Methods
@@ -160,6 +164,16 @@ The content as JSON: `{ format: 'k-meleon/blocks', version: 1, blocks }` (docs/b
 #### Returns
 
 Type: `Promise<BlockDocumentJson>`
+
+
+
+### `redo() => Promise<boolean>`
+
+Redoes the last change undone; `false` when there is none.
+
+#### Returns
+
+Type: `Promise<boolean>`
 
 
 
@@ -201,6 +215,17 @@ Type: `Promise<void>`
 
 
 
+### `undo() => Promise<boolean>`
+
+Undoes the last change of the blocks (a run of typing is one change); `false` when there is none. It emits `kmInput`, as
+the change it takes back did, and works while the builder is `readonly` or disabled, as for `<km-editor>`.
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
 
 ## Custom States
 
@@ -213,12 +238,14 @@ Type: `Promise<void>`
 
 ### Depends on
 
+- [km-toolbar](../km-toolbar)
 - [km-editor](../km-editor)
 - ds-sortable
 
 ### Graph
 ```mermaid
 graph TD;
+  km-block-builder --> km-toolbar
   km-block-builder --> km-editor
   km-block-builder --> ds-sortable
   km-editor --> km-toolbar

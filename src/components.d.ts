@@ -6,21 +6,34 @@
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
 import { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { BlockHistoryDetail } from "./components/km-block-builder/km-block-builder";
 import { BlockDocumentJson } from "./core/blocks";
 import { EditorEngine } from "./engine";
 export { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { BlockHistoryDetail } from "./components/km-block-builder/km-block-builder";
 export { BlockDocumentJson } from "./core/blocks";
 export { EditorEngine } from "./engine";
 export namespace Components {
     /**
      * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
      * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
-     * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+     * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
+     * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
      * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
      * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
      * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
      */
     interface KmBlockBuilder {
+        /**
+          * Whether there is an undone change to redo (read-only).
+          * @readonly
+         */
+        "canRedo": boolean;
+        /**
+          * Whether there is a change to undo (read-only; `kmHistoryChange` says when it changes).
+          * @readonly
+         */
+        "canUndo": boolean;
         /**
           * Whether the builder is valid; an invalid builder gets an `invalid` event.
          */
@@ -51,6 +64,10 @@ export namespace Components {
          */
         "readonly": boolean;
         /**
+          * Redoes the last change undone; `false` when there is none.
+         */
+        "redo": () => Promise<boolean>;
+        /**
           * As `checkValidity()`, and the browser shows the message of an invalid builder.
          */
         "reportValidity": () => Promise<boolean>;
@@ -66,6 +83,10 @@ export namespace Components {
           * Focuses the selected block, else the first one (the editor of a text block), else the "+" at the end.
          */
         "setFocus": () => Promise<void>;
+        /**
+          * Undoes the last change of the blocks (a run of typing is one change); `false` when there is none. It emits `kmInput`, as the change it takes back did, and works while the builder is `readonly` or disabled, as for `<km-editor>`.
+         */
+        "undo": () => Promise<boolean>;
         /**
           * The message of an invalid builder (read-only): `labels.valueMissing`, else the browser's own.
           * @readonly
@@ -289,11 +310,13 @@ declare global {
         "kmBlur": void;
         "kmError": EditorErrorDetail;
         "kmPrompt": PromptDetail;
+        "kmHistoryChange": BlockHistoryDetail;
     }
     /**
      * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
      * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
-     * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+     * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
+     * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
      * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
      * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
      * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
@@ -372,12 +395,23 @@ declare namespace LocalJSX {
     /**
      * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
      * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
-     * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+     * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
+     * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
      * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
      * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
      * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
      */
     interface KmBlockBuilder {
+        /**
+          * Whether there is an undone change to redo (read-only).
+          * @readonly
+         */
+        "canRedo"?: boolean;
+        /**
+          * Whether there is a change to undo (read-only; `kmHistoryChange` says when it changes).
+          * @readonly
+         */
+        "canUndo"?: boolean;
         /**
           * The user cannot change nor edit the blocks (disabled editors), and the value is not submitted. A disabled `<fieldset>` around it disables it too.
          */
@@ -415,6 +449,10 @@ declare namespace LocalJSX {
           * The focus came into the builder (a block, an editor, a toolbar).
          */
         "onKmFocus"?: (event: KmBlockBuilderCustomEvent<void>) => void;
+        /**
+          * `canUndo` or `canRedo` changed.
+         */
+        "onKmHistoryChange"?: (event: KmBlockBuilderCustomEvent<BlockHistoryDetail>) => void;
         /**
           * Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read.
          */
@@ -618,6 +656,8 @@ declare namespace LocalJSX {
         "required": boolean;
         "label": string;
         "labels": EditorLabels | string;
+        "canUndo": boolean;
+        "canRedo": boolean;
         "validationMessage": string;
         "willValidate": boolean;
     }
@@ -658,7 +698,8 @@ declare module "@stencil/core" {
             /**
              * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
              * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
-             * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+             * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
+             * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
              * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
              * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
              * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.

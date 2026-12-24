@@ -29,6 +29,9 @@
   --km-block-builder-menu-shadow: 0 0.25rem 0.75rem var(--km-color-shadow);
   --km-block-builder-opaque-background: var(--km-color-readonly-background);
   --km-block-builder-opaque-border-color: var(--km-color-separator);
+  --km-block-builder-bar-background: var(--km-color-surface);
+  --km-block-builder-input-background: var(--km-color-surface);
+  --km-block-builder-error-color: var(--km-color-invalid);
 
   color: var(--km-color-text);
   color-scheme: var(--km-color-scheme);

@@ -47,6 +47,7 @@ import {
   setValueMissing,
 } from './form';
 import { PrintJob, renderPrint } from './print';
+import type { EditorPort } from './port';
 import { placePrompt, readPromptValues } from './prompt';
 import type { Box, Viewport } from './prompt';
 
@@ -1331,6 +1332,28 @@ export class KmEditor {
         </div>
       </form>
     );
+  }
+
+  //#endregion
+
+  //#region PORT
+
+  /** A component that holds editors (the block builder) asks what it needs of this one, synchronously (./port.ts). */
+  @Listen('kmPort')
+  portHandler(event: CustomEvent<{ port?: EditorPort }>) {
+    if (event.target !== this.hostContainer) return;
+    this.ensureEngine();
+    const engine = this.richEngine as EditorEngine;
+    event.detail.port = {
+      caret: () => {
+        const context = (this.sourceEngine ?? engine).caretContext();
+        // The source is raw text: no key and no "/" is the host's there.
+        return this.sourceEngine ? { ...context, atFreeEnd: false, atFreeStart: false, line: undefined } : context;
+      },
+      selection: () => (this.sourceEngine ?? engine).caretSelection,
+      join: value => (this.sourceEngine ? undefined : engine.joinWith(value)),
+      restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
+    };
   }
 
   //#endregion

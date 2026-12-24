@@ -4,6 +4,6 @@
 export { convertDocument } from './conversion';
 export type { Conversion } from './conversion';
 export { EditorEngine } from './editor';
-export type { ClientBox, ContentChange, ContentSnapshot, EditorEngineOptions, PromptRequest, SelectionTracker } from './editor';
+export type { CaretContext, CaretSelection, ClientBox, ContentChange, JoinedContent, ContentSnapshot, EditorEngineOptions, PromptRequest, SelectionTracker } from './editor';
 export { CORE_KEYMAP, toEngineChord } from './keymap';
 export { buildToolbarSpec } from './toolbar';

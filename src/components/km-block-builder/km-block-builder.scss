@@ -6,10 +6,38 @@
 @use '../km-editor/prompt';
 
 // The icons of the builder, from the icon set of dot-stash: one class per name, `km-block-builder__icon--<name>`.
-$km-block-builder-icons: (plus, grip, angle-up, angle-down, right-big, arrows-cw, docs, trash);
+$km-block-builder-icons: (plus, grip, angle-up, angle-down, right-big, arrows-cw, docs, trash, undo, redo, sliders, cancel);
 
 km-block-builder {
+  // The containing block of the settings panel beside the blocks.
+  position: relative;
   display: block;
+}
+
+// The tools of the builder, above its blocks: undo and redo, and the formatting toolbar of the selected text block. They stay in
+// sight while the page scrolls. The space after them leaves room for the block toolbar of the first block.
+.km-block-builder__bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--km-block-builder-bar-z-index, 4);
+  display: flex;
+  gap: 0.25rem 0.5rem;
+  align-items: flex-start;
+  margin-block-end: var(--km-block-builder-bar-space, 2.25rem);
+  color: var(--km-block-builder-toolbar-color, inherit);
+  background: var(--km-block-builder-bar-background, Canvas);
+}
+
+.km-block-builder__history {
+  display: flex;
+  flex: none;
+  gap: 0.125rem;
+  padding: 0.25rem 0;
+}
+
+km-toolbar.km-block-builder__format {
+  flex: 1 1 0;
+  min-inline-size: 0;
 }
 
 .km-block-builder__list {
@@ -118,8 +146,15 @@ km-block-builder {
   inset-inline-end: 0.5rem;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   gap: 0.125rem;
   align-items: center;
+  justify-content: flex-end;
+
+  // As wide as its buttons, never wider than the block: on a narrow one they wrap, upwards.
+  inline-size: max-content;
+  max-inline-size: calc(100% - 0.5rem);
+  box-sizing: border-box;
   padding: 0.125rem;
   color: var(--km-block-builder-toolbar-color, CanvasText);
   background: var(--km-block-builder-toolbar-background, Canvas);
@@ -253,6 +288,226 @@ km-block-builder {
   font-size: 0.8125em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+// The "/" menu, under the editor of its block (over it when there is more room there).
+.km-block-builder__slash {
+  inset-block-start: calc(100% - 0.25rem);
+  inset-inline-start: 1.75rem;
+}
+
+.km-block-builder__slash.km-block-builder__menu--above,
+.km-block-builder__slash--above {
+  inset-block: auto calc(100% - 0.25rem);
+}
+
+.km-block-builder__option {
+  display: flex;
+  cursor: pointer;
+
+  &[aria-selected='true'] {
+    background: var(--km-block-builder-button-hover-background, color-mix(in srgb, currentcolor 12%, transparent));
+    outline: var(--km-block-builder-focus-outline, 2px solid Highlight);
+    outline-offset: -2px;
+  }
+}
+
+// The settings of the selected block: a panel beside the blocks where there is room, else a sheet at the bottom of the screen.
+km-block-builder.--settings-side {
+  padding-inline-end: calc(var(--km-block-builder-settings-width, 16rem) + 1rem);
+}
+
+.km-block-builder__settings {
+  box-sizing: border-box;
+  color: var(--km-block-builder-menu-color, CanvasText);
+  background: var(--km-block-builder-menu-background, Canvas);
+  border: 1px solid var(--km-block-builder-border-color, currentcolor);
+  border-radius: var(--km-block-builder-menu-radius, 0.25rem);
+}
+
+.km-block-builder__settings--side {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: var(--km-block-builder-settings-width, 16rem);
+
+  > .km-block-builder__settings-content {
+    position: sticky;
+    inset-block-start: 0;
+    max-block-size: 100vh;
+    overflow-y: auto;
+  }
+}
+
+.km-block-builder__settings--sheet {
+  position: fixed;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  z-index: var(--km-block-builder-sheet-z-index, 1001);
+  inline-size: 100%;
+  max-block-size: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--km-block-builder-menu-radius, 0.25rem) var(--km-block-builder-menu-radius, 0.25rem) 0 0;
+  box-shadow: var(--km-block-builder-menu-shadow, 0 -0.25rem 0.75rem rgb(0 0 0 / 20%));
+}
+
+.km-block-builder__settings-content {
+  box-sizing: border-box;
+  padding: 0.75rem;
+}
+
+.km-block-builder__settings-header {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.km-block-builder__settings-title {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.km-block-builder__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-block-start: 0.75rem;
+}
+
+.km-block-builder__field--checkbox {
+  flex-flow: row-reverse wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.km-block-builder__field-label {
+  font-size: 0.875em;
+}
+
+.km-block-builder__input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--km-block-builder-button-size, 2rem);
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--km-block-builder-input-background, Canvas);
+  border: 1px solid var(--km-block-builder-border-color, ButtonBorder);
+  border-radius: var(--km-block-builder-button-radius, 0.25rem);
+
+  &[aria-invalid='true'] {
+    border-color: var(--km-block-builder-error-color, currentcolor);
+    border-width: 2px;
+  }
+}
+
+.km-block-builder__checkbox {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+}
+
+.km-block-builder__input:focus-visible,
+.km-block-builder__checkbox:focus-visible {
+  outline: var(--km-block-builder-focus-outline, 2px solid Highlight);
+  outline-offset: 1px;
+}
+
+.km-block-builder__field-error {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875em;
+  color: var(--km-block-builder-error-color, inherit);
+}
+
+// A touch screen: targets of 44 pixels, the tools docked above the on-screen keyboard while the focus is in the builder
+// (the component places them), and nothing that the page would scroll sideways for.
+km-block-builder.--touch {
+  --km-block-builder-button-size: var(--km-block-builder-touch-size, 2.75rem);
+
+  > .km-block-builder__bar:not(.--docked) {
+    display: none;
+  }
+
+  .km-block-builder__list > .km-block-builder__block {
+    padding-inline-start: var(--km-block-builder-touch-size, 2.75rem);
+    min-block-size: var(--km-block-builder-touch-size, 2.75rem);
+    scroll-margin-block-end: var(--km-block-builder-dock-height, 0);
+  }
+
+  .km-editor__content {
+    scroll-margin-block-end: var(--km-block-builder-dock-height, 0);
+  }
+
+  .km-block-builder__handle,
+  .km-block-builder__insert-button {
+    inline-size: var(--km-block-builder-touch-size, 2.75rem);
+    block-size: var(--km-block-builder-touch-size, 2.75rem);
+  }
+
+  .km-block-builder__menu-item,
+  .km-block-builder__insert,
+  .km-block-builder__input,
+  .km-block-builder__field--checkbox {
+    min-block-size: var(--km-block-builder-touch-size, 2.75rem);
+  }
+
+  .km-block-builder__list--horizontal {
+    flex-wrap: wrap;
+
+    > .km-block-builder__block {
+      flex-basis: 12rem;
+    }
+  }
+
+  .km-block-builder__inserter {
+    scroll-margin-block-end: var(--km-block-builder-dock-height, 0);
+  }
+}
+
+.km-block-builder__bar.--docked {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: var(--km-block-builder-dock-z-index, 1000);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  box-sizing: border-box;
+  inline-size: 100%;
+  margin: 0;
+  border-block-start: 1px solid var(--km-block-builder-border-color, currentcolor);
+
+  // The toolbar of the block: a row of its own, which scrolls sideways.
+  > .km-block-builder__toolbar {
+    position: static;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    inline-size: auto;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+
+    > * {
+      flex: none;
+    }
+  }
+
+  .km-block-builder__menu--docked {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-start: auto;
+    min-inline-size: 0;
+    border-radius: 0;
+  }
 }
 
 // The live region: read, not seen.

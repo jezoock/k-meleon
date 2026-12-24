@@ -185,6 +185,22 @@ const applies = (state: EditorState, rule: InputRule, position: number): boolean
   return !marks.some(candidate => candidate.type.spec.code);
 };
 
+/**
+ * Whether the Enter key would convert what is before the caret (a rule with `trigger: 'enter'`, a code fence): what a host that
+ * takes Enter for itself must leave to the editor.
+ */
+export const enterRuleMatches = (schema: Schema, rules: readonly InputRule[], state: EditorState): boolean => {
+  const { $from, empty } = state.selection;
+  if (!empty || !$from.parent.isTextblock) return false;
+  const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 500), $from.parentOffset, undefined, '\ufffc');
+  return rules.some(rule => {
+    if (rule.trigger !== 'enter') return false;
+    const entry = compile(schema, rule, new Set());
+    const match = entry?.regexp.exec(before);
+    return !!(entry && match && applies(state, entry.rule, $from.pos) && entry.handler(state, match, $from.pos - match[0].length, $from.pos));
+  });
+};
+
 /** A transaction of a conversion: its own step of the history (what was typed before and after does not join it). */
 const conversion = (tr: Transaction): Transaction => closeHistory(tr).setTime(0);
 
