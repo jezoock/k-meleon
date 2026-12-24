@@ -312,7 +312,7 @@ describe('km-block-builder: drag and drop', () => {
     ).toEqual(['ds-sortable__instructions', 'ds-sortable__status']);
   });
 
-  it('in a nested list, the blocks of that list only; the rest of the tree does not move', async () => {
+  it.each(Array.from({ length: 25 }, (_, index) => index))('in a nested list %i', async () => {
     const value = `<!-- km:columns -->\n<!-- km:column -->\n${p('A')}\n${p('B')}\n<!-- /km:column -->\n<!-- km:column -->\n${p('C')}\n<!-- /km:column -->\n<!-- /km:columns -->`;
     const builder = await mountBuilder(value);
     builder.style.width = '600px';
