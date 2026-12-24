@@ -235,8 +235,6 @@ export class KmBlockBuilder {
   @State() historyState = 'false,false';
   /** The history button that is in the Tab order. */
   @State() historyStop: 'undo' | 'redo' = 'undo';
-  /** The editor of the selected text block, which the formatting toolbar is connected to. */
-  @State() formatEditor: HTMLKmEditorElement | undefined;
   /** A touch screen: the tools are docked at the bottom while the focus is in the builder. */
   @State() touch = false;
   /** The builder is wide enough for the settings panel beside the blocks. */
@@ -1819,9 +1817,13 @@ export class KmBlockBuilder {
 
   /** The editor of the selected text block, for the formatting toolbar. */
   private settleFormat() {
+    const toolbar = this.hostContainer.querySelector<HTMLKmToolbarElement>(':scope > .km-block-builder__bar > km-toolbar');
+    if (!toolbar) return;
     const block = this.selectedId === undefined || this.isLocked ? undefined : this.placeOf(this.selectedId)?.block;
     const editor = block?.kind === 'text' ? (this.editorOf(block.id) ?? undefined) : undefined;
-    if (editor !== this.formatEditor) this.formatEditor = editor;
+    // Set on the element, not through the state of the builder: it would draw the lists again, a frame after the selection,
+    // while a block may be dragged.
+    if (toolbar.editor !== editor) toolbar.editor = editor;
   }
 
   /** On a touch screen, while the focus is in the builder: the tools are fixed at the bottom of the visual viewport. */
@@ -1930,7 +1932,7 @@ export class KmBlockBuilder {
           {this.renderHistoryButton('undo')}
           {this.renderHistoryButton('redo')}
         </div>
-        <km-toolbar class="km-block-builder__format" key="format" editor={this.formatEditor} labels={this.labels}></km-toolbar>
+        <km-toolbar class="km-block-builder__format" key="format" labels={this.labels}></km-toolbar>
       </div>
     );
   }
