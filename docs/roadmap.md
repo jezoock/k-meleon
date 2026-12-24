@@ -102,14 +102,15 @@ Mises en attente le 21 décembre 2026, pour se concentrer sur le script et l'exi
 
 ## V3 — Block builder
 
-| ID    | Livrable                                                                                                                                                    | Dépôt     | Statut |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ |
-| KM-30 | Glisser-déposer (pointeur et tactile) dans `ds-sortable`, en plus du clavier et des boutons ; release                                                       | dot-stash |        |
-| KM-31 | Modèle de blocs : arbre de blocs typés, un bloc texte contient un `km-editor` de n'importe quel type ; JSON et HTML à délimiteurs (`<!-- km:paragraph -->`) | k-meleon  |        |
-| KM-32 | `<km-block-builder>` : insertion « + » et « / », réordonnancement, barre d'outils de bloc, panneau de réglages, historique global                           | k-meleon  |        |
-| KM-33 | Blocs de base : paragraphe, titre, liste, citation, image (téléversement fourni par l'hôte), code, séparateur, colonnes                                     | k-meleon  |        |
-| KM-34 | `registerBlockType()` public, guide et exemple                                                                                                              | k-meleon  |        |
-| KM-35 | Release V3 (0.4.0)                                                                                                                                          | k-meleon  |        |
+| ID     | Livrable                                                                                                                                                                                                                                           | Dépôt     | Statut                                                              |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------- |
+| KM-30  | Glisser-déposer (pointeur et tactile) dans `ds-sortable`, en plus du clavier et des boutons ; release 0.6.0                                                                                                                                        | dot-stash | fait ([dot-stash#13](https://github.com/jezoock/dot-stash/pull/13)) |
+| KM-31  | Modèle de blocs : arbre de blocs typés, un bloc texte garde sa valeur dans la syntaxe de son type ; JSON et valeur à délimiteurs (`<!-- km:paragraph -->`) ; point d'entrée `k-meleon/blocks`                                                      | k-meleon  | fait ([#34](https://github.com/jezoock/k-meleon/pull/34))           |
+| KM-32  | `<km-block-builder>` : rendu de l'arbre (un `km-editor` par bloc texte), insertion « + », navigation au clavier entre blocs, réordonnancement (`ds-sortable`, dot-stash 0.6.0), barre d'outils de bloc (« Déplacer vers… »), valeur et formulaires | k-meleon  |                                                                     |
+| KM-32b | Menu « / », panneau de réglages du bloc, historique global (annuler, rétablir), mise en page mobile                                                                                                                                                | k-meleon  |                                                                     |
+| KM-33  | Blocs de base : paragraphe, titre, liste, citation, image (téléversement fourni par l'hôte), code, séparateur, colonnes ; rendu HTML statique                                                                                                      | k-meleon  |                                                                     |
+| KM-34  | `registerBlockType()` public, guide et exemple                                                                                                                                                                                                     | k-meleon  |                                                                     |
+| KM-35  | Release V3 (0.4.0)                                                                                                                                                                                                                                 | k-meleon  |                                                                     |
 
 ## V4 — Autocomplétion sur données liées
 
