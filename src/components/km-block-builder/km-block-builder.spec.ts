@@ -162,26 +162,67 @@ describe('BlockDocument: the history of inverses', () => {
     expect(model.serialize(tree)).toBe(model.serialize(trees[0]));
   });
 
-  it('typing in one block is one step: the lists concatenated newest first, still trusted', () => {
+  it('typing in one block is one step: the tree before it, the inverse of its first step, the operations of its last one', () => {
     const model = fixtureModel();
     const doc = new BlockDocument(model);
     doc.load(`${p('a')}\n${p('b')}`);
     const before = doc.tree;
     const [a, b] = doc.tree.blocks;
-    for (const value of ['ab', 'abc', 'abcd']) doc.apply({ op: 'setText', id: a.id, value }, `text:${a.id}`);
+    const first = doc.apply({ op: 'setText', id: a.id, value: 'ab' }, `text:${a.id}`);
+    for (const value of ['abc', 'abcd']) doc.apply({ op: 'setText', id: a.id, value }, `text:${a.id}`);
     expect(doc.history.length).toBe(1);
-    expect(doc.history[0].operations.map(operation => operation.op === 'setText' && operation.value)).toEqual(['ab', 'abc', 'abcd']);
+    const [entry] = doc.history;
+    expect(entry.before).toBe(before);
+    expect(entry.tree).toBe(doc.tree);
+    expect(entry.inverse).toBe(first.ok && first.inverse);
+    expect(entry.operations).toEqual([{ op: 'setText', id: a.id, value: 'abcd' }]);
+    // Undo by snapshot is the tree before; the inverse, applied after the run, is checked and gives the same text.
+    const undone = model.apply(doc.tree, entry.inverse);
+    expect(undone.ok && model.serialize(undone.tree)).toBe(model.serialize(before));
+    // Redo from the tree before.
+    const redone = model.apply(entry.before, entry.operations);
+    expect(redone.ok && model.serialize(redone.tree)).toBe(model.serialize(doc.tree));
+
     doc.apply({ op: 'setText', id: b.id, value: 'bc' }, `text:${b.id}`);
     doc.apply({ op: 'setText', id: a.id, value: 'abcde' }, `text:${a.id}`);
     expect(doc.history.length).toBe(3);
-    // Undo of the whole history gives back the first tree's value.
+    // Undo of the whole history, by snapshots or by inverses, gives back the first tree.
+    expect(doc.history[0].before).toBe(before);
     let tree = doc.tree;
-    for (const entry of [...doc.history].reverse()) {
-      const undone = model.apply(tree, entry.inverse);
-      if (!undone.ok) throw new Error(undone.error.message);
-      tree = undone.tree;
+    for (const step of [...doc.history].reverse()) {
+      const back = model.apply(tree, step.inverse);
+      if (!back.ok) throw new Error(back.error.message);
+      tree = back.tree;
     }
     expect(model.serialize(tree)).toBe(model.serialize(before));
+  });
+
+  it('a long run of typing keeps two texts of its block, not one per step', () => {
+    const doc = new BlockDocument(fixtureModel());
+    const start = 'x'.repeat(10_000);
+    doc.load(p(start));
+    const id = doc.tree.blocks[0].id;
+    let text = start;
+    for (let i = 0; i < 2_000; i++) {
+      text += 'y';
+      doc.apply({ op: 'setText', id, value: text }, `text:${id}`);
+    }
+    expect(doc.history.length).toBe(1);
+    const [entry] = doc.history;
+    expect([entry.operations.length, entry.inverse.length]).toEqual([1, 1]);
+    // What the entry holds of the run: the text before it and the text after it.
+    const held = [...entry.operations, ...entry.inverse].map(operation => (operation.op === 'setText' ? operation.value.length : 0));
+    expect(held).toEqual([12_000, 10_000]);
+  });
+
+  it('a step after a change from elsewhere is not merged into the run before it', () => {
+    const doc = new BlockDocument(fixtureModel());
+    doc.load(`${p('a')}\n${p('b')}`);
+    const [a, b] = doc.tree.blocks;
+    doc.apply({ op: 'setText', id: a.id, value: 'ab' }, `text:${a.id}`);
+    doc.apply({ op: 'move', id: b.id, parent: null, index: 0 });
+    doc.apply({ op: 'setText', id: a.id, value: 'abc' }, `text:${a.id}`);
+    expect(doc.history.length).toBe(3);
   });
 
   it('a step without a key, or with another, is not merged; the history is bounded; loading empties it', () => {

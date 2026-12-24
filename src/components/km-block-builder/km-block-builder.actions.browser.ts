@@ -20,6 +20,7 @@ import {
   toolbarButton,
 } from '../../../test/helpers/block-builder';
 import type { Builder } from '../../../test/helpers/block-builder';
+import { setBlockRenderer } from './renderers';
 
 beforeAll(registerFixtureBlockTypes);
 
@@ -156,6 +157,96 @@ describe('km-block-builder: the keyboard', () => {
     expect(focused()).toBe(item(builder, 2));
     // The editors are the same elements, moved.
     expect(itemsOf(rootList(builder)).map(editorOf)).toEqual([editors[1], editors[2], editors[0]]);
+  });
+});
+
+describe('km-block-builder: a block picked up with the keyboard', () => {
+  /** Focuses the first block, picks it up and moves it down one place. */
+  const pickUp = async (builder: Builder) => {
+    await select(builder, item(builder, 0));
+    await userEvent.keyboard(' ');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(texts(builder)).toEqual(['Two', 'One', 'Three']);
+  };
+  const eventsOf = (builder: Builder) => {
+    const events: string[] = [];
+    for (const type of ['kmFocus', 'kmBlur', 'kmChange']) builder.addEventListener(type, event => event.target === builder && events.push(type));
+    return events;
+  };
+
+  it('a click outside drops it where it is; the focus stays where the click put it, the session ends once', async () => {
+    const builder = await mountBuilder(THREE);
+    const input = document.createElement('input');
+    builder.after(input);
+    await pickUp(builder);
+    const events = eventsOf(builder);
+    await userEvent.click(input);
+    await settle(builder);
+    await nextFrame();
+    expect(builder.value).toBe(`${p('Two')}\n${p('One')}\n${p('Three')}`);
+    expect(focused()).toBe(input);
+    await userEvent.keyboard('zz');
+    expect(input.value).toBe('zz');
+    expect(events).toEqual(['kmChange', 'kmBlur']);
+  });
+
+  it('Tab drops it where it is, and goes on to the toolbar of the block', async () => {
+    const builder = await mountBuilder(THREE);
+    await pickUp(builder);
+    const events = eventsOf(builder);
+    await userEvent.tab();
+    await settle(builder);
+    expect(builder.value).toBe(`${p('Two')}\n${p('One')}\n${p('Three')}`);
+    expect(item(builder, 1).classList.contains('--grabbed')).toBe(false);
+    expect(focused()).toBe(toolbarButton(builder, 'moveUp'));
+    expect(item(builder, 1).contains(focused())).toBe(true);
+    expect(events).toEqual([]);
+  });
+
+  it('Alt+F10 drops it where it is, and goes to its toolbar', async () => {
+    const builder = await mountBuilder(THREE);
+    await pickUp(builder);
+    const events = eventsOf(builder);
+    await userEvent.keyboard('{Alt>}{F10}{/Alt}');
+    await settle(builder);
+    expect(builder.value).toBe(`${p('Two')}\n${p('One')}\n${p('Three')}`);
+    expect(focused()).toBe(toolbarButton(builder, 'moveUp'));
+    expect(item(builder, 1).contains(focused())).toBe(true);
+    expect(events).toEqual([]);
+  });
+
+  it('locking the builder puts it back: the page and the tree agree', async () => {
+    const builder = await mountBuilder(THREE);
+    await pickUp(builder);
+    builder.readonly = true;
+    await settle(builder);
+    expect(texts(builder)).toEqual(['One', 'Two', 'Three']);
+    expect(item(builder, 0).classList.contains('--grabbed')).toBe(false);
+    await userEvent.keyboard('{ArrowDown}');
+    await settle(builder);
+    expect(texts(builder)).toEqual(['One', 'Two', 'Three']);
+    expect(builder.value).toBe(THREE);
+  });
+
+  it('in a row (a horizontal list), Up and Down do not take the focus off it', async () => {
+    setBlockRenderer('columns', { orientation: 'horizontal' });
+    try {
+      const value = `<!-- km:columns -->\n<!-- km:column -->\n<!-- /km:column -->\n<!-- km:column -->\n<!-- /km:column -->\n<!-- /km:columns -->`;
+      const builder = await mountBuilder(value);
+      const [first, second] = itemsOf(item(builder, 0).querySelector('ds-sortable'));
+      await select(builder, first);
+      await userEvent.keyboard(' ');
+      await userEvent.keyboard('{ArrowDown}');
+      expect(focused()).toBe(first);
+      expect(first.classList.contains('--grabbed')).toBe(true);
+      await userEvent.keyboard('{ArrowRight}');
+      await userEvent.keyboard(' ');
+      await settle(builder);
+      expect(itemsOf(item(builder, 0).querySelector('ds-sortable'))).toEqual([second, first]);
+      expect(focused()).toBe(first);
+    } finally {
+      setBlockRenderer('columns', undefined);
+    }
   });
 });
 

@@ -39,7 +39,11 @@ const BLOCK_CLASS = 'km-block-builder__block';
 
 /** Where the focus goes once the builder is drawn: a block, its editor, a button of its toolbar, or an inserter (`parent`: '' at the top level). */
 type FocusTarget =
-  { kind: 'block'; id: string } | { kind: 'editor'; id: string; at?: 'start' | 'end' } | { kind: 'button'; id: string; action: string } | { kind: 'inserter'; parent: string };
+  | { kind: 'block'; id: string }
+  | { kind: 'editor'; id: string; at?: 'start' | 'end' }
+  | { kind: 'button'; id: string; action: string }
+  | { kind: 'inserter'; parent: string }
+  | { kind: 'element'; element: HTMLElement };
 
 /** An entry of a menu: what it says, and what it does. */
 interface MenuEntry {
@@ -184,6 +188,12 @@ export class KmBlockBuilder {
 
   /** The value a form reset gives back: the one set before the first change by the user. */
   private defaultValue = '';
+  /** The confirmation of a transform being asked (by the builder or by the host): dismissing it answers no. */
+  private pendingPrompt: { number: number; dismiss: () => void } | undefined;
+  /** Where the focus goes, during a `focusout` in the builder (see focusOutCaptureHandler). */
+  private leavingTo: HTMLElement | null = null;
+  /** An action changed the tree, and the builder is not drawn yet. */
+  private drawPending = false;
   /** Whether the user changed the blocks since the load or the last reset. */
   private userEdited = false;
   /** Losses of a value read before the builder was loaded: reported once it is. */
@@ -242,17 +252,30 @@ export class KmBlockBuilder {
   }
 
   componentDidRender() {
+    this.drawPending = false;
+    this.syncNames();
     this.updateFormState();
     this.settleMenu();
     this.settleConfirm();
     this.settleFocus();
   }
 
+  /**
+   * The accessible name of each block is its `data-label`, which the render keeps up to date. Its list copies it to
+   * `aria-label` when its content changes, not when an attribute does (a transform, other labels): the builder does it too.
+   */
+  private syncNames() {
+    for (const item of Array.from(this.hostContainer.querySelectorAll<HTMLElement>(`.${BLOCK_CLASS}[data-label]`))) {
+      const name = item.getAttribute('data-label') as string;
+      if (item.getAttribute('aria-label') !== name && this.owns(item)) item.setAttribute('aria-label', name);
+    }
+  }
+
   disconnectedCallback() {
     document.removeEventListener('pointerdown', this.outsidePointerDown, true);
     this.focusSession = undefined;
     this.menu = undefined;
-    this.confirm?.detail.cancel();
+    this.pendingPrompt?.dismiss();
   }
 
   //#endregion
@@ -271,7 +294,7 @@ export class KmBlockBuilder {
   /** The blocks were replaced from code: no menu, no confirmation, the selection where it still is. */
   private contentReplaced() {
     this.menu = undefined;
-    this.confirm?.detail.cancel();
+    this.pendingPrompt?.dismiss();
     if (this.selectedId && !indexTree(this.doc.tree).places.has(this.selectedId)) this.selectedId = undefined;
     this.revision++;
     // A value from code is the one the focus session compares with from now on.
@@ -306,6 +329,7 @@ export class KmBlockBuilder {
     if (result.tree === before) return false;
     this.menu = undefined;
     this.pendingFocus = focus;
+    this.drawPending = true;
     this.revision++;
     if (announcement) this.announce(announcement);
     this.userChanged();
@@ -402,7 +426,9 @@ export class KmBlockBuilder {
     this.updateFormState();
     if (this.isLocked) {
       this.menu = undefined;
-      this.confirm?.detail.cancel();
+      // A prompt open (the builder's or the host's) is not the user's to answer any more, and a block picked up is put back.
+      this.pendingPrompt?.dismiss();
+      this.cancelPickUps();
     }
   }
 
@@ -413,6 +439,8 @@ export class KmBlockBuilder {
     const anchor = this.hostContainer.querySelector<HTMLElement>(`.${BLOCK_CLASS}, .km-block-builder__insert`);
     setValueMissing(this.internals, this.hostContainer, isMissing, this.labelTable().valueMissing || getValueMissingMessage(), anchor);
     setCustomState(this.internals, USER_INVALID_STATE, this.isValidityShown && isMissing);
+    // Typing does not draw the builder again: the class follows here (the render sets it the same way).
+    this.hostContainer.classList.toggle('--invalid', this.isValidityShown && isMissing);
   }
 
   formResetCallback() {
@@ -518,12 +546,18 @@ export class KmBlockBuilder {
   /** Moves the focus now when the element is there, else once the builder is drawn. */
   private focusTarget(target: FocusTarget) {
     this.pendingFocus = target;
-    this.settleFocus();
+    // A change is waiting to be drawn: the focus goes where it says once it is (componentDidRender).
+    if (!this.drawPending) this.settleFocus();
   }
 
   private settleFocus() {
     const target = this.pendingFocus;
     if (!target) return;
+    if (target.kind === 'element') {
+      this.pendingFocus = undefined;
+      if (target.element.isConnected && this.owns(target.element)) target.element.focus();
+      return;
+    }
     if (target.kind === 'inserter') {
       const inserter = Array.from(this.hostContainer.querySelectorAll<HTMLElement>(`.km-block-builder__insert[data-parent="${CSS.escape(target.parent)}"]`)).find(element =>
         this.owns(element),
@@ -573,9 +607,20 @@ export class KmBlockBuilder {
     }
   }
 
+  /**
+   * Where the focus is going when it leaves an element of the builder: read by a drop that this focusout causes (the lists
+   * hear it after this capture listener, and the focus is nowhere while they do).
+   */
+  @Listen('focusout', { capture: true })
+  focusOutCaptureHandler(event: FocusEvent) {
+    // Until the builder's own listener (below) hears the same event, after the lists.
+    this.leavingTo = isElement(event.relatedTarget) ? event.relatedTarget : null;
+  }
+
   /** The focus leaves the builder: `kmChange` when the user changed the value since it came, then `kmBlur`. */
   @Listen('focusout')
   focusOutHandler(event: FocusEvent) {
+    this.leavingTo = null;
     const related = event.relatedTarget as Node | null;
     if (related && this.hostContainer.contains(related)) return;
     if (this.menu) this.closeMenu();
@@ -595,6 +640,8 @@ export class KmBlockBuilder {
   }
 
   private endFocusSession() {
+    // The built-in confirmation does not stay open behind the focus (the host's own prompt is the host's).
+    if (this.confirm) this.pendingPrompt?.dismiss();
     const session = this.focusSession;
     if (!session) return;
     this.focusSession = undefined;
@@ -662,15 +709,27 @@ export class KmBlockBuilder {
     const { key, to } = event.detail;
     const focused = (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement | null;
     const item = this.itemOf(key);
-    const inEditor = !!(focused && item && focused !== item && item.contains(focused));
+    // Where the focus goes after the drop. A drop with Space or Enter: the focus is still in the item, and stays on the block
+    // (or its editor). A drop because the focus left the item (Tab, Alt+F10, a click elsewhere: the list drops it on
+    // `focusout`, while the focus is nowhere): it goes where it was going, an element of the builder given back once the
+    // builder is drawn (the move takes its block out of the page for a moment), or outside the builder, where it is left alone.
+    const hasFocus = !!(focused && item?.contains(focused));
+    const inEditor = hasFocus && focused !== item;
+    const leavingTo = this.leavingTo;
+    const target: FocusTarget | undefined = hasFocus
+      ? inEditor
+        ? { kind: 'editor', id: key }
+        : { kind: 'block', id: key }
+      : leavingTo && this.hostContainer.contains(leavingTo)
+        ? { kind: 'element', element: leavingTo }
+        : undefined;
     // Back to the order Stencil drew: the move is then the builder's, through the tree.
     restoreOrder(
       list,
       siblings.map(block => block.id),
     );
-    const moved =
-      !this.isLocked && places.has(key) && this.act({ op: 'move', id: key, parent: parentId, index: to }, inEditor ? { kind: 'editor', id: key } : { kind: 'block', id: key });
-    if (!moved && focused?.isConnected) focused.focus();
+    const moved = !this.isLocked && places.has(key) && this.act({ op: 'move', id: key, parent: parentId, index: to }, target);
+    if (!moved && hasFocus && focused?.isConnected) focused.focus();
   };
 
   /** Keys of the blocks and of their editors (see the readme, "Keyboard"). */
@@ -684,10 +743,14 @@ export class KmBlockBuilder {
     if (id === undefined) return;
     if (isToolbarShortcut(event) && !this.isLocked) {
       event.preventDefault();
+      // A block picked up is dropped first (the focus leaves it): the toolbar is then the one of the place it is dropped at.
+      if (target.classList.contains('--grabbed')) target.blur();
       this.focusTarget({ kind: 'button', id, action: this.toolbarStop ?? 'moveUp' });
       return;
     }
     if (target.classList.contains(BLOCK_CLASS)) {
+      // A block picked up: the keys are its list's (in a row, Up and Down are not, and must not move the focus off it).
+      if (target.classList.contains('--grabbed')) return;
       const step = blockKeyStep(event);
       if (step === undefined) return;
       event.preventDefault();
@@ -723,6 +786,17 @@ export class KmBlockBuilder {
   @Listen('click', { capture: true })
   lockedClickHandler(event: MouseEvent) {
     if (this.isLocked && event.detail === 0 && this.isOwnItem(event.target)) event.stopPropagation();
+  }
+
+  /**
+   * Puts back the blocks picked up with the keyboard in the lists of the builder (a lock while one is: its list would go on
+   * moving it in the page, apart from the tree). Escape on the block is how ds-sortable cancels a pick-up; a drag of the
+   * pointer stops with `drag` turned off.
+   */
+  private cancelPickUps() {
+    for (const item of Array.from(this.hostContainer.querySelectorAll<HTMLElement>(`.${BLOCK_CLASS}.--grabbed`))) {
+      if (this.owns(item)) item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }
   }
 
   private isOwnItem(target: EventTarget | null): boolean {
@@ -795,10 +869,15 @@ export class KmBlockBuilder {
     if (!place) return;
     this.menu = undefined;
     const label = this.blockName(place.block);
-    if (option.losses.length && !(await this.confirmTransform(place.block, option))) {
-      this.focusTarget({ kind: 'block', id });
-      return;
+    if (option.losses.length) {
+      const answer = await this.confirmTransform(place.block, option);
+      if (!answer.confirmed) {
+        if (answer.refocus) this.focusTarget({ kind: 'block', id });
+        return;
+      }
     }
+    // Locked while the user was asked: nothing is theirs to change any more (locking also dismisses the prompt).
+    if (this.isLocked) return;
     // The content may have changed while the user was asked: the block is converted again, from what is there now.
     const block = this.placeOf(id)?.block;
     const converted = block ? this.doc.model.convert(block, option.type) : undefined;
@@ -807,18 +886,23 @@ export class KmBlockBuilder {
 
   /**
    * Asks the user to confirm a transform that loses content: `kmPrompt` first, which the host cancels to show its own; else the
-   * built-in dialog. Resolves with `true` when the user confirms, `false` when the prompt ends any other way.
+   * built-in dialog. Resolves `confirmed` when the user confirms; else whether the focus goes back to the block (`refocus`: not
+   * when the prompt was dismissed by a press or the focus elsewhere, or by locking the builder).
    */
-  private confirmTransform(block: Block, option: TransformOption): Promise<boolean> {
-    return new Promise<boolean>(resolve => {
-      this.confirm?.detail.cancel();
+  private confirmTransform(block: Block, option: TransformOption): Promise<{ confirmed: boolean; refocus: boolean }> {
+    return new Promise(resolve => {
+      this.pendingPrompt?.dismiss();
       const number = ++this.confirmCount;
       let settled = false;
-      const settle = (confirmed: boolean) => {
+      const settle = (confirmed: boolean, refocus: boolean) => {
         if (settled) return false;
         settled = true;
-        if (this.confirm?.number === number) this.confirm = undefined;
-        resolve(confirmed);
+        if (this.pendingPrompt?.number === number) this.pendingPrompt = undefined;
+        if (this.confirm?.number === number) {
+          this.confirm = undefined;
+          document.removeEventListener('pointerdown', this.confirmOutsidePointerDown, true);
+        }
+        resolve({ confirmed, refocus });
         return true;
       };
       const type = this.typeName(option.type);
@@ -832,18 +916,25 @@ export class KmBlockBuilder {
           message: this.text('blockTransformLoss', { type }),
           losses: option.losses.map(loss => ({ ...loss, text: this.lossText(loss) })),
         },
-        apply: () => settle(true),
+        apply: () => settle(true, false),
         cancel: () => {
-          settle(false);
+          settle(false, true);
         },
       };
+      this.pendingPrompt = { number, dismiss: () => settle(false, false) };
       const event = this.kmPrompt.emit(detail) as CustomEvent<PromptDetail> | undefined;
       // The host shows its own: it answers through the detail.
       if (event?.defaultPrevented || settled) return;
       this.confirmToPlace = number;
       this.confirm = { detail, id: block.id, number };
+      document.addEventListener('pointerdown', this.confirmOutsidePointerDown, true);
     });
   }
+
+  /** A press outside the built-in confirmation dismisses it, without taking the focus from what was pressed. */
+  private confirmOutsidePointerDown = (event: Event) => {
+    if (this.confirm && !this.confirmDialog?.contains(event.target as Node)) this.pendingPrompt?.dismiss();
+  };
 
   //#endregion
 
@@ -969,7 +1060,9 @@ export class KmBlockBuilder {
         style={{ visibility: 'hidden' }}
         ref={element => (this.confirmDialog = element)}
         onSubmit={(event: Event) => {
+          // The builder's own: not a submission of a form around the builder.
           event.preventDefault();
+          event.stopPropagation();
           detail.apply({});
         }}
         onKeyDown={(event: KeyboardEvent) => {

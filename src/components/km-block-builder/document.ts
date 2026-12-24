@@ -12,15 +12,23 @@ import type { BlockDocumentJson, BlockModel, BlockOperation, BlockTree, Operatio
 export const MAX_HISTORY = 500;
 
 /**
- * A change and the operations that undo it. `inverse` is the list `apply()` returned, kept as it is (the model trusts it only
- * whole, applied by the same model to the tree the change gave: `tree`); for steps merged into one (typing in one block), the
- * lists of the steps, newest first, which stay trusted one after the other (docs/adr/0007-block-model.md, "Operations and undo").
+ * A change, from the tree before it (`before`) to the tree it gave (`tree`). Undo by snapshot gives back `before` (the tree
+ * itself, as ADR 0007 recommends); `inverse` is the list `apply()` returned for the change, kept as it is, which the model
+ * trusts applied whole, by the same model, to `tree`.
+ *
+ * Typing in one block is one entry: each step with the `merge` key of the last entry replaces its `operations` and its `tree`,
+ * so that an entry holds two texts of its block however long the run (the one before it, in `before` and in `inverse`, and the
+ * one after, in `operations`). The `inverse` of a merged entry is then the one of the run's first step: it is still the list
+ * `apply()` returned, but applied to the tree after the run it is checked as any operation (docs/adr/0008-block-builder.md,
+ * "History").
  */
 export interface HistoryEntry {
-  /** The operations of the change, oldest first. */
+  /** The operations that give `tree` from `before`: for a merged run of typing, those of its last step. */
   operations: readonly BlockOperation[];
-  /** The operations that undo it, to apply whole to `tree`. */
+  /** The operations that undo the change (of a merged run: its first step), as `apply()` returned them. */
   inverse: readonly BlockOperation[];
+  /** The tree before the change. */
+  before: BlockTree;
   /** The tree the change gave. */
   tree: BlockTree;
   /** What lets the next change merge into this one: the same key (`text:<id>` for typing in a block). */
@@ -76,22 +84,23 @@ export class BlockDocument {
   }
 
   /**
-   * Applies operations, all or none. A change of the tree makes the value the tree's, and its inverses are kept; an operation
-   * that changes nothing keeps the value as it is. A change with the `merge` key of the last one is merged into it: its inverse
-   * list goes before the last one's.
+   * Applies operations, all or none. A change of the tree makes the value the tree's, and its entry is kept; an operation that
+   * changes nothing keeps the value as it is. A change with the `merge` key of the last entry extends it (see HistoryEntry):
+   * time and memory per step do not grow with the run.
    */
   apply(operations: BlockOperation | readonly BlockOperation[], merge?: string): OperationResult {
     const list = Array.isArray(operations) ? (operations as readonly BlockOperation[]) : [operations as BlockOperation];
-    const result = this.model.apply(this.tree, list);
-    if (result.ok && result.tree !== this.tree) {
+    const before = this.tree;
+    const result = this.model.apply(before, list);
+    if (result.ok && result.tree !== before) {
       this.tree = result.tree;
       this.raw = undefined;
       const last = this.history.at(-1);
-      if (merge !== undefined && last?.merge === merge) {
-        this.history[this.history.length - 1] = { operations: [...last.operations, ...list], inverse: [...result.inverse, ...last.inverse], tree: result.tree, merge };
+      if (merge !== undefined && last?.merge === merge && last.tree === before) {
+        this.history[this.history.length - 1] = { ...last, operations: list, tree: result.tree };
         return result;
       }
-      this.history.push({ operations: list, inverse: result.inverse, tree: result.tree, merge });
+      this.history.push({ operations: list, inverse: result.inverse, before, tree: result.tree, merge });
       if (this.history.length > MAX_HISTORY) this.history.splice(0, this.history.length - MAX_HISTORY);
     }
     return result;

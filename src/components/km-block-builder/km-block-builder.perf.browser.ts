@@ -4,8 +4,8 @@ import { itemsOf, p, rootList } from '../../../test/helpers/block-builder';
 import type { Builder } from '../../../test/helpers/block-builder';
 
 // The time to open a page of text blocks: the builder drawn (its first frame), then every editor loaded and drawn; then a
-// move (drawn again) and a step of typing (the tree only). Logged, for the readme ("Performance"); the bounds only catch a
-// hang or a large regression on a slow machine.
+// move (drawn again) and a step of typing (the tree only). Logged, for the readme ("Performance"); checked for linear growth,
+// and against bounds that a slow machine passes.
 
 const page = (count: number) => Array.from({ length: count }, (_, index) => p(`Paragraph ${index + 1}, with a few words of text in it.`)).join('\n');
 
@@ -55,7 +55,13 @@ describe('km-block-builder: opening a page', () => {
         )
         .join('\n'),
     );
-    expect(results[200].ready).toBeLessThan(10_000);
-    expect(results[1000].ready).toBeLessThan(60_000);
+    // Five times the blocks take about five times as long (linear; quadratic work would take 25 times), whatever the speed of
+    // the machine: the two pages are timed in the same run. A floor keeps a fast small page from making noise of the ratio.
+    expect(results[1000].ready / Math.max(results[200].ready, 100)).toBeLessThan(12);
+    // Bounds of about ten times what Chromium takes on a development machine, for the cost of a block itself.
+    expect(results[200].ready).toBeLessThan(4_000);
+    expect(results[1000].ready).toBeLessThan(15_000);
+    expect(results[1000].moved).toBeLessThan(1_000);
+    expect(results[1000].typed).toBeLessThan(50);
   }, 120_000);
 });
