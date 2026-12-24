@@ -102,6 +102,20 @@ The HTML type (`src/types/html`) is data on tag rules; [docs/types/html.md](../t
 
 The RTF type (`src/types/rtf`, [docs/types/rtf.md](../types/rtf.md)) is the case of the escape hatch, with no new rule. Its syntax is data for the inline content of a paragraph: template marks (`{\b …}`), `\line`, a terminating `\par` separator, and the escapes (`\`, `{`, `}` with a backslash, a tab as `\tab`, `\uN?` above ASCII, signed UTF-16). Its codec writes the document (header, stylesheet, list tables, the properties of each paragraph) and links, as `HYPERLINK` fields, and calls `CodecContext.syntax.serialize` for the rest of the inline content of each paragraph. A link is not a template of the syntax: a template is read and checked in a window of 4,096 characters (`TEMPLATE_WINDOW`), which a long URL, escaped, does not fit in, and the writer would drop the link; it reads real-world RTF in code (group state, `\ucN`, code pages, styles and list tables), as the Consequences said it would.
 
+## Amendments (KM-37)
+
+1. **`infoRest` on a `fence` rule** (shape): with `info`, the info string is split in two attributes, `info` taking its first word and `infoRest` what follows. Both are string attributes with a default, different ones; another definition fails to compile. A rule without `infoRest` reads and writes as before.
+   - The info string is read after its escapes and references (those of `escapes.attribute`) and made one line.
+   - Where `info` is a token (`format: 'token'`), it takes the first token of the info string, and where the first word is not that token, `infoRest` takes the **whole** info string. So it does where what follows the first word starts with the same token (`x x`).
+   - Writing puts them together: the value of `infoRest` alone where there is no `info`, or where `info` is a token and `infoRest` starts with it; else `info`, a space and `infoRest`. The result is split and put together again before it is written, so that writing what is read gives the same text.
+   - Only what would read as an escape or a reference is escaped, so quotes and brackets stay as they are. Where every fence of the rule has its character in the info string, the fence written is the first and its character is a numeric reference (`&#96;`), or is left out when the escapes read no references.
+   - An input rule sets `info` only.
+2. **Markdown** uses `info: 'language', infoRest: 'info'`, with `info` of `format: 'line'` ([ADR 0003](0003-text-type-contract.md) amendments). This replaces the loss that KM-12 left: the rest of an info string is kept.
+
+````js
+{ kind: 'fence', block: 'codeBlock', fence: '```', alternatives: ['~~~'], info: 'language', infoRest: 'info' }
+````
+
 ## Amendments (KM-38)
 
 A template matched within 4,096 characters of its opening (amendment 4 of KM-10) dropped long links: a Markdown link to a signed URL was read as text, and one that a document held was written, failed the check of the writer, which reads back what it wrote, and was dropped while the editor showed it. The window is now a bound on each value, and a URL has its own:

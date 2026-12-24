@@ -5,7 +5,7 @@
 import { Fragment, Mark, Node, Schema } from 'prosemirror-model';
 import type { MarkType, NodeType } from 'prosemirror-model';
 import type { Attrs, ContentLoss, KmDocument, KmElementNode, KmMark, KmNode } from '../core';
-import { withTokens } from '../core/attrs';
+import { withFormats } from '../core/attrs';
 import { fillTemplate } from '../core/format';
 import { SOFT_BREAK } from '../core/vocabulary';
 import { splitLines } from './lines';
@@ -26,9 +26,9 @@ class Losses {
   }
 }
 
-/** The attributes of a node or mark of a document given, with its tokens cut as the schema wants them: what is cut is a loss. */
+/** The attributes of a node or mark of a document given, with its tokens and lines as the schema wants them: what is changed is a loss. */
 const attrsFor = (type: NodeType | MarkType, attrs: Attrs | undefined, losses: Losses): Attrs | null => {
-  const result = withTokens(type.spec.kmAttrs as Parameters<typeof withTokens>[0], attrs);
+  const result = withFormats(type.spec.kmAttrs as Parameters<typeof withFormats>[0], attrs);
   if (result && result !== attrs) {
     for (const name of Object.keys(attrs as Attrs)) if (result[name] !== (attrs as Attrs)[name]) losses.add('attr', `${type.name}.${name}`);
   }

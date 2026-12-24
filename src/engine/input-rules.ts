@@ -9,7 +9,7 @@ import { Plugin, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import { canJoin, findWrapping } from 'prosemirror-transform';
 import type { InputRule, JsonValue, MatchGroup } from '../core';
-import { withTokens } from '../core/attrs';
+import { withFormats } from '../core/attrs';
 import { capitalize } from './behaviors';
 
 type Handler = (state: EditorState, match: RegExpExecArray, start: number, end: number) => Transaction | null;
@@ -34,7 +34,7 @@ const attributes = (rule: InputRule, match: RegExpExecArray, type: NodeType | Ma
       attrs[name] = number;
     } else attrs[name] = text;
   }
-  return withTokens(type.spec.kmAttrs as Parameters<typeof withTokens>[0], attrs) as Attrs;
+  return withFormats(type.spec.kmAttrs as Parameters<typeof withFormats>[0], attrs) as Attrs;
 };
 
 /**

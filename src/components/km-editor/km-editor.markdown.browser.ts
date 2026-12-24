@@ -493,4 +493,54 @@ describe('the Markdown type in a browser', () => {
       expect(editor.value).toBe('- [x] done\n- [ ] open\n- plain');
     });
   });
+
+  // KM-37: `language` takes the first word of a fence's info string, `info` what follows it, which is not shown.
+  describe('the info string of a code block', () => {
+    /** The text, class names and attribute names of what the editor shows. */
+    const shown = (editor: Element) => ({
+      text: content(editor).textContent,
+      classes: Array.from(content(editor).querySelectorAll('pre, pre *'), element => element.getAttribute('class')).filter(Boolean),
+      titled: content(editor).querySelectorAll('[title]').length,
+    });
+
+    it('is kept through an edit, and is neither text, class nor title of the rich view', async () => {
+      const editor = await markdownEditor();
+      await editor.setValue('```js title="a"\nlet x;\n```\n\ntext');
+      await editor.setFocus({ at: 'end' });
+      await nextFrame();
+      await type(' more');
+      expect(editor.value).toBe('```js title="a"\nlet x;\n```\n\ntext more');
+      expect(shown(editor)).toEqual({ text: 'let x;text more', classes: ['language-js'], titled: 0 });
+      expect(content(editor).querySelector('pre')?.getAttribute('data-km-info')).toBe('title="a"');
+    });
+
+    it('is kept by a copy and a paste of the code block, between editors', async () => {
+      const source = await markdownEditor();
+      await source.setValue('```js title="a" {1,3}\nlet x;\n```');
+      await source.setFocus({ at: 'end' });
+      await source.exec('select-all');
+      await nextFrame();
+      const data = new DataTransfer();
+      content(source).dispatchEvent(clipboardEvent('copy', data));
+      const copied = new DOMParser().parseFromString(data.getData('text/html'), 'text/html').body;
+      expect(copied.querySelector('pre')?.getAttribute('data-km-info')).toBe('title="a" {1,3}');
+      expect(copied.querySelector('pre > code')?.className).toBe('language-js');
+      const target = await markdownEditor();
+      paste(target, { 'text/html': data.getData('text/html'), 'text/plain': data.getData('text/plain') });
+      await vi.waitFor(() => expect(target.value).toBe('```js title="a" {1,3}\nlet x;\n```'));
+    });
+
+    // Pasted HTML may carry the data attribute or a slice with the attribute: it is only ever a line of the fence.
+    it.each([
+      ['a data attribute', '<pre data-km-info="a&#10;```&#10;# b"><code class="language-js">t</code></pre>', '~~~js a ``` # b\nt\n~~~'],
+      ['a data attribute too long', `<pre data-km-info="${'a'.repeat(1025)}"><code class="language-js">t</code></pre>`, '```js\nt\n```'],
+      ['a slice', `<p data-pm-slice='0 0 ["blockquote",null,"codeBlock",{"language":"js","info":"a\\nb"}]'>t</p>`, 't'],
+    ])('takes one bounded line from %s of pasted HTML', async (_name, pasted, value) => {
+      const editor = await markdownEditor();
+      paste(editor, { 'text/html': pasted });
+      await vi.waitFor(() => expect(editor.value).toContain('t'));
+      expect(editor.value.replace(/^> /gm, '')).toBe(value);
+      expect(content(editor).querySelector('[class]:not(code, br, p, pre)')).toBeNull();
+    });
+  });
 });

@@ -145,6 +145,9 @@ export interface CompiledFenceRule extends CompiledRuleBase {
   /** The fences read, the written one first. */
   fences: string[];
   info?: string;
+  infoRest?: string;
+  /** Whether `info` is a token: it takes the first token of the info string, not its first word. */
+  infoToken: boolean;
 }
 
 export interface CompiledTemplateBlockRule extends CompiledRuleBase {
@@ -601,7 +604,17 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
         const fences = [rule.fence, ...(rule.alternatives ?? [])];
         if (fences.some(fence => !fence.trim() || /\s/.test(fence))) fail('a fence must be non-empty, without whitespace');
         if (rule.info && !known.includes(rule.info)) fail(`the info attribute "${rule.info}" is not an attribute of the block`);
-        return { ...base, kind: 'fence', rule, block: rule.block, fences, info: rule.info };
+        if (rule.infoRest !== undefined) {
+          if (!rule.info) fail('infoRest needs info: the attribute of the first word of the info string');
+          if (!known.includes(rule.infoRest)) fail(`the infoRest attribute "${rule.infoRest}" is not an attribute of the block`);
+          if (rule.infoRest === rule.info) fail('info and infoRest must be two attributes');
+          for (const attr of [rule.info as string, rule.infoRest]) {
+            const spec = info.attrs[attr];
+            if (spec.type !== 'string' || !('default' in spec)) fail(`the attribute "${attr}" of the info string must be a string with a default, as a fence may not give it`);
+          }
+        }
+        const infoToken = !!rule.info && info.attrs[rule.info]?.format === 'token';
+        return { ...base, kind: 'fence', rule, block: rule.block, fences, info: rule.info, infoRest: rule.infoRest, infoToken };
       }
       case 'template': {
         textOnly(where, 'template');

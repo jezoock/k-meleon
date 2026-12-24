@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bbcode, blockBuilder, html, htmlWithMentions, markdown, markdownWithMentions, plain, rtf } from '../../../test/fixtures/text-types';
+import { defineTextType } from '../define';
 import type { KmDocument, SyntaxDefinition, TextType } from '../index';
 import { compileSyntax, EMBED_DEPTH, readSyntax, SyntaxDefinitionError, writeSyntax } from './index';
 import { expectLinearTime } from '../../../test/helpers/timing';
@@ -338,6 +339,40 @@ describe('definitions the engine cannot honour', () => {
     fails({ marks: [{ kind: 'template', mark: 'bold', open: '{a}{b}', close: ']' }] }, /placeholder \{a\}, which is no attribute/);
     fails({ marks: [{ kind: 'template', mark: 'bold', open: '[', close: ']', patterns: { x: '(' } }] }, /./);
     fails({ blockSeparator: { write: '\n', read: '' } }, /matches the empty string|does not read/);
+  });
+});
+
+describe('a fence that splits its info string (info, infoRest)', () => {
+  const string = { type: 'string', default: null } as const;
+  const blocks = {
+    paragraph: {},
+    listing: { code: true, attrs: { name: string, options: string, count: { type: 'number', default: 0 } as const, required: { type: 'string' } as const } },
+  };
+  const type = (rule: Record<string, unknown>, attrs: object = { name: string, options: string }) =>
+    ({
+      name: 'listing',
+      label: 'Listing',
+      schema: { blocks: { paragraph: {}, listing: { code: true, attrs } } },
+      syntax: { blocks: [{ kind: 'fence', block: 'listing', fence: ':::', ...rule }] },
+    }) as TextType;
+
+  it('gives the first word to one attribute and what follows to the other, neither a token', () => {
+    const listing = type({ info: 'name', infoRest: 'options' });
+    const document = read(listing, ':::{a}  b "c"\nx\n:::');
+    expect(document.content).toEqual([{ type: 'listing', attrs: { name: '{a}', options: 'b "c"' }, content: [t('x')] }]);
+    expect(write(listing, document)).toBe(':::{a} b "c"\nx\n:::');
+  });
+
+  it.each([
+    [{ infoRest: 'options' }, /infoRest needs info/],
+    [{ info: 'name', infoRest: 'nope' }, /infoRest attribute "nope" is not an attribute/],
+    [{ info: 'name', infoRest: 'name' }, /two attributes/],
+    [{ info: 'name', infoRest: 'count' }, /"count" of the info string must be a string with a default/],
+    [{ info: 'required', infoRest: 'options' }, /"required" of the info string must be a string with a default/],
+  ])('is refused when it cannot be honoured: %o', (rule, message) => {
+    const bad = type(rule, blocks.listing.attrs);
+    expect(() => compileSyntax(bad, bad.syntax as SyntaxDefinition)).toThrow(message);
+    expect(() => defineTextType(bad)).toThrow(message);
   });
 });
 

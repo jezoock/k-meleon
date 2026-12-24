@@ -27,7 +27,7 @@ export interface EditorLabels {
    * `urlInvalid`; the name of the dialog is the label of the command (`link`). The confirmation of a conversion has `convertTo`
    * (its name, `{type}` stands for the name of the target type), `convertLoss` (the sentence above the list of losses, `{type}` as
    * well) and `convert` (its action); each loss is named by the key of the block, mark or atom (`heading`, `bold`, `image`), and
-   * `text`, `level`, `language`, `start`, `alt`, `href`, `src` for what it became or the attribute that was dropped.
+   * `text`, `level`, `language`, `info`, `start`, `alt`, `href`, `src` for what it became or the attribute that was dropped.
    */
   [key: LabelKey]: string | undefined;
 }

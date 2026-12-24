@@ -32,7 +32,12 @@ const blocks = {
   // A list item holds blocks, the first of which may be any (`- # Title`, `- ```code```): Markdown does not need a paragraph first.
   // `checked` is `null` for a plain item, `true` or `false` for a task (a checkbox).
   listItem: { content: 'block+', attrs: { checked: { type: 'boolean', default: null } }, label: 'listItem' },
-  codeBlock: { code: true, attrs: { language: { type: 'string', default: null, format: 'token' } }, label: 'codeBlock' },
+  // The info string of a fence: `language` is its first word, one token (it is put in a class), `info` what follows it.
+  codeBlock: {
+    code: true,
+    attrs: { language: { type: 'string', default: null, format: 'token' }, info: { type: 'string', default: null, format: 'line' } },
+    label: 'codeBlock',
+  },
   horizontalRule: { content: '', label: 'horizontalRule' },
 } satisfies Record<string, BlockSpec>;
 
@@ -131,7 +136,7 @@ const syntax = {
       checkbox,
       inputRule: true,
     },
-    { kind: 'fence', block: 'codeBlock', fence: '```', alternatives: ['~~~'], info: 'language', inputRule: true },
+    { kind: 'fence', block: 'codeBlock', fence: '```', alternatives: ['~~~'], info: 'language', infoRest: 'info', inputRule: true },
   ],
   marks: [
     // Tried first: nothing inside inline code is syntax.

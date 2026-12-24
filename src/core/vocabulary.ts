@@ -23,8 +23,8 @@ export interface StandardBlocks {
    * the text and reports the loss.
    */
   listItem: { checked?: boolean | null };
-  /** Preformatted code: raw text, no marks; `language` names its language (`js`), if any. */
-  codeBlock: { language?: string | null };
+  /** Preformatted code: raw text, no marks; `language` names its language (`js`), if any; `info` is what else a source says of it. */
+  codeBlock: { language?: string | null; info?: string | null };
   /** A thematic break, a leaf. */
   horizontalRule: NoAttrs;
 }

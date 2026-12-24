@@ -32,7 +32,7 @@ registerTextType(markdown);
 | Loose lists (blank lines between items)          | a list with `tight: false`            | a blank line between items                          |
 | `- [ ] a`, `- [x] a` (GFM task lists)            | `listItem` with `checked`             | `- [ ] a`, `- [x] a`                                |
 | Block quotes, with lazy continuation lines       | `blockquote`                          | `> text`                                            |
-| Fenced code, with an info string                 | `codeBlock` (`language`)              | ` ```lang `, a longer fence when the code needs it  |
+| Fenced code, with an info string                 | `codeBlock` (`language`, `info`)      | ` ```lang info `, a longer fence when needed        |
 | Indented code                                    | `codeBlock`                           | read only: written fenced                           |
 | Thematic breaks (`***`, `---`, `___`)            | `horizontalRule`                      | `---`                                               |
 | Backslash escapes, `&amp;`, `&#35;` references   | text                                  | escaped only where the text would read as syntax    |
@@ -47,9 +47,22 @@ A line end inside a paragraph (CommonMark's soft line break) is kept where it is
 
 Everywhere the source is rendered, a soft break is a space, as in CommonMark: the HTML of a copy, and `convertTo()` another type (except `plain`, where it is a line end, as in the plain text of a copy). A line after a soft break that would start a block (`# `, `- `, `1. `, `>`, a fence) is escaped, so that it stays in its paragraph. A block cannot start or end with a soft break: `Enter` next to one splits the paragraph there, a hard break typed before one takes its place, and `Backspace` after one removes it, joining the two lines. A paragraph that becomes a code block keeps its lines.
 
-## The language of a code block
+## The language and the info string of a code block
 
-The language of a fenced block is **one token** of ASCII letters, digits, `_`, `+`, `#`, `.` and `-` (`js`, `c++`, `objective-c`), as the rich view and the HTML of a copy put it in a class. The first one of the info string is the language (` ```js title="a" ` is `js`, `~~~ {.haskell}` is `.haskell`), and the rest of the info string is not kept once the value is edited.
+The info string of a fence is what follows its opening characters. It is kept in two attributes of `codeBlock`, after its backslash escapes and character references are read, as CommonMark has it.
+
+- `language` is **one token** of ASCII letters, digits, `_`, `+`, `#`, `.` and `-` (`js`, `c++`, `objective-c`), as the rich view and the HTML of a copy put it in a class. It is the first token of the info string.
+- `info` is what follows the first word: ` ```js title="a" ` gives `language: 'js'` and `info: 'title="a"'`. It is `null` where nothing follows.
+
+Where the first word is not a token, `info` is the **whole** info string, so that nothing is lost: `~~~ {.haskell}` gives `.haskell` and `{.haskell}`, ` ```föö ` gives `f` and `föö`, ` ```js,echo=false ` gives `js` and `js,echo=false`. The same holds where what follows the first word starts with the same token (` ```x x ` gives `x` and `x x`). So an `info` whose first token is the language is the whole info string, and is written alone; any other one is written after the language and a space.
+
+`info` is never shown: it is not text, a class or a style of the rich view. The only place it is rendered is the `data-km-info` attribute of the `<pre>`, so that copy and paste inside an editor keeps it; the HTML of a copy carries that attribute to other applications, which ignore it (the plain text of the copy, the Markdown source, holds the info string anyway). Pasted HTML that carries the attribute, or a `data-pm-slice` with `info`, sets it, whatever made that HTML. This is accepted: an `info` can only become a part of the opening line of a fence, on one line, and it is data of the value, like the title of a pasted link. As for the whole value, the application that renders it must treat it as untrusted (some renderers read options from an info string).
+
+An `info` is one line of at most 1,024 characters (`format: 'line'`): line ends and tabs become spaces, other control characters are removed and the ends are trimmed, from a value, a paste or `setDocument()`. A longer one is dropped, and the language is kept. A command with a value that is not such a line does not apply.
+
+The fence written is ` ``` `, or `~~~` when the info string holds a backtick, which a backtick fence cannot (CommonMark). When it holds both a backtick and a `~`, the backtick is written as `&#96;`. Spaces between the language and the rest are written as one. A `~~~` fence whose info string holds a `~` is read as text ([the differences from CommonMark](../../test/markdown/differences.ts)).
+
+Typing a fence sets the language only. The code, language and info keep through the source view and copies between Markdown editors. HTML, RTF and plain text have no `info`: converting to them drops it, and `convertTo()` reports the loss (`codeBlock.info`).
 
 ## Tight and loose lists
 
@@ -91,7 +104,7 @@ Writing then reading does not always give the same document. It does for the doc
 - **Spaces** at the ends of a line are not kept: they are not content.
 - **A heading is one line**: the soft breaks of a setext heading of several lines are written as spaces.
 
-What is kept: link text that starts with a bracket (`[\[x\]](/u)`), a character reference written as text in a URL or a title (`&amp;` stays `&amp;`), a horizontal rule that starts a list item (`- ***`), and an autolink with a scheme that is not safe (`<irc://x>` stays text, brackets included).
+What is kept: link text that starts with a bracket (`[\[x\]](/u)`), a character reference written as text in a URL, a title or an info string (`&amp;` stays `&amp;`), the whole info string of a code fence ([above](#the-language-and-the-info-string-of-a-code-block)), a horizontal rule that starts a list item (`- ***`), and an autolink with a scheme that is not safe (`<irc://x>` stays text, brackets included).
 
 `commonmark` (the reference implementation) is a development dependency of the tests only: `test/markdown/commonmark.spec.ts` reads about 390 examples from the sections of the specification in scope with both k-meleon and commonmark.js and compares the structures. It is never imported from `src/` (ESLint enforces it) nor bundled.
 
@@ -120,7 +133,7 @@ A `*` typed inside a `**` that is still being typed does not close an emphasis. 
 
 ## Copy
 
-Copy and cut write `text/plain`, the Markdown source of the selection, and `text/html`, the rendering of the rich view cleaned to the safe elements and attributes (no class, style or script; a soft break is a space; `data-pm-slice`, the `language-*` class of a code block, `start` of an ordered list, the checkboxes of task lists (disabled) and the `href`, `title`, `src` and `alt` of links and images stay). Pasting that into another Markdown editor keeps the marks, the links, the headings, the lists and the code with its language; into `plain`, it is the Markdown source; Markdown source pasted as plain text into a Markdown editor is read as Markdown. In the source view, copy and paste are plain text only.
+Copy and cut write `text/plain`, the Markdown source of the selection, and `text/html`, the rendering of the rich view cleaned to the safe elements and attributes (no class, style or script; a soft break is a space; `data-pm-slice`, the `language-*` class of a code block and its `data-km-info`, `start` of an ordered list, the checkboxes of task lists (disabled) and the `href`, `title`, `src` and `alt` of links and images stay). Pasting that into another Markdown editor keeps the marks, the links, the headings, the lists and the code with its language and info string; into `plain`, it is the Markdown source; Markdown source pasted as plain text into a Markdown editor is read as Markdown. In the source view, copy and paste are plain text only.
 
 ## Source view
 

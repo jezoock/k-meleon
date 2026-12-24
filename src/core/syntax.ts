@@ -195,6 +195,14 @@ export interface FenceBlockRule extends RuleBase {
   alternatives?: readonly string[];
   /** The attribute that the info string after the opening fence is read into and written from (`language`). */
   info?: string;
+  /**
+   * With `info`, splits the info string in two: `info` takes its first word, and this attribute what follows it. Both are
+   * string attributes with a default. Where `info` is a token (`format: 'token'`) and the first word is not one, `info` takes
+   * the first token and this attribute the whole info string, so that nothing is lost; so does a rest that starts with the
+   * same token as the first word (`x x`). It is written as `info`, a space and the rest, or as the rest alone where it starts
+   * with the token of `info`. An input rule sets `info` only. Give it `format: 'line'` to bound it.
+   */
+  infoRest?: string;
   inputRule?: boolean;
 }
 

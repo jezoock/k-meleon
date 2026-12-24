@@ -54,6 +54,11 @@ describe('cleanClipboardTree', () => {
     expect(cleaned('<a href="/rel">r</a><a href="#f">f</a><a href="mailto:a@b.c">m</a>')).toBe('<a href="/rel">r</a><a href="#f">f</a><a href="mailto:a@b.c">m</a>');
   });
 
+  it('keeps the rest of an info string as data, on a code block only', () => {
+    expect(cleaned('<pre data-km-info="a &quot;b&quot;"><code>x</code></pre>')).toBe('<pre data-km-info="a &quot;b&quot;"><code>x</code></pre>');
+    expect(cleaned('<p data-km-info="x">a</p><pre class="k" data-other="x"><code data-km-info="y">x</code></pre>')).toBe('<p>a</p><pre><code>x</code></pre>');
+  });
+
   it('keeps the language class of code and nothing else', () => {
     expect(cleaned('<pre><code class="language-js">x</code></pre>')).toBe('<pre><code class="language-js">x</code></pre>');
     expect(cleaned('<pre><code class="evil language-js">x</code></pre>')).toBe('<pre><code>x</code></pre>');

@@ -7,6 +7,7 @@
 // the nesting of blocks.
 
 import type { Attrs, JsonValue, KmElementNode, KmNode, KmTextNode } from '../index';
+import { firstToken, oneLine } from '../attrs';
 import { listStart } from '../list-start';
 import { readInline, writeInline } from './inline';
 import { closingRun, trimEnd } from './trim';
@@ -91,6 +92,26 @@ const opensFence = (source: string, start: number, fence: string): boolean => {
   let runEnd = start + fence.length;
   if ([...fence].every(c => c === char)) while (source[runEnd] === char) runEnd++;
   return !source.slice(runEnd, lineEnd(source, runEnd)).includes(char);
+};
+
+/**
+ * The info string of a fence, on one line, as `info` and `infoRest` share it: the first word and what follows. Where `info`
+ * is a token and the first word is not one, or where what follows starts with the same token, the second is the whole info
+ * string: it then says by itself that it is written alone (`joinInfo()`), and nothing is lost.
+ */
+const splitInfo = (info: string, token: boolean): [head: string, rest: string] => {
+  const space = info.indexOf(' ');
+  const word = space === -1 ? info : info.slice(0, space);
+  const tail = space === -1 ? '' : info.slice(space).trim();
+  const head = token ? (firstToken(info) ?? '') : word;
+  const apart = word === head && !(token && head && firstToken(tail) === head);
+  return [head, apart ? tail : info];
+};
+
+/** The info string of the two attributes of a fence: `splitInfo()` reads back what it gave. */
+const joinInfo = (head: string, rest: string, token: boolean): string => {
+  if (!head || !rest) return head || rest;
+  return token && firstToken(rest) === head ? rest : `${head} ${rest}`;
 };
 
 /** The first line of a text (`text.split('\n')[0]`, without splitting the rest). */
@@ -660,7 +681,15 @@ export class TextReader {
           .map(line => line.slice(Math.min(indent, /^ */.exec(line)?.[0].length ?? 0)))
           .join('\n');
       const attrs: Record<string, JsonValue> = { ...rule.attrs };
-      if (rule.info && info) attrs[rule.info] = this.syntax.escapes.attribute.read(info);
+      if (rule.info && info) {
+        const read = this.syntax.escapes.attribute.read(info);
+        if (!rule.infoRest) attrs[rule.info] = read;
+        else {
+          const [head, rest] = splitInfo(oneLine(read), rule.infoToken);
+          if (head) attrs[rule.info] = head;
+          if (rest) attrs[rule.infoRest] = rest;
+        }
+      }
       const text = this.syntax.escapes.raw.read(raw);
       return { drafts: [{ type: rule.block, attrs, content: text ? [{ type: 'text', text }] : [] }], end, open: contentEnd === source.length };
     }
@@ -913,9 +942,7 @@ export class TextWriter {
         if (rule.block !== node.type || !sameAttrs(rule.attrs, attrs)) return null;
         const text = (node.content ?? []).map(child => this.syntax.model.textOf(child as Draft)).join('');
         const content = this.syntax.escapes.raw.write(text);
-        const infoValue = rule.info ? attrs[rule.info] : null;
-        const infoText = infoValue === null || infoValue === undefined ? '' : this.syntax.escapes.attribute.write(String(infoValue)).replace(/\n/g, ' ').trim();
-        const fence = rule.fences.find(candidate => !infoText.includes(candidate[0])) ?? rule.fences[0];
+        const { fence, info: infoText } = this.fenceOpening(rule, attrs);
         const char = fence[0];
         const repeated = [...fence].every(c => c === char);
         let run = fence.length;
@@ -923,7 +950,7 @@ export class TextWriter {
           // Longer than any run of its character at a line start of the content.
           for (const match of content.matchAll(new RegExp(`^ {0,3}(${char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}+)`, 'gm'))) run = Math.max(run, match[1].length + 1);
         }
-        const open = (repeated ? char.repeat(run) : fence) + (infoText.includes(char) ? '' : infoText);
+        const open = (repeated ? char.repeat(run) : fence) + infoText;
         const close = repeated ? char.repeat(run) : fence;
         return content ? `${open}\n${content}\n${close}` : `${open}\n${close}`;
       }
@@ -942,6 +969,34 @@ export class TextWriter {
       default:
         return null;
     }
+  }
+
+  /** The fence a block is written with, and the info string after it, escaped. */
+  private fenceOpening(rule: CompiledFenceRule, attrs: Attrs): { fence: string; info: string } {
+    const escapes = this.syntax.escapes.attribute;
+    const valueOf = (name: string | undefined) => {
+      const value = name ? attrs[name] : null;
+      return value === null || value === undefined ? '' : String(value);
+    };
+    const fenceFor = (written: string) => rule.fences.find(candidate => !written.includes(candidate[0]));
+    if (!rule.infoRest) {
+      const written = escapes.write(valueOf(rule.info)).replace(/\n/g, ' ').trim();
+      const fence = fenceFor(written) ?? rule.fences[0];
+      // An info string that holds the fence character would not open a fence: it is left out.
+      return { fence, info: written.includes(fence[0]) ? '' : written };
+    }
+    // Put together, split as it will be read and put together again, so that writing what is read gives the same text.
+    const [head, rest] = splitInfo(oneLine(joinInfo(oneLine(valueOf(rule.info)), oneLine(valueOf(rule.infoRest)), rule.infoToken)), rule.infoToken);
+    const text = joinInfo(head, rest, rule.infoToken);
+    // Only what would read as an escape or a character reference is escaped: quotes and brackets stay as they are.
+    let written = escapes.write(text, index => text[index] === escapes.prefix && escapes.readAt(text, index) !== null);
+    if (escapes.read(written) !== text) written = escapes.write(text);
+    const fence = fenceFor(written);
+    if (fence) return { fence, info: written };
+    // Every fence character is in it (a backtick and a tilde): that of the fence written becomes a numeric reference.
+    const char = rule.fences[0][0];
+    const encoded = written.split(char).join(`&#${char.codePointAt(0)};`);
+    return { fence: rule.fences[0], info: escapes.read(encoded) === text ? encoded : written.split(char).join('') };
   }
 
   private writeContainer(rule: CompiledPrefixRule, node: KmElementNode, depth: number, previous?: Written): string {

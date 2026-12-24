@@ -4,8 +4,19 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `infoRest` on `fence` rules of the declarative syntax: the info string split in two attributes, its first word (`info`) and the rest (KM-37, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
+- `format: 'line'` on attributes: one line of at most 1,024 characters, without control characters (KM-37, [ADR 0003](docs/adr/0003-text-type-contract.md) amendments).
+
+### Changed
+
+- The `codeBlock` of the Markdown type has an `info` attribute, so its documents (`getDocument()`) have `info: null` where a fence has no more than its language. A type made from `markdown` that replaces `codeBlock` must declare `info`, or change the fence rule. Converting a code block that has one to a type without it reports the loss `codeBlock.info` (KM-37).
+- The rich view and the HTML of a copy carry the rest of an info string in `data-km-info` on the `<pre>`, which pasted HTML may set (KM-37).
+
 ### Fixed
 
+- Markdown keeps the whole info string of a code fence when a value is edited (` ```js title="a" `, `~~~ {.haskell}`, non-ASCII text); the language stays one token. It writes a `~~~` fence when the info string holds a backtick (KM-37).
 - A link or image whose URL has up to 8,192 characters is read and written in Markdown and in the template rules of the declarative syntax (the BBCode example's `[url=…]`), counted on the URL and not on how it is written (escapes, non-ASCII characters). A link of more than 4,096 characters was read as text, and one that a document held (from `setDocument()`, a paste, a command or another type) was dropped from `value` while the editor showed it. A longer URL is no link, and its text is kept, as in RTF, which uses the same limit, now `MAX_URL_LENGTH` of the core. Reading stays linear: a template value is found once per place, and many images that share a destination no longer each read it (KM-38, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 
 ## [0.3.0] - 2026-12-24
