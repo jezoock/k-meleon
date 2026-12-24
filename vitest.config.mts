@@ -68,6 +68,28 @@ const accessibleNode: BrowserCommand<[selector: string]> = async ({ page, frame 
   }
 };
 
+/** A point of the page of the tests (its iframe) in the coordinates of the page of the browser. */
+const toPagePoint = async ({ frame }: Parameters<BrowserCommand<[]>>[0], x: number, y: number) => {
+  const iframe = await (await frame()).frameElement();
+  const box = await iframe.boundingBox();
+  if (!box) throw new Error('mouse: the frame of the tests has no box');
+  const scale = box.width / (await iframe.evaluate(element => (element as HTMLElement).offsetWidth));
+  return { x: box.x + x * scale, y: box.y + y * scale };
+};
+
+/**
+ * The mouse of Playwright, step by step (test/helpers/browser.ts: mouse), for a drag that a single action does not tell (the same
+ * command as the browser tests of dot-stash).
+ */
+const mouse: BrowserCommand<[action: 'move' | 'down' | 'up', x?: number, y?: number]> = async (context, action, x = 0, y = 0) => {
+  if (action === 'move') {
+    const point = await toPagePoint(context, x, y);
+    await context.page.mouse.move(point.x, point.y, { steps: 4 });
+  } else {
+    await context.page.mouse[action]();
+  }
+};
+
 /** The browsers of the browser tests, as Playwright names them. */
 const BROWSERS = ['chromium', 'firefox', 'webkit'] as const;
 
@@ -133,7 +155,7 @@ export default defineVitestConfig({
             instances: browsers.map(browser => ({ browser, provider: provider(browser) })),
             viewport: { width: 1280, height: 800 },
             // The accessibility tree of Chromium (test/helpers/browser.ts: accessibleNode()), which the tests call in Chromium only.
-            commands: { accessibleNode },
+            commands: { accessibleNode, mouse },
             // No screenshot files in the repository: the error and the DOM say what failed.
             screenshotFailures: false,
           },
