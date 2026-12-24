@@ -112,13 +112,14 @@ jobs:
 
       # The browser of the job, of the Playwright version of package-lock.json (not downloaded when the cache has it), with the system
       # libraries it needs: the runner's package sources can fail for a moment (a 403 from packages.microsoft.com made
-      # `apt-get update` fail once), so the whole installation is tried again, with a pause. It still fails the job when
+      # `apt-get update` fail once), or hang (an installation once took the 20 minutes of the examples job), so each try
+      # is stopped after 5 minutes and the whole installation is tried again, with a pause. It still fails the job when
       # the last try fails: a missing library must not go unseen.
       - name: Install ${{ matrix.title }}
         run: |
           attempts=4
           for attempt in $(seq 1 "$attempts"); do
-            if npx playwright install --with-deps ${{ matrix.browser }}; then
+            if timeout --kill-after=30 300 npx playwright install --with-deps ${{ matrix.browser }}; then
               exit 0
             fi
             if [ "$attempt" -lt "$attempts" ]; then
@@ -169,12 +170,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit
 
-      # As in the browser job: the whole installation is tried again, with a pause, and still fails the job on the last try.
+      # As in the browser job: each try is stopped after 5 minutes, the whole installation is tried again, with a pause, and
+      # still fails the job on the last try.
       - name: Install Chromium and WebKit
         run: |
           attempts=4
           for attempt in $(seq 1 "$attempts"); do
-            if npx playwright install --with-deps chromium webkit; then
+            if timeout --kill-after=30 300 npx playwright install --with-deps chromium webkit; then
               exit 0
             fi
             if [ "$attempt" -lt "$attempts" ]; then

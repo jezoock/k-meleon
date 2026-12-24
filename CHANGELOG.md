@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+The HTML and RTF text types complete the types of the first plan. Both are built in and safe by construction: HTML keeps an allow-list of elements and attributes, and RTF reads what word processors write and writes RTF that they open with the same structure, with its own clipboard format. The language of a code block is now one token in every type, which changes what Markdown keeps of a fence's info string once a value is edited.
+
 ### Added
 
 - The HTML text type, `k-meleon/types/html`, built in the lazy build (`type="html"`): basic HTML with the features of the Markdown type, task lists included, and underline; safe by construction, with an allow-list of elements and attributes and the URL policy of every type ([docs/types/html.md](docs/types/html.md), KM-12). Note that `value` stays the string it was set to until the first edit, as for every type.
@@ -146,7 +150,8 @@ First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit pl
 - Long toolbar button labels no longer widen the page on narrow screens (KM-15).
 - The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).
 
-[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jezoock/k-meleon/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/jezoock/k-meleon/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/jezoock/k-meleon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jezoock/k-meleon/releases/tag/v0.1.0
