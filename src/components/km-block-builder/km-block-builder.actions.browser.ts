@@ -55,7 +55,7 @@ const watch = () => {
   const log: string[] = [];
   const start = performance.now();
   const push = (text: string) => log.push(`${Math.round(performance.now() - start)} ${text}`);
-  const names = ['pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture', 'gotpointercapture', 'focusin', 'focusout', 'orderChange', 'selectstart', 'dragstart', 'scroll'];
+  const names = ['pointermove', 'mousemove', 'pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture', 'gotpointercapture', 'focusin', 'focusout', 'orderChange', 'selectstart', 'dragstart', 'scroll'];
   const listener = (event: Event) => push(`${event.type} ${describeNode(event.target)} ${(event as PointerEvent).clientX ?? ''},${(event as PointerEvent).clientY ?? ''}`);
   for (const name of names) window.addEventListener(name, listener, true);
   const observer = new MutationObserver(records => {
@@ -320,6 +320,12 @@ describe('km-block-builder: drag and drop', () => {
     const list = column.querySelector('ds-sortable') as HTMLElement;
     const [a, b] = itemsOf(list);
     const spy = watch();
+    const insert = list.insertBefore.bind(list);
+    list.insertBefore = <T extends Node>(node: T, ref: Node | null): T => {
+      const where = () => itemsOf(list).map(e => `${e.dataset.label}@${Math.round(e.getBoundingClientRect().top)}+${Math.round(e.getBoundingClientRect().height)}`).join(' ');
+      spy.push(`insertBefore ${(node as unknown as HTMLElement).dataset?.label} before ${(ref as HTMLElement | null)?.dataset?.label ?? (ref as HTMLElement | null)?.className} | ${where()} | under ${describeNode(document.elementFromPoint(320, 210.9))} scroll ${window.scrollY} bar ${builder.querySelector('.km-block-builder__bar')?.getBoundingClientRect().height} ${(new Error().stack ?? '').split('\n').slice(1, 8).map(l => l.replace(/https?:\/\/[^ ]*\//, '').replace(/\?v=\w+/, '')).join(' < ')}`);
+      return insert(node, ref) as T;
+    };
     const tops = () => `tops ${itemsOf(list).map(e => Math.round(e.getBoundingClientRect().top)).join('/')} scroll ${window.scrollY}`;
     const handle = point(a.querySelector('.km-block-builder__handle') as HTMLElement);
     spy.push(`handle ${handle.join(',')} ${describeNode(document.elementFromPoint(...handle))} ${tops()} loading ${builder.querySelectorAll('.--loading').length}`);
