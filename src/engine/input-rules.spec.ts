@@ -144,7 +144,7 @@ describe('input rules in the rich view', () => {
       expect(numbered.json).toEqual([block('orderedList', [block('listItem', [block('paragraph', [text('c')])], { checked: null })], { start: 3, tight: true })]);
       const fence = session();
       fence.type('```js\u00a0');
-      expect(fence.json).toEqual([block('codeBlock', [], { language: 'js' })]);
+      expect(fence.json).toEqual([block('codeBlock', [], { language: 'js', info: null })]);
     });
 
     it('wraps in a blockquote', () => {
@@ -201,24 +201,24 @@ describe('input rules in the rich view', () => {
     it('makes a code block with ``` and a space', () => {
       const typing = session();
       typing.type('``` ');
-      expect(typing.json).toEqual([block('codeBlock', [], { language: null })]);
+      expect(typing.json).toEqual([block('codeBlock', [], { language: null, info: null })]);
     });
 
     it('makes a code block with its language, with a space or Enter', () => {
       const withSpace = session();
       withSpace.type('```js ');
-      expect(withSpace.json).toEqual([block('codeBlock', [], { language: 'js' })]);
+      expect(withSpace.json).toEqual([block('codeBlock', [], { language: 'js', info: null })]);
       const withEnter = session();
       withEnter.type('```ts');
       expect(withEnter.key('Enter')).toBe(true);
-      expect(withEnter.json).toEqual([block('codeBlock', [], { language: 'ts' })]);
+      expect(withEnter.json).toEqual([block('codeBlock', [], { language: 'ts', info: null })]);
     });
 
     it('makes a code block with ~~~, and a longer fence', () => {
       const tildes = session();
       tildes.type('~~~');
       tildes.key('Enter');
-      expect(tildes.json).toEqual([block('codeBlock', [], { language: null })]);
+      expect(tildes.json).toEqual([block('codeBlock', [], { language: null, info: null })]);
       const four = session();
       four.type('````');
       four.key('Enter');
@@ -235,7 +235,7 @@ describe('input rules in the rich view', () => {
         const fence = session();
         fence.type(typed);
         fence.key('Enter');
-        expect(fence.json, typed).toEqual([block('codeBlock', [], { language })]);
+        expect(fence.json, typed).toEqual([block('codeBlock', [], { language, info: null })]);
       }
     });
 
@@ -330,7 +330,7 @@ describe('input rules in the rich view', () => {
     it('does not apply in a code block or in inline code', () => {
       const code = session('```\nx\n```');
       code.type('**a**');
-      expect(code.json).toEqual([block('codeBlock', [text('x**a**')], { language: null })]);
+      expect(code.json).toEqual([block('codeBlock', [text('x**a**')], { language: null, info: null })]);
       const inline = session('`x`');
       inline.type('**a**');
       expect(JSON.stringify(inline.json)).not.toContain('bold');
@@ -339,7 +339,7 @@ describe('input rules in the rich view', () => {
     it('does not make blocks in a code block', () => {
       const code = session('```\nx\n```');
       code.type('\n## - 1. ');
-      expect(code.json).toEqual([block('codeBlock', [text('x\n## - 1. ')], { language: null })]);
+      expect(code.json).toEqual([block('codeBlock', [text('x\n## - 1. ')], { language: null, info: null })]);
     });
   });
 

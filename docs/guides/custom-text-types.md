@@ -87,6 +87,32 @@ syntax: {
 
 `{name}` in a template is the attribute `name`. A delimiter opens and closes where CommonMark would let it (`2 * 3 * 4` has no emphasis); `flanking: 'none'` lifts that. The other block rules (`line`, `underline`, `indent`) and the options of each are documented on the types of `SyntaxDefinition` ([`src/core/syntax.ts`](../../src/core/syntax.ts)). [`docs/types/markdown.md`](../types/markdown.md) and [`src/types/markdown/`](../../src/types/markdown) show a large syntax.
 
+### The info string of a fence
+
+A `fence` rule reads what follows the opening fence into one attribute (`info`). Add `infoRest` to keep its first word apart from the rest:
+
+```js
+schema: {
+  blocks: {
+    paragraph: {},
+    codeBlock: {
+      code: true,
+      attrs: {
+        language: { type: 'string', default: null, format: 'token' },
+        meta: { type: 'string', default: null, format: 'line' },
+      },
+    },
+  },
+},
+syntax: {
+  blocks: [{ kind: 'fence', block: 'codeBlock', fence: ':::', info: 'language', infoRest: 'meta' }],
+},
+```
+
+`:::js title="a"` gives `language: 'js'` and `meta: 'title="a"'`. Both must be string attributes with a default. Where `info` is a token and the first word is not one (`:::{.r}`), `info` takes the first token and `infoRest` the whole info string, so that nothing is lost; it is then written alone. `format: 'line'` keeps `infoRest` one line of at most 1,024 characters.
+
+A type made from `markdown` that replaces its `codeBlock` declares `info` too, or changes its fence rule.
+
 ### A mark that is its own text
 
 A `template` mark rule with `content: 'raw'` and `textAttr` reads the text between `open` and `close` as an attribute too (`<https://…>`), with `textPrefix` before it in the attribute (`mailto:` for `<name@example.com>`); `patterns` restricts the texts. Unless it is `readOnly`, it also writes a mark whose text is its attribute, as it is, without escapes. Give the mark another rule for the other texts.
@@ -241,6 +267,7 @@ The value of an editor often comes from someone else.
 
 - Give every attribute that holds a URL `format: 'url'` (`link.href`, `image.src`, and your own). `isSafeUrl()` then refuses `javascript:`, `data:` and the like, however they are encoded, everywhere a value enters: reading, paste, `setDocument()`, commands. An unsafe link is dropped and its text kept. **The check is opt-in**: without `format: 'url'`, only the default rendering of `link` and `image` still checks.
 - Give an attribute that you render in a class (`class: 'note-{kind}'`) `format: 'token'`, or a list of `values`: a token is one word of letters, digits, `_`, `+`, `#`, `.` and `-`, so a value cannot add classes of your page. `codeBlock.language` is one already.
+- Give a free text attribute that is written on a line of your syntax `format: 'line'`: no line end or control character, at most 1,024 characters.
 - `render` cannot produce scripts, frames, forms, `on*` attributes or unsafe URLs.
 - A `codec` is your code: its documents go through the same attribute checks, but whatever else you do with the source (`innerHTML`, `eval`) is yours to secure.
 - k-meleon writes the value in your syntax; it does not make it safe to display. Sanitize, or render from a parsed document, on the side that shows it.

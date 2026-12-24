@@ -5,7 +5,7 @@
 import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
-import { attrSpecsOf, attrValueProblem, firstToken, withTokens } from '../core/attrs';
+import { attrSpecsOf, attrValueProblem, firstToken, formatterOf, lineValue, withFormats } from '../core/attrs';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
@@ -60,16 +60,22 @@ const blockRenderings: Record<string, DefaultRendering> = {
   },
   listItem: { toDOM: listItemDOM, parse: [{ tag: 'li', getAttrs: checkedOf }] },
   codeBlock: {
-    // The language is a token (`attrSpecsOf()`), and is checked again where it becomes a class (defence in depth).
-    toDOM: attrs => ['pre', ['code', firstToken(attrs.language) ? { class: `language-${firstToken(attrs.language)}` } : {}, 0]],
-    // The language comes back from `<pre><code class="language-js">`, as the copy writes it.
+    // The language is a token (`attrSpecsOf()`), and is checked again where it becomes a class (defence in depth). The rest of
+    // a fence's info string (`info`) is only a data attribute, so that a copy keeps it: never a class, a style or text.
+    toDOM: attrs => {
+      const language = firstToken(attrs.language);
+      const info = lineValue(attrs.info);
+      return ['pre', info ? { 'data-km-info': info } : {}, ['code', language ? { class: `language-${language}` } : {}, 0]];
+    },
+    // The language comes back from `<pre><code class="language-js">` and `info` from `data-km-info`, as the copy writes them.
     parse: [
       {
         tag: 'pre',
         preserveWhitespace: 'full',
         getAttrs: dom => {
           const language = /(?:^|\s)language-([\w+#.-]+)/.exec((dom as HTMLElement).querySelector?.('code')?.getAttribute('class') ?? '')?.[1];
-          return language ? { language } : null;
+          const info = (dom as HTMLElement).getAttribute('data-km-info');
+          return language || info !== null ? { ...(language ? { language } : {}), ...(info !== null ? { info } : {}) } : null;
         },
       },
     ],
@@ -238,19 +244,19 @@ const rendering = (kind: 'block' | 'mark' | 'atom', name: string, spec: RenderSp
 /**
  * Parse rules that read nothing unsafe: a rule whose attributes (read from the DOM) do not pass the attribute specs does not
  * apply, as for ProseMirror a `getAttrs` that returns `false` (a link with a `javascript:` URL is read as its text). A token
- * is cut to its first one.
+ * is cut to its first one, and a line made one.
  */
 const guardParse = <R extends ParseRule>(rules: readonly R[], specs: AttrSpecs): R[] => {
   const urls = Object.entries(specs ?? {}).flatMap(([name, spec]) => (spec.format === 'url' ? [name] : []));
-  const tokens = Object.values(specs ?? {}).some(spec => spec.format === 'token');
+  const formats = Object.values(specs ?? {}).some(formatterOf);
   return rules.map(rule => {
     const getAttrs = (rule as { getAttrs?: (node: HTMLElement) => Attrs | false | null }).getAttrs;
-    if (!getAttrs || !(urls.length || tokens)) return rule;
+    if (!getAttrs || !(urls.length || formats)) return rule;
     return {
       ...rule,
       getAttrs: (node: HTMLElement) => {
         const read = getAttrs(node);
-        const attrs = read && withTokens(specs, read);
+        const attrs = read && withFormats(specs, read);
         return attrs && urls.some(name => attrs[name] !== undefined && attrs[name] !== null && !isSafeUrl(attrs[name])) ? false : attrs;
       },
     } as R;
@@ -269,7 +275,7 @@ const compileBlock = (name: string, spec: BlockSpec): NodeSpec => {
   const node: NodeSpec = {
     group: ['block', ...(spec.groups ?? [])].join(' '),
     attrs: compileAttrs(attrs),
-    // The specs, for what gives attributes to a node: `toEngineDocument()` and the input rules make its tokens.
+    // The specs, for what gives attributes to a node: `toEngineDocument()` and the input rules make its tokens and lines.
     kmAttrs: attrs,
     toDOM: (node: Node) => render.toDOM(node.attrs),
     parseDOM: guardParse(render.parse, attrs) as TagParseRule[],

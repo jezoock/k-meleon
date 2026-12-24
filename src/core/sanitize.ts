@@ -1,10 +1,10 @@
 // Documents with attributes of a `format` (`AttrSpec`): what enters the editor must be safe. A URL (`'url'`) is checked with
 // `isSafeUrl()`: a mark whose URL is not safe is dropped, its text kept; an atom is replaced by its text (an image: its alt
-// text); a block gets the default of the attribute. A token (`'token'`) is cut to its first one, else takes its default.
+// text); a block gets the default of the attribute. A token (`'token'`) is cut to its first one, and a line (`'line'`) made one, else it takes its default.
 // Used on what the readers of a type give (`readValue()`: syntax and codecs); the engine does the same for documents given
 // to it (src/engine/document.ts).
 
-import { attrSpecsOf, withTokens } from './attrs';
+import { attrSpecsOf, formatterOf, withFormats } from './attrs';
 import type { Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode } from './document';
 import type { AttrSpec, TextTypeSchema } from './schema';
 import { isSafeUrl } from './url';
@@ -12,15 +12,15 @@ import { isSafeUrl } from './url';
 /** The URL attributes of a kind of node, by name. */
 type UrlAttrs = ReadonlyMap<string, readonly string[]>;
 
-/** The attribute specs of the nodes or marks that have a token, by name. */
-type TokenAttrs = ReadonlyMap<string, Readonly<Record<string, AttrSpec>>>;
+/** The attribute specs of the nodes or marks that have a format that changes a value (a token, a line), by name. */
+type FormattedAttrs = ReadonlyMap<string, Readonly<Record<string, AttrSpec>>>;
 
 /** The attributes with a `format`, by node or mark name; `null` when the schema has none. */
 interface FormatTable {
   blocks: UrlAttrs;
   marks: UrlAttrs;
   atoms: UrlAttrs;
-  tokens: { blocks: TokenAttrs; marks: TokenAttrs; atoms: TokenAttrs };
+  formatted: { blocks: FormattedAttrs; marks: FormattedAttrs; atoms: FormattedAttrs };
 }
 
 type Specs = Readonly<Record<string, { attrs?: Readonly<Record<string, AttrSpec>> }>> | undefined;
@@ -32,11 +32,11 @@ const urlNames = (specs: Specs): UrlAttrs =>
       .filter(([, attrs]) => attrs.length),
   );
 
-const tokenSpecs = (kind: 'blocks' | 'marks' | 'atoms', specs: Specs): TokenAttrs =>
+const formattedSpecs = (kind: 'blocks' | 'marks' | 'atoms', specs: Specs): FormattedAttrs =>
   new Map(
     Object.entries(specs ?? {}).flatMap(([name, spec]) => {
       const attrs = attrSpecsOf(kind, name, spec.attrs);
-      return attrs && Object.values(attrs).some(attr => attr.format === 'token') ? [[name, attrs] as const] : [];
+      return attrs && Object.values(attrs).some(formatterOf) ? [[name, attrs] as const] : [];
     }),
   );
 
@@ -49,9 +49,9 @@ const formatTable = (schema: TextTypeSchema): FormatTable | null => {
       blocks: urlNames(schema.blocks),
       marks: urlNames(schema.marks),
       atoms: urlNames(schema.atoms),
-      tokens: { blocks: tokenSpecs('blocks', schema.blocks), marks: tokenSpecs('marks', schema.marks), atoms: tokenSpecs('atoms', schema.atoms) },
+      formatted: { blocks: formattedSpecs('blocks', schema.blocks), marks: formattedSpecs('marks', schema.marks), atoms: formattedSpecs('atoms', schema.atoms) },
     };
-    const sizes = [found.blocks, found.marks, found.atoms, found.tokens.blocks, found.tokens.marks, found.tokens.atoms].map(map => map.size);
+    const sizes = [found.blocks, found.marks, found.atoms, found.formatted.blocks, found.formatted.marks, found.formatted.atoms].map(map => map.size);
     table = sizes.some(Boolean) ? found : null;
     tables.set(schema, table);
   }
@@ -76,7 +76,7 @@ export const hasUnsafeUrl = (schema: TextTypeSchema, kind: 'blocks' | 'marks' | 
   return !!names && unsafe(attrs, names);
 };
 
-/** What a document becomes: the same document, or a copy without what is not safe and with its tokens cut. */
+/** What a document becomes: the same document, or a copy without what is not safe and with its tokens cut and its lines cleaned. */
 export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): KmDocument => {
   const table = formatTable(schema);
   if (!table) return document;
@@ -88,7 +88,7 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
         changed = true;
         return [];
       }
-      const attrs = withTokens(table.tokens.marks.get(mark.type), mark.attrs);
+      const attrs = withFormats(table.formatted.marks.get(mark.type), mark.attrs);
       if (attrs === mark.attrs) return [mark];
       changed = true;
       return [{ ...mark, attrs }];
@@ -112,7 +112,7 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
       return text ? { type: 'text', text, ...(marks ? { marks } : {}) } : null;
     }
     // Of a block or an atom: they share their names.
-    let attrs = withTokens(table.tokens.blocks.get(element.type) ?? table.tokens.atoms.get(element.type), element.attrs);
+    let attrs = withFormats(table.formatted.blocks.get(element.type) ?? table.formatted.atoms.get(element.type), element.attrs);
     const blockNames = table.blocks.get(element.type);
     if (blockNames && unsafe(attrs, blockNames)) {
       const reset: Record<string, JsonValue> = { ...attrs };

@@ -3,7 +3,7 @@
 // canonical JSON form (the one `<km-editor>` gives with `getDocument()`). Readers can be lenient: this is where content
 // that does not fit becomes text, the default block, or the closest valid structure.
 
-import { attrSpecsOf, firstToken } from '../attrs';
+import { attrSpecsOf, formatterOf } from '../attrs';
 import type { AttrSpec, Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode, TextType } from '../index';
 import { SOFT_BREAK } from '../vocabulary';
 import { ContentMatcher } from './content';
@@ -73,8 +73,9 @@ const coerce = (value: JsonValue | undefined, spec: AttrSpec): JsonValue | typeo
       result = value;
     }
   }
-  // A token attribute (a language) is cut to its first token, and has none where there is no token.
-  if (spec.format === 'token' && typeof result === 'string') result = firstToken(result) ?? INVALID;
+  // A token attribute (a language) is cut to its first token, a line is made one; there is none where that gives nothing.
+  const format = formatterOf(spec);
+  if (format && typeof result === 'string') result = format(result) ?? INVALID;
   if (result !== INVALID && result !== null && spec.values && !spec.values.some(allowed => JSON.stringify(allowed) === JSON.stringify(result))) return INVALID;
   return result;
 };
@@ -136,10 +137,10 @@ export class SchemaModel {
 
   /**
    * Whether attributes read from a source are all valid for a node or mark (no default stands in for an invalid one, but for
-   * a token: a code block whose language is none is still a code block).
+   * a token or a line: a code block whose language is none is still a code block).
    */
   validAttrs(specs: Readonly<Record<string, AttrSpec>>, raw: Readonly<Record<string, JsonValue | undefined>>): boolean {
-    return Object.entries(raw).every(([name, value]) => specs[name] !== undefined && (specs[name].format === 'token' || coerce(value, specs[name]) !== INVALID));
+    return Object.entries(raw).every(([name, value]) => specs[name] !== undefined && (formatterOf(specs[name]) !== undefined || coerce(value, specs[name]) !== INVALID));
   }
 
   /** Whether a block can be created with no attributes given (every attribute has a default). */
