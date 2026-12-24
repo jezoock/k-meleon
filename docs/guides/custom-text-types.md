@@ -135,7 +135,7 @@ For brackets and other literal forms (BBCode, RTF), use `kind: 'template'`, for 
 { kind: 'template', mark: 'link', open: '[url={href}]', close: '[/url]' }
 ```
 
-`alternatives` are read but not written, `readOnly: true` rules too, and `patterns` restricts the values a placeholder reads.
+`alternatives` are read but not written, `readOnly: true` rules too, and `patterns` restricts the values a placeholder reads. A value spans at most 4,096 characters of the source; one of an attribute of `format: 'url'` holds up to 8,192 characters (`MAX_URL_LENGTH`), however it is escaped. A pattern runs from where its value starts, within that bound, so make it stop at what ends the value (`[^\]]+` before `]`): a template that fails after its pattern ran far is tried again at each opening the pattern ran over.
 
 ## When rules are not enough: `codec`
 
@@ -239,7 +239,7 @@ So shared names are what makes a conversion keep things. Writing is then the job
 
 The value of an editor often comes from someone else.
 
-- Give every attribute that holds a URL `format: 'url'` (`link.href`, `image.src`, and your own). `isSafeUrl()` then refuses `javascript:`, `data:` and the like, however they are encoded, everywhere a value enters: reading, paste, `setDocument()`, commands. An unsafe link is dropped and its text kept. **The check is opt-in**: without `format: 'url'`, only the default rendering of `link` and `image` still checks.
+- Give every attribute that holds a URL `format: 'url'` (`link.href`, `image.src`, and your own). `isSafeUrl()` then refuses `javascript:`, `data:` and the like, however they are encoded, everywhere a value enters: reading, paste, `setDocument()`, commands. An unsafe link is dropped and its text kept, and so is a link whose URL is longer than `MAX_URL_LENGTH` (8,192 characters) in a template. **The check is opt-in**: without `format: 'url'`, only the default rendering of `link` and `image` still checks.
 - Give an attribute that you render in a class (`class: 'note-{kind}'`) `format: 'token'`, or a list of `values`: a token is one word of letters, digits, `_`, `+`, `#`, `.` and `-`, so a value cannot add classes of your page. `codeBlock.language` is one already.
 - `render` cannot produce scripts, frames, forms, `on*` attributes or unsafe URLs.
 - A `codec` is your code: its documents go through the same attribute checks, but whatever else you do with the source (`innerHTML`, `eval`) is yours to secure.

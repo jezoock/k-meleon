@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- A link or image whose URL has up to 8,192 characters is read and written in Markdown and in the template rules of the declarative syntax (the BBCode example's `[url=…]`), counted on the URL and not on how it is written (escapes, non-ASCII characters). A link of more than 4,096 characters was read as text, and one that a document held (from `setDocument()`, a paste, a command or another type) was dropped from `value` while the editor showed it. A longer URL is no link, and its text is kept, as in RTF, which uses the same limit, now `MAX_URL_LENGTH` of the core. Reading stays linear: a template value is found once per place, and many images that share a destination no longer each read it (KM-38, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
+
 ## [0.3.0] - 2026-12-24
 
 The HTML and RTF text types complete the types of the first plan. Both are built in and safe by construction: HTML keeps an allow-list of elements and attributes, and RTF reads what word processors write and writes RTF that they open with the same structure, with its own clipboard format. The language of a code block is now one token in every type, which changes what Markdown keeps of a fence's info string once a value is edited.

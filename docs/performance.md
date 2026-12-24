@@ -165,6 +165,28 @@ are in the JSON files `--json` writes.
 - The source view still reads the whole source once when it is closed, and once when it is opened on a value that is not
   written the way the type writes it, to check where the caret goes: that check is what makes the caret exact.
 
+## Long links (KM-38)
+
+A template value is bounded on its own since KM-38 (4,096 characters, a URL 8,192 once read), instead of the whole match
+(4,096), and a value after another is found once for each place it starts. The rows of the benchmark do not move beyond the
+noise. Main (01a137e) and the branch run in turn on the same machine, best of two medians of five runs, before then after: the
+markdown document read in 332 and 306 ms (1347 KB), 97.7 and 101 ms (331 KB); the emails read in 701 and 722 ms (1250 KB); the
+BBCode thread read in 132 and 123 ms (597 KB); the wiki input `[http://a ` repeated read in 220 and 239 ms (1953 KB), 63.1 and
+62.4 ms (488 KB). `npm run bench -- --golden check` gives the same outputs.
+
+Adversarial inputs of 200 KB, read (best of five, Node 22):
+
+| Input                                                                           | Before (ms) | After (ms) |
+| ------------------------------------------------------------------------------- | ----------: | ---------: |
+| 500 Markdown images that share one destination of 3,000 characters, which fails |        1307 |       52.4 |
+| the same with a title of 3,000 characters                                       |         254 |       41.9 |
+| Markdown links of 8,192 characters (text before)                                |         1.0 |        2.7 |
+| `[a](` and 10,000 characters, unclosed                                          |         1.0 |        1.1 |
+| wiki `[http://a` repeated over 16,000 characters before a `<`                   |         525 |        188 |
+
+Before, each image ran the pattern of its destination again. The wiki rule that reads its text as a URL now knows that a URL is
+too long before its pattern runs over it.
+
 ## Growth tests
 
 `expectLinearTime()` ([`test/helpers/timing.ts`](../test/helpers/timing.ts)) times an input against the same input four times
