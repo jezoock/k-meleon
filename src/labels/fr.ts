@@ -149,6 +149,23 @@ export const fr = {
   blockTransformTo: 'Transformer en {type}',
   blockTransformLoss: 'La transformation en {type} perd du contenu\u00a0:',
   blockTransformConfirm: 'Transformer',
+  blockHistory: 'Historique',
+  blockUndo: 'Annuler',
+  blockRedo: 'Rétablir',
+  blockUndone: 'Annulé\u00a0: {label}.',
+  blockRedone: 'Rétabli\u00a0: {label}.',
+  blockUndoneAll: 'Annulé.',
+  blockRedoneAll: 'Rétabli.',
+  blockInsertPrevious: 'Ajouter un bloc avant',
+  blockJoined: '{label} joint au bloc précédent.',
+  blockSlash: 'Blocs à ajouter',
+  blockSlashCount: '{count} blocs à ajouter.',
+  blockSettings: 'Réglages du bloc',
+  blockSettingsOf: 'Réglages de {label}',
+  blockSettingsClose: 'Fermer',
+  blockSettingsNone: 'Ce bloc n’a aucun réglage.',
+  blockTextType: 'Type de texte',
+  blockSettingInvalid: 'Cette valeur n’est pas autorisée.',
 } satisfies EditorLabels;
 
 export default fr;

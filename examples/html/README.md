@@ -8,7 +8,8 @@ What it shows:
 - a value bound to the page with `kmInput` and the `value` property;
 - a form submit: `<km-editor name>` is form-associated, so `new FormData(form)` has its value;
 - a registered text type (`notes`, which is `plain` plus undo and redo buttons: `plain` has no toolbar buttons, so its `<km-toolbar>` stays hidden; see `registerTextType()`) in `types.js`;
-- a dark mode toggle with `.km-theme-dark`.
+- a dark mode toggle with `.km-theme-dark`;
+- in `blocks.html`, the block builder (`<km-block-builder>`, experimental) with a block type of the page.
 
 ## Run
 

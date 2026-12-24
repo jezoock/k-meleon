@@ -23,23 +23,50 @@ A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and
 - **Block types**: the builder reads the registry of the page (`getBlockTypeRegistry()` of `k-meleon/blocks`), the one every bundle of the package shares. It registers its own `paragraph` (a text block of any text type, `plain` by default) when the registry has no type of that name; a page that registers its own `paragraph`, before or after, gets it. Register the types before setting a value: a value read before its type is registered keeps those blocks as unknown ones. The text types of the text blocks are those of the editors ([Text types](../km-editor/readme.md#text-types)).
 - **Content**: `value` is the string. It gives back the string it was set to, verbatim, until the first change of the blocks, then the blocks written in the canonical form (ADR 0007, "The value contract"). Setting `value` to the value it has does nothing. `getDocument()` gives the JSON form (`{ format: 'k-meleon/blocks', version: 1, blocks }`); `setDocument(json)` takes it, as an object or as text, and resolves what it could not keep; a document that is not one of the format rejects with a `TypeError`, and nothing changes.
 - **What is dropped**: a value or a document whose parts break the rules of their types (an attribute out of its values, a URL that is not safe) is read with those parts dropped or set to their defaults; `kmError` (`code: 'content-dropped'`, `cause`: the losses, as `ContentLoss[]`) says so, once the builder is loaded for a value given before.
-- **Changes**: every change of the user (typing in a block, and each action below) is an operation of the model (`apply()`), and emits `kmInput`, whose `detail.value` is written when it is read. A change from code (`value`, `setDocument()`, a form reset) emits nothing. The builder keeps a history of the changes (each with the tree before it and the inverse operations `apply()` returned; typing in one block is one step), for the undo history of KM-32b; it has no undo of its own yet (each editor undoes its own text).
-- **Events**: `kmInput`, `kmChange` (the focus leaves the builder with another value), `kmFocus` and `kmBlur` (the focus enters and leaves the builder: moving between its blocks, editors, toolbars and menus emits nothing), `kmError`, and `kmPrompt` (the confirmation of a transform that loses content, below). The editors of the blocks keep their `kmInput`, `kmChange`, `kmFocus` and `kmBlur` to the builder; their `kmError`, `kmPrompt` (a link, an image…), `kmSelectionChange`, `kmModeChange` and `kmTypeChange` reach the page, with the editor as their target. The types of the events are `KmBlockBuilderCustomEvent<Detail>` of the package root.
-- **States**: `readonly` (the blocks are read and reached, the editors are read-only, nothing is added, moved or removed: no "+", no handle, no toolbar), `disabled`, `required`; see [Forms](#forms).
+- **Changes**: every change of the user (typing in a block, and each action below) is an operation of the model (`apply()`), and emits `kmInput`, whose `detail.value` is written when it is read. A change from code (`value`, `setDocument()`, a form reset) emits nothing. [Undo and redo](#undo-and-redo) take back the changes.
+- **Events**: `kmInput`, `kmChange` (the focus leaves the builder with another value), `kmFocus` and `kmBlur` (the focus enters and leaves the builder: moving between its blocks, editors, toolbars and menus emits nothing), `kmHistoryChange`, `kmError`, and `kmPrompt` (the confirmation of a transform that loses content, below). The editors of the blocks keep their `kmInput`, `kmChange`, `kmFocus` and `kmBlur` to the builder; their `kmError`, `kmPrompt` (a link, an image…), `kmSelectionChange`, `kmModeChange` and `kmTypeChange` reach the page, with the editor as their target. The types of the events are `KmBlockBuilderCustomEvent<Detail>` of the package root.
+- **States**: `readonly` (the blocks are read and reached, the editors are read-only, nothing is added, moved or removed: no "+", no handle, no toolbar, no settings), `disabled`, `required`; see [Forms](#forms).
 
 ## Actions
 
 | Action                  | Where                                                            | Does                                                                                                                                                                        |
 | ----------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add a block             | the "+" at the end of each list; "+" before a block (pointer); the toolbar's last button | a menu of the block types that may go there (by the rules of the types: parents, groups, `max`); a new text block gets the focus in its editor, another one the focus itself |
+| Add a block             | the "+" at the end of each list; "+" in the margin above a block (mouse, pen); "Add a block before", "Add a block after" in the toolbar; ["/"](#the--menu) in an empty block; Enter at the end of a text block | a menu of the block types that may go there (by the rules of the types: parents, groups, `max`); a new text block gets the focus in its editor, another one the focus itself |
 | Drag                    | the handle at the start of each block (pointer, touch)           | reorders the blocks of its list (one container); dropped, a `move`                                                                                                          |
 | Move up, Move down      | the toolbar; Space or Enter on a block, then the arrows (ds-sortable) | one place within its list                                                                                                                                                 |
 | Move to…                | the toolbar                                                      | a menu of the places the block may go to, by name ("Top level", "Column 2 of Columns 1"); the block goes at the end of that place                                         |
 | Transform to…           | the toolbar (not for unknown blocks)                             | a menu of the types of the same kind it can become (`convert()` of the model); a transform that loses content asks first                                                 |
 | Duplicate               | the toolbar                                                      | a copy after the block, which gets the focus                                                                                                                              |
-| Delete                  | the toolbar                                                      | the focus goes to the next block, else the one before, else the container, else the "+"                                                                                    |
+| Delete                  | the toolbar; Backspace at the start of an empty text block       | the focus goes to the next block, else the one before, else the container, else the "+" (Backspace: to the end of the block before)                                          |
+| Settings                | the toolbar                                                      | the [settings panel](#settings) of the block                                                                                                                                |
+| Undo, redo              | the buttons above the blocks; Mod-z, Mod-Shift-z, Mod-y          | [Undo and redo](#undo-and-redo)                                                                                                                                             |
 
 A change the rules refuse (deleting a column below the `min` of its columns) changes nothing. The toolbar is that of the selected block: the block that has the focus, or holds it. **Transforming** a block that would lose content (another text type, attributes the other type does not have) asks first, as `convertTo({ confirm: true })` of the editor does: `kmPrompt` (cancelable; `detail.command` is `'transform'`, `detail.conversion` has the report, with the block type names as `from` and `to`, the message and each loss with its text) is emitted first, and a host that cancels it shows its own dialog and answers with `detail.apply()` or `detail.cancel()`; else the builder shows its own confirmation (`.km-prompt`, as the editor's), whose Cancel button has the focus, and which a press elsewhere or the focus leaving the builder dismisses. Locking the builder (`readonly`, `disabled`) dismisses either: an answer after that changes nothing.
+
+## Undo and redo
+
+The builder has **one history** for the whole page: typing, the commands of the formatting toolbar, additions, moves, transforms, settings, deletions. Mod-z, Mod-Shift-z and Mod-y (Command on Apple platforms), the two buttons above the blocks and the `undo()` and `redo()` methods go through it, in the order the changes were made; the editors of the blocks have no history of their own here (their `exec('undo')` does nothing). A run of typing in a block is one change, which ends at a pause (500 ms), when the caret moves or at another change; a command of the toolbar, a paste, a cut and a drop are changes of their own. A block deleted, or moved into a column, comes back with its text. The focus goes to the block concerned (a button used with the keyboard keeps it), and the live region says what was undone. `canUndo` and `canRedo` say whether there is something to take back (`kmHistoryChange`). The history keeps the last 500 changes (fewer when the texts they hold pass 5 million characters); a content set by code starts a new one.
+
+## Enter and Backspace across blocks
+
+- **Enter** at the end of a text block makes a new paragraph after it, of the same text type, when the type does nothing with Enter there: plain text, and a paragraph or a heading of Markdown, HTML or RTF. In a list, a quote, a table or code, in a screenplay, in code types and in a type that binds Enter, it stays the type's. **Shift-Enter** stays in the block.
+- **Backspace** at the start of an empty text block deletes it and goes to the end of the block before. At the start of a text block with text, it joins the block just before it in the same list when both have the same text type, the block that goes has no attribute but its defaults, and both strings can be kept as they are (not RTF); else only the focus goes there.
+
+## The "/" menu
+
+"/" typed in an empty text block opens the list of the block types that may take its place (else go after it), filtered by what is typed after "/" (their label or name). Up, Down, Home and End choose, Enter or Tab (or a tap) add the block, which gets the focus; Escape closes the list and keeps the text; a filter that matches nothing hides it.
+
+## Settings
+
+"Block settings" in the toolbar of a block opens a panel of its attributes, a field for each from its `AttrSpec` (`values`: a list; `boolean`: a box; `number`; `format: 'url'`, checked with `isSafeUrl`; `json`), and, for a text block whose type allows several, its text type (converted by its editor, which asks first when content would be lost). A field is applied when it changes (Enter, or leaving it) as one change of the history; a value the type refuses is shown with why, and not applied. The panel is a column beside the blocks on a builder of 640 px or more, a sheet at the bottom of the screen on a narrower one or a touch screen; it follows the selected block; Escape or its close button close it. Labels are those of the attribute in `labels` (`alt`, or `heading.level` for one type), else its name.
+
+## Toolbars
+
+One formatting toolbar (`<km-toolbar>`), above the blocks, is connected to the editor of the selected text block; it shows that type's commands, without undo and redo (the builder's). It and the history buttons stay in sight while the page scrolls.
+
+## Phones
+
+With a coarse pointer (`(pointer: coarse)`), while the focus is in the builder, its tools (the toolbar of the block, undo, redo, the formatting toolbar) are fixed at the bottom of the screen, above the on-screen keyboard, and the builder has room below its last block for them; their rows scroll sideways. Targets are at least 44 px (`--km-block-builder-touch-size`); columns wrap. The "+" in the margin above a block is left out: "Add a block before" is in the toolbar.
 
 ## Keyboard
 
@@ -52,13 +79,17 @@ Each block is a tab stop (its element, with `role="listitem"`), and so is each e
 | Space or Enter, arrows, Space or Enter | a block   | picks the block up, moves it in its list, drops it (Escape puts it back; Tab drops it where it is)      |
 | Up on the first line, Down on the last line | an editor | the end of the previous block's editor, the start of the next one's (or the block, without an editor) |
 | Escape                           | an editor       | the block                                                                                              |
-| Alt+F10                          | a block, an editor | the toolbar of the block                                                                            |
+| Alt+F10                          | a block, an editor | the toolbar of the block; again there, the formatting toolbar (and back)                              |
+| Mod-z; Mod-Shift-z, Mod-y        | anywhere in it  | undo; redo (not in the fields of the settings, which have their own)                                    |
+| Enter at the end, Backspace at the start | an editor | [Enter and Backspace across blocks](#enter-and-backspace-across-blocks)                                 |
+| "/" in an empty block            | an editor       | [the "/" menu](#the--menu)                                                                              |
+| Escape                           | the settings    | closes them, back to their button                                                                       |
 | Left, Right, Home, End           | the toolbar     | the buttons (a roving tabindex; from right to left in a right-to-left page)                            |
 | Down, Enter, Space               | a menu button   | opens its menu                                                                                         |
 | Up, Down, Home, End, Enter, Escape, Tab | a menu   | the entries, choose one, close it (Escape and Tab give the focus back to its button)                  |
 | Escape                           | the toolbar     | the block                                                                                              |
 
-The keys of the editors are theirs ([Keyboard](../km-editor/readme.md#keyboard)): **Enter** splits a paragraph inside the text of a block, as in an editor of its own; a new block after the current one with Enter (and joining blocks with Backspace) comes with KM-32b, with the "/" menu. A type whose Tab is its own (screenplay) is left with Escape, which goes to the block.
+The keys of the editors are theirs ([Keyboard](../km-editor/readme.md#keyboard)) except those above. A type whose Tab is its own (screenplay) is left with Escape, which goes to the block.
 
 ## Forms
 
@@ -71,19 +102,23 @@ The keys of the editors are theirs ([Keyboard](../km-editor/readme.md#keyboard))
 | A list of blocks   | `list` (ds-sortable)     | `label` (or "Blocks") at the top level; the place's name in a container ("Column 2 of Columns 1") |
 | A block            | `listitem`, focusable    | its type and the start of its text ("Paragraph: Hello"); described by the instructions of its list (the keys above) |
 | An editor          | `textbox`                | the label of its block's type                                           |
+| The history        | `toolbar`                | "History": "Undo", "Redo", one tab stop, `aria-disabled` with nothing to do |
+| The formatting toolbar | `toolbar` (km-toolbar) | "Text formatting" |
 | The block toolbar  | `toolbar`                | "Block tools"; buttons with names, `aria-disabled` when they cannot act, `aria-haspopup="menu"` and `aria-expanded` for menus |
+| The "/" menu       | `listbox`, `option`      | "Blocks to add"; the editor is a `combobox` while it shows |
+| The settings       | `dialog` (not modal)     | "Settings of <block>"; each field labelled, a refused value `aria-invalid` with its reason (`role="alert"`) |
 | A menu             | `menu`, `menuitem`       | the name of its button                                                  |
 | The confirmation   | `dialog`                 | "Transform to <type>"                                                   |
 
-- **Announcements**: a polite live region (`.km-block-builder__status`) tells what the toolbar and the menus did ("Paragraph: Hello moved to Column 2 of Columns 1.", "… deleted.", "… duplicated.", "Heading added.", "… transformed to Heading."); the lists tell the moves of the keyboard and of the pointer (ds-sortable: picked up, moved to position 2 of 3, dropped).
+- **Announcements**: a polite live region (`.km-block-builder__status`) tells what was undone or redone, how many blocks the "/" menu offers, and what the toolbar, the menus, Enter and Backspace did ("Paragraph: Hello moved to Column 2 of Columns 1.", "… deleted.", "… duplicated.", "Heading added.", "… transformed to Heading."); the lists tell the moves of the keyboard and of the pointer (ds-sortable: picked up, moved to position 2 of 3, dropped).
 - **Focus**: never lost by an action: a move keeps it on the block or on the button used, a duplicate gives it to the copy, a delete to the neighbour (else the "+"), a transform to the block, an insertion to the new block (its editor for a text block), a cancelled menu or confirmation back to where it was. A block picked up with the keyboard is dropped where it is when the focus leaves it (Tab, Alt+F10, a click elsewhere), and the focus stays where it went.
 - **Handles** are for pointers only (`aria-hidden`): the keyboard moves blocks with Space and the arrows, or the toolbar.
 
 ## Styling
 
-- **Classes**: `km-block-builder` on the element, and the states `--readonly`, `--disabled`, `--empty` (no block), `--invalid`. Each block is `.km-block-builder__block` with `--text`, `--container`, `--leaf` or `--opaque`, and `--selected`; `data-type` is its type, `data-key` its id. The parts: `__list` (`--vertical`, `--horizontal`), `__handle`, `__insert-before`, `__toolbar`, `__button`, `__body`, `__editor`, `__label`, `__children`, `__inserter`, `__insert`, `__menu`, `__menu-item`, `__opaque`, `__source`, `__confirm`, `__status`.
+- **Classes**: `km-block-builder` on the element, and the states `--readonly`, `--disabled`, `--empty` (no block), `--invalid`, `--touch` (a coarse pointer), `--settings-side`. Each block is `.km-block-builder__block` with `--text`, `--container`, `--leaf` or `--opaque`, and `--selected`; `data-type` is its type, `data-key` its id. The parts: `__list` (`--vertical`, `--horizontal`), `__handle`, `__insert-before`, `__toolbar`, `__button`, `__body`, `__editor`, `__label`, `__children`, `__inserter`, `__insert`, `__menu`, `__menu-item`, `__slash`, `__option`, `__bar` (`--docked`), `__history`, `__format`, `__settings` (`--side`, `--sheet`), `__field`, `__input`, `__field-error`, `__opaque`, `__source`, `__confirm`, `__status`.
 - **Theme**: `k-meleon/dist/css/k-meleon.css` sets the properties below from the roles of the theme (`--km-color-*`), light and dark; without it, the builder falls back to system colors. Override one with a rule on `km-block-builder` (the theme declares them with no specificity).
-- **Custom properties**: the lists and blocks: `--km-block-builder-gap`, `--km-block-builder-block-padding-block`, `--km-block-builder-block-padding-inline` (the start leaves room for the handle), `--km-block-builder-block-border-color`, `--km-block-builder-block-hover-border-color`, `--km-block-builder-selected-border-color`, `--km-block-builder-block-radius`, `--km-block-builder-grabbed-background`, `--km-block-builder-grabbed-border-color`, `--km-block-builder-focus-outline`, `--km-block-builder-focus-outline-offset`, `--km-block-builder-muted-color` (the handle, labels, hints), `--km-block-builder-disabled-opacity`; the toolbar and buttons: `--km-block-builder-toolbar-background`, `--km-block-builder-toolbar-color`, `--km-block-builder-toolbar-radius`, `--km-block-builder-toolbar-shadow`, `--km-block-builder-border-color`, `--km-block-builder-button-size`, `--km-block-builder-button-color`, `--km-block-builder-button-background`, `--km-block-builder-button-hover-background`, `--km-block-builder-button-radius`; the menus: `--km-block-builder-menu-background`, `--km-block-builder-menu-color`, `--km-block-builder-menu-radius`, `--km-block-builder-menu-shadow`, `--km-block-builder-menu-min-width`, `--km-block-builder-menu-z-index`; unknown blocks: `--km-block-builder-opaque-background`, `--km-block-builder-opaque-border-color`, `--km-block-builder-source-font-family`, `--km-block-builder-source-max-height`. The confirmation is a `.km-prompt` ([Styling](../km-editor/readme.md#styling)).
+- **Custom properties**: the lists and blocks: `--km-block-builder-gap`, `--km-block-builder-block-padding-block`, `--km-block-builder-block-padding-inline` (the start leaves room for the handle), `--km-block-builder-block-border-color`, `--km-block-builder-block-hover-border-color`, `--km-block-builder-selected-border-color`, `--km-block-builder-block-radius`, `--km-block-builder-grabbed-background`, `--km-block-builder-grabbed-border-color`, `--km-block-builder-focus-outline`, `--km-block-builder-focus-outline-offset`, `--km-block-builder-muted-color` (the handle, labels, hints), `--km-block-builder-disabled-opacity`; the toolbar and buttons: `--km-block-builder-toolbar-background`, `--km-block-builder-toolbar-color`, `--km-block-builder-toolbar-radius`, `--km-block-builder-toolbar-shadow`, `--km-block-builder-border-color`, `--km-block-builder-button-size`, `--km-block-builder-button-color`, `--km-block-builder-button-background`, `--km-block-builder-button-hover-background`, `--km-block-builder-button-radius`; the menus: `--km-block-builder-menu-background`, `--km-block-builder-menu-color`, `--km-block-builder-menu-radius`, `--km-block-builder-menu-shadow`, `--km-block-builder-menu-min-width`, `--km-block-builder-menu-z-index`; the tools above the blocks: `--km-block-builder-bar-background`, `--km-block-builder-bar-space` (the room between them and the first block), `--km-block-builder-bar-z-index`; the settings: `--km-block-builder-settings-width`, `--km-block-builder-input-background`, `--km-block-builder-error-color`, `--km-block-builder-sheet-z-index`; phones: `--km-block-builder-touch-size`, `--km-block-builder-dock-z-index`; unknown blocks: `--km-block-builder-opaque-background`, `--km-block-builder-opaque-border-color`, `--km-block-builder-source-font-family`, `--km-block-builder-source-max-height`. The confirmation is a `.km-prompt` ([Styling](../km-editor/readme.md#styling)).
 - The lists are `ds-sortable`: the builder sets their `--ds-sortable-*` properties from its own.
 
 ## Texts
@@ -92,14 +127,14 @@ The `labels` property (an object, or JSON in the attribute) gives the texts of t
 
 ## Performance
 
-Blocks are keyed by id in each list: an operation draws the builder again, and Stencil keeps the element of every block, its editor (its content, its selection, its undo history) included, moving the elements of a reorder within a list; typing changes the tree without drawing anything. A block moved to another list ("Move to…" across containers) is drawn anew there: its editor is a new one, with the block's text and an undo history of its own from then on (KM-32b's global undo covers the move). Measured in headless Chromium on a development machine (`km-block-builder.perf.browser.ts`, which logs them):
+Blocks are keyed by id in each list: an operation draws the builder again, and Stencil keeps the element of every block, its editor (its content, its selection, its undo history) included, moving the elements of a reorder within a list; typing changes the tree without drawing anything. A block moved to another list ("Move to…" across containers) is drawn anew there: its editor is a new one, with the block's text; the builder's history covers it all. Measured in headless Chromium on a development machine (`km-block-builder.perf.browser.ts`, which logs them):
 
-| Text blocks | Drawn, every editor ready | A move drawn | A step of typing |
-| ----------- | ------------------------- | ------------ | ---------------- |
-| 200         | about 0.2 s               | about 20 ms  | under 1 ms       |
-| 1,000       | about 1.3 s               | about 70 ms  | about 1 ms       |
+| Text blocks | Drawn, every editor ready | A move drawn | A step of typing | Undo of typing, of a move |
+| ----------- | ------------------------- | ------------ | ---------------- | ------------------------- |
+| 200         | about 0.2 s               | about 20 ms  | under 1 ms       | about 20 ms               |
+| 1,000       | about 0.4 to 1.3 s        | about 50 ms  | about 1 ms       | about 30 ms               |
 
-A page of 1,000 blocks opens in a little over a second, each block with a live editor; drawing only the blocks on screen (virtualization) is left for later, should pages that long be common.
+A page of 1,000 blocks opens in about a second or less, each block with a live editor; drawing only the blocks on screen (virtualization) is left for later, should pages that long be common.
 
 <!-- Auto Generated Below -->
 
@@ -108,7 +143,8 @@ A page of 1,000 blocks opens in a little over a second, each block with a live e
 
 A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
 blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
-out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
+settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
 comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
 field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
 `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
@@ -117,6 +153,8 @@ field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `
 
 | Property            | Attribute            | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Type                     | Default     |
 | ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ | ----------- |
+| `canRedo`           | `can-redo`           | Whether there is an undone change to redo (read-only).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `boolean`                | `undefined` |
+| `canUndo`           | `can-undo`           | Whether there is a change to undo (read-only; `kmHistoryChange` says when it changes).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `boolean`                | `undefined` |
 | `disabled`          | `disabled`           | The user cannot change nor edit the blocks (disabled editors), and the value is not submitted. A disabled `<fieldset>` around it disables it too.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `boolean`                | `undefined` |
 | `label`             | `label`              | The accessible name of the list of blocks. Default: the text `blockList` of `labels` ("Blocks").                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `string`                 | `undefined` |
 | `labels`            | `labels`             | The texts of the builder, of its editors and of their toolbars, to translate them: an object or a JSON string. The keys of the builder start with `block` (`blockMoveUp`: "Move up"; see the readme); the label of a block type is the text of its name (`paragraph`); the other keys are those of `<km-editor>`. `k-meleon/labels/fr` has them all in French.                                                                                                                                                                                                                                                                                   | `EditorLabels \| string` | `{}`        |
@@ -131,14 +169,15 @@ field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `
 
 ## Events
 
-| Event      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Type                             |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `kmBlur`   | The focus left the builder.                                                                                                                                                                                                                                                                                                                                                                                                                                     | `CustomEvent<void>`              |
-| `kmChange` | The focus left the builder with a value different from the one it had when the focus came (a change without the focus: at once).                                                                                                                                                                                                                                                                                                                                | `CustomEvent<ValueChangeDetail>` |
-| `kmError`  | What the builder could not keep as it was: `content-dropped`, with the losses in `cause` (`ContentLoss[]`), when a value or a document was read (an attribute refused for its default, blocks past a bound). The `kmError` of the editors of the blocks bubble through the builder as they are (their `target` is the editor).                                                                                                                                  | `CustomEvent<EditorErrorDetail>` |
-| `kmFocus`  | The focus came into the builder (a block, an editor, a toolbar).                                                                                                                                                                                                                                                                                                                                                                                                | `CustomEvent<void>`              |
-| `kmInput`  | Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read.                                                                                                                                                                                                                                                                                                                       | `CustomEvent<ValueChangeDetail>` |
-| `kmPrompt` | A transform that loses content asks the user first: `detail.command` is `transform`, `detail.conversion` lists what is lost (its `report` names the block types), `apply()` transforms, `cancel()` does not. Cancelable: without `preventDefault()` the builder shows its own dialog; with it, the host shows its own and answers through `detail`, once. The `kmPrompt` of the editors of the blocks (the link dialog) bubble through the builder as they are. | `CustomEvent<PromptDetail>`      |
+| Event             | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Type                              |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `kmBlur`          | The focus left the builder.                                                                                                                                                                                                                                                                                                                                                                                                                                     | `CustomEvent<void>`               |
+| `kmChange`        | The focus left the builder with a value different from the one it had when the focus came (a change without the focus: at once).                                                                                                                                                                                                                                                                                                                                | `CustomEvent<ValueChangeDetail>`  |
+| `kmError`         | What the builder could not keep as it was: `content-dropped`, with the losses in `cause` (`ContentLoss[]`), when a value or a document was read (an attribute refused for its default, blocks past a bound). The `kmError` of the editors of the blocks bubble through the builder as they are (their `target` is the editor).                                                                                                                                  | `CustomEvent<EditorErrorDetail>`  |
+| `kmFocus`         | The focus came into the builder (a block, an editor, a toolbar).                                                                                                                                                                                                                                                                                                                                                                                                | `CustomEvent<void>`               |
+| `kmHistoryChange` | `canUndo` or `canRedo` changed.                                                                                                                                                                                                                                                                                                                                                                                                                                 | `CustomEvent<BlockHistoryDetail>` |
+| `kmInput`         | Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read.                                                                                                                                                                                                                                                                                                                       | `CustomEvent<ValueChangeDetail>`  |
+| `kmPrompt`        | A transform that loses content asks the user first: `detail.command` is `transform`, `detail.conversion` lists what is lost (its `report` names the block types), `apply()` transforms, `cancel()` does not. Cancelable: without `preventDefault()` the builder shows its own dialog; with it, the host shows its own and answers through `detail`, once. The `kmPrompt` of the editors of the blocks (the link dialog) bubble through the builder as they are. | `CustomEvent<PromptDetail>`       |
 
 
 ## Methods
@@ -160,6 +199,16 @@ The content as JSON: `{ format: 'k-meleon/blocks', version: 1, blocks }` (docs/b
 #### Returns
 
 Type: `Promise<BlockDocumentJson>`
+
+
+
+### `redo() => Promise<boolean>`
+
+Redoes the last change undone; `false` when there is none.
+
+#### Returns
+
+Type: `Promise<boolean>`
 
 
 
@@ -201,6 +250,17 @@ Type: `Promise<void>`
 
 
 
+### `undo() => Promise<boolean>`
+
+Undoes the last change of the blocks (a run of typing is one change); `false` when there is none. It emits `kmInput`, as
+the change it takes back did, and works while the builder is `readonly` or disabled, as for `<km-editor>`.
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
 
 ## Custom States
 
@@ -213,12 +273,14 @@ Type: `Promise<void>`
 
 ### Depends on
 
+- [km-toolbar](../km-toolbar)
 - [km-editor](../km-editor)
 - ds-sortable
 
 ### Graph
 ```mermaid
 graph TD;
+  km-block-builder --> km-toolbar
   km-block-builder --> km-editor
   km-block-builder --> ds-sortable
   km-editor --> km-toolbar

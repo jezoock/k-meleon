@@ -4,4 +4,4 @@ export * from './core';
 export { registerTextType } from './default-registry';
 // The types of the events of the components, for an application that listens in TypeScript (`addEventListener('kmInput', (event: KmEditorCustomEvent<ValueChangeDetail>) => …)`).
 // `<km-toolbar>` has no event of its own, so there is no `KmToolbarCustomEvent`.
-export type { Components, JSX, KmBlockBuilderCustomEvent, KmEditorCustomEvent } from './components';
+export type { BlockHistoryDetail, Components, JSX, KmBlockBuilderCustomEvent, KmEditorCustomEvent } from './components';

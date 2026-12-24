@@ -8,6 +8,8 @@ export interface KeyInput {
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
+  keyCode?: number;
+  code?: string;
 }
 
 const hasModifier = (event: KeyInput) => !!(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey);
@@ -71,3 +73,25 @@ export const rovingIndex = (event: KeyInput, index: number, count: number, axis:
 
 /** Alt+F10: from a block or its editor, to the block toolbar (as from an editor to its formatting toolbar). */
 export const isToolbarShortcut = (event: KeyInput): boolean => event.key === 'F10' && !!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+
+/** The `z` or `y` of the key pressed, whatever its layout writes there: by its `keyCode`, or its `code` without one. */
+const positionLetter = ({ keyCode, code }: KeyInput) => {
+  if (keyCode) return keyCode === 90 ? 'z' : keyCode === 89 ? 'y' : '';
+  return code === 'KeyZ' ? 'z' : code === 'KeyY' ? 'y' : '';
+};
+
+/**
+ * The keys of the history of the builder: Mod-z undoes, Mod-Shift-z and Mod-y redo (`Mod`: Command on Apple platforms,
+ * Control elsewhere), as in an editor. On a layout that gives no Latin letter there (Cyrillic, Greek…), the letter is the one of
+ * the key pressed, as the keymaps of an editor read it (`keyCode`, or `code` where there is none).
+ */
+export const historyKey = (event: KeyInput, apple: boolean): 'undo' | 'redo' | undefined => {
+  const mod = apple ? event.metaKey : event.ctrlKey;
+  if (!mod || event.altKey || (apple ? event.ctrlKey : event.metaKey)) return undefined;
+  const key = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : positionLetter(event);
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+  return key === 'y' && !event.shiftKey ? 'redo' : undefined;
+};
+
+/** Whether a key is pressed alone: no modifier. */
+export const isPlainKey = (event: KeyInput): boolean => !hasModifier(event);

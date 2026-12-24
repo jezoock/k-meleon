@@ -47,6 +47,7 @@ import {
   setValueMissing,
 } from './form';
 import { PrintJob, renderPrint } from './print';
+import type { EditorPort } from './port';
 import { placePrompt, readPromptValues } from './prompt';
 import type { Box, Viewport } from './prompt';
 
@@ -393,6 +394,7 @@ export class KmEditor {
       resolveType: name => getDefaultRegistry().get(name),
       host: this.hostContainer,
       checkboxLabel: () => this.labelText('taskCompleted', 'taskCompleted'),
+      hostHistory: this.isHostHistory,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onPrompt: request => this.showPrompt(request),
@@ -407,6 +409,9 @@ export class KmEditor {
         }),
     });
   }
+
+  /** A component that holds editors keeps their history (`data-km-history="host"`, the block builder). */
+  private isHostHistory = () => this.hostContainer.getAttribute('data-km-history') === 'host';
 
   private changeHandler = (change: ContentChange) => {
     // The editor swapping its engines puts content in one (the source applied to the rich view): not a change of the value.
@@ -601,6 +606,7 @@ export class KmEditor {
       value: text,
       mode: 'source',
       host: this.hostContainer,
+      hostHistory: this.isHostHistory,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onToggleSource: () => this.toggleSource(),
@@ -1331,6 +1337,29 @@ export class KmEditor {
         </div>
       </form>
     );
+  }
+
+  //#endregion
+
+  //#region PORT
+
+  /** A component that holds editors (the block builder) asks what it needs of this one, synchronously (./port.ts). */
+  @Listen('kmPort')
+  portHandler(event: CustomEvent<{ port?: EditorPort }>) {
+    if (event.target !== this.hostContainer) return;
+    this.ensureEngine();
+    const engine = this.richEngine as EditorEngine;
+    event.detail.port = {
+      caret: () => {
+        const context = (this.sourceEngine ?? engine).caretContext();
+        // The source is raw text: no key and no "/" is the host's there.
+        return this.sourceEngine ? { ...context, atFreeEnd: false, atFreeStart: false, line: undefined } : context;
+      },
+      selection: () => (this.sourceEngine ?? engine).caretSelection,
+      isStep: () => (this.sourceEngine ?? engine).isStepChange,
+      join: value => (this.sourceEngine ? undefined : engine.joinWith(value)),
+      restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
+    };
   }
 
   //#endregion

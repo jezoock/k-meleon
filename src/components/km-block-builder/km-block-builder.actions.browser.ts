@@ -57,6 +57,9 @@ describe('km-block-builder: the keyboard', () => {
     builder.before(before);
     before.focus();
     await userEvent.tab();
+    // The history of the builder comes first, above the blocks: one stop.
+    expect(focused()?.getAttribute('aria-label')).toBe('Undo');
+    await userEvent.tab();
     await settle(builder);
     expect(focused()).toBe(item(builder, 0));
     const order: (string | undefined)[] = [];
@@ -130,7 +133,7 @@ describe('km-block-builder: the keyboard', () => {
     await userEvent.keyboard('{ArrowRight}');
     expect(focused()).toBe(toolbarButton(builder, 'moveDown'));
     await userEvent.keyboard('{End}');
-    expect(focused()).toBe(toolbarButton(builder, 'insertAfter'));
+    expect(focused()).toBe(toolbarButton(builder, 'settings'));
     await userEvent.keyboard('{ArrowRight}');
     expect(focused()).toBe(toolbarButton(builder, 'moveUp'));
     // One stop of the toolbar is in the Tab order: the last one used (once drawn).
@@ -314,6 +317,21 @@ describe('km-block-builder: drag and drop', () => {
   });
 });
 
+describe('km-block-builder: the "+" before a block', () => {
+  it('is never over the text, and takes no click while unseen', async () => {
+    const builder = await mountBuilder(THREE);
+    const before = item(builder, 1).querySelector('.km-block-builder__insert-before') as HTMLElement;
+    expect(getComputedStyle(before).pointerEvents).toBe('none');
+    const content = contentOf(item(builder, 1)) as HTMLElement;
+    await userEvent.click(content);
+    await settle(builder);
+    expect(getComputedStyle(before).pointerEvents).toBe('auto');
+    const box = content.getBoundingClientRect();
+    expect(before.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.top + 0.5);
+    for (const share of [0.1, 0.5, 0.9]) expect(content.contains(document.elementFromPoint(box.left + box.width * share, box.top + 1))).toBe(true);
+  });
+});
+
 describe('km-block-builder: the toolbar', () => {
   it('shows on the selected block only, with its actions named', async () => {
     const builder = await mountBuilder(THREE);
@@ -329,7 +347,9 @@ describe('km-block-builder: the toolbar', () => {
       'Transform to…',
       'Duplicate',
       'Delete',
+      'Add a block before',
       'Add a block after',
+      'Block settings',
     ]);
     expect(item(builder, 1).classList.contains('--selected')).toBe(true);
   });
@@ -670,13 +690,21 @@ describe('km-block-builder: the editors are kept', () => {
     expect(texts(builder)).toEqual(['Three!', 'Two']);
     expect(editorOf(item(builder, 0))).toBe(third);
     expect(contentOf(item(builder, 0))).toBe(content);
-    // Its history is the same: undo takes back the "!".
+    // The history is the builder's: undo takes back the move, then the removal, then the "!", in that order.
     await third.setFocus({ at: 'end' });
     await nextFrame();
     await userEvent.keyboard('{Control>}z{/Control}');
     await settle(builder);
+    expect(texts(builder)).toEqual(['Two', 'Three!']);
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await settle(builder);
+    expect(texts(builder)).toEqual(['One', 'Two', 'Three!']);
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await settle(builder);
+    expect(texts(builder)).toEqual(['One', 'Two', 'Three']);
+    expect(editorOf(item(builder, 2))).toBe(third);
     expect(third.value).toBe('Three');
-    expect(builder.value).toBe(`${p('Three')}\n${p('Two')}`);
+    expect(builder.value).toBe(THREE);
   });
 
   it('typing does not draw the builder again', async () => {

@@ -109,11 +109,13 @@ Light DOM, as every component of dot-stash: the theme styles it from the page; t
 
 ### Used by
 
+ - [km-block-builder](../km-block-builder)
  - [km-editor](../km-editor)
 
 ### Graph
 ```mermaid
 graph TD;
+  km-block-builder --> km-toolbar
   km-editor --> km-toolbar
   style km-toolbar fill:#f9f,stroke:#333,stroke-width:4px
 ```

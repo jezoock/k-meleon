@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>k-meleon block builder in plain HTML</title>
+    <link rel="stylesheet" href="node_modules/k-meleon/dist/css/k-meleon.css" />
+    <link rel="stylesheet" href="example.css" />
+    <!-- The lazy build: it defines <km-block-builder> too, which brings the paragraph block type. -->
+    <script type="module" src="node_modules/k-meleon/dist/k-meleon/k-meleon.esm.js"></script>
+    <script type="module" src="blocks.js"></script>
+  </head>
+  <body>
+    <h1>The block builder in plain HTML</h1>
+    <p><a href="index.html">The editor</a></p>
+
+    <form id="form">
+      <km-block-builder id="page" name="page" label="Page"></km-block-builder>
+      <div><button type="submit">Send</button></div>
+    </form>
+
+    <h2>Bound value (kmInput)</h2>
+    <pre id="bound"></pre>
+  </body>
+</html>

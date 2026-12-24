@@ -3,7 +3,10 @@ import { AttachInternals, Component, Element, Event, EventEmitter, Host, Listen,
 import 'dot-stash/components/ds-sortable.js';
 import type { ContentLoss, EditorErrorDetail, EditorLabels, PromptDetail, ValueChangeDetail } from '../../core';
 import { createBlockModel, getBlockTypeRegistry } from '../../core/blocks';
-import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, ContainerBlock } from '../../core/blocks';
+import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, ContainerBlock, TextBlock } from '../../core/blocks';
+import type { AttrSpec } from '../../core/schema';
+import { getDefaultRegistry } from '../../default-registry';
+import type { CaretSelection } from '../../engine';
 import {
   checkValidity,
   getValidationMessage,
@@ -16,18 +19,26 @@ import {
   setFormValue,
   setValueMissing,
 } from '../km-editor/form';
+import { portOf } from '../km-editor/port';
 import { placePrompt } from '../km-editor/prompt';
 import { STANDARD_LABELS, humanize, resolveText } from '../km-toolbar/labels';
 import type { LabelTable } from '../km-toolbar/labels';
 import { placeMenu } from '../km-toolbar/placement';
+import { formatShortcut, isApplePlatform, toAriaKeyShortcut } from '../km-toolbar/shortcuts';
+import { backspacePlan, createFrom, enterPlan } from './across';
 import { registerBuiltInBlockTypes } from './block-types';
 import { BlockDocument } from './document';
+import type { HistoryFocus } from './document';
 import { caretEdge, restoreOrder } from './dom';
-import { blockKeyStep, editorKeyAction, isToolbarShortcut, rovingIndex } from './keys';
+import { blockKeyStep, editorKeyAction, historyKey, isPlainKey, isToolbarShortcut, rovingIndex } from './keys';
 import { builderText, excerpt, sortableLabels, typeLabel } from './labels';
 import type { BlockBuilderLabelKey } from './labels';
 import { blockRenderer } from './renderers';
 import type { BlockRenderContext, BlockRenderResult } from './renderers';
+import { readSetting, settingFields } from './settings';
+import type { SettingField } from './settings';
+import { renderSettingsPanel } from './settings-panel';
+import { filterSlash, slashQuery, slashTypes } from './slash';
 import { blockInOrder, indexTree, insertableTypes, isFull, moveTargetsOf, neighbourOf, placeName, transformOptions } from './structure';
 import type { Naming, TransformOption } from './structure';
 
@@ -36,6 +47,11 @@ const USER_INVALID_STATE = 'user-invalid';
 
 /** The class of an item of a list: the element of a block. */
 const BLOCK_CLASS = 'km-block-builder__block';
+
+/** The width of a builder from which the settings of a block are a panel beside the blocks, not a sheet. */
+const SIDE_PANEL_WIDTH = 640;
+
+let nextId = 0;
 
 /** Where the focus goes once the builder is drawn: a block, its editor, a button of its toolbar, or an inserter (`parent`: '' at the top level). */
 type FocusTarget =
@@ -67,6 +83,20 @@ interface OpenConfirm {
   number: number;
 }
 
+/** What canUndo and canRedo say now. */
+export interface BlockHistoryDetail {
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+/** The "/" menu of a text block: what it offers, the text after "/", and the option that is active. */
+interface SlashMenu {
+  id: string;
+  query: string;
+  active: number;
+  entries: readonly { type: string; label: string; replace: boolean }[];
+}
+
 /** The detail of `orderChange` of ds-sortable. */
 interface OrderChange {
   keys: string[];
@@ -85,10 +115,14 @@ const builderModel = (): BlockModel => {
   return createBlockModel({ registry });
 };
 
+/** Whether an element is a field of the builder or of an editor's prompt, whose keys (Mod-z) are its own. */
+const isTextField = (element: Element): boolean => element.localName === 'textarea' || (element.localName === 'input' && (element as HTMLInputElement).type !== 'checkbox');
+
 /**
  * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
  * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
- * out of containers ("Move to…"), duplicates, transforms and deletes. Its content is `value`, a string with each block between
+ * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
+ * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
  * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
  * field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `<fieldset>`, a form reset), and it submits its
  * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
@@ -111,6 +145,8 @@ export class KmBlockBuilder {
   internals: ElementInternals;
 
   private readonly doc = new BlockDocument(builderModel());
+  private readonly uid = `km-block-builder-${++nextId}`;
+  private readonly apple = isApplePlatform();
 
   /**
    * The content: each block between comment delimiters (`<!-- km:paragraph -->…<!-- /km:paragraph -->`, docs/blocks.md); a
@@ -154,6 +190,16 @@ export class KmBlockBuilder {
    */
   @Prop() labels: EditorLabels | string = {};
 
+  /** Whether there is a change to undo (read-only; `kmHistoryChange` says when it changes). */
+  @Prop() get canUndo(): boolean {
+    return this.doc.canUndo;
+  }
+
+  /** Whether there is an undone change to redo (read-only). */
+  @Prop() get canRedo(): boolean {
+    return this.doc.canRedo;
+  }
+
   /** The validity of the builder, as the `validity` of a native control (read-only; once the component is loaded). */
   @Prop() get validity(): ValidityState {
     return getValidity(this.internals);
@@ -185,6 +231,22 @@ export class KmBlockBuilder {
   @State() isValidityShown = false;
   /** The button of the toolbar that is in the Tab order (the roving tabindex). */
   @State() toolbarStop: string | undefined;
+  /** `canUndo` and `canRedo`, as text: the history buttons are drawn again when it changes. */
+  @State() historyState = 'false,false';
+  /** The history button that is in the Tab order. */
+  @State() historyStop: 'undo' | 'redo' = 'undo';
+  /** A touch screen: the tools are docked at the bottom while the focus is in the builder. */
+  @State() touch = false;
+  /** The builder is wide enough for the settings panel beside the blocks. */
+  @State() wide = false;
+  /** The focus is in the builder. */
+  @State() inSession = false;
+  /** The "/" menu, if open. */
+  @State() slash: SlashMenu | undefined;
+  /** Whether the settings panel is open. */
+  @State() settingsOpen = false;
+  /** What is wrong with the fields of the settings panel, by block id and attribute. */
+  @State() settingsErrors: Readonly<Record<string, string>> = {};
 
   /** The value a form reset gives back: the one set before the first change by the user. */
   private defaultValue = '';
@@ -210,6 +272,25 @@ export class KmBlockBuilder {
   private confirmDialog: HTMLElement | undefined;
   /** The texts, resolved once for each `labels`. */
   private resolved: { from: EditorLabels | string; labels: EditorLabels; sortable: ReturnType<typeof sortableLabels> } | undefined;
+  /** The last selection known in each editor, by block id: where an undo puts the caret back. */
+  private selections = new Map<string, CaretSelection>();
+  /** The editors to bring in step with the tree once it is drawn: those of the blocks that are not the ones of `before`. */
+  private pendingSync: { before: BlockTree; focus?: HistoryFocus } | undefined;
+  /** The block whose "/" the user closed the menu of (Escape): it stays text. */
+  private slashDismissed: string | undefined;
+  /** The editable element that has the ARIA attributes of the "/" menu. */
+  private slashOwner: HTMLElement | undefined;
+  /** The block whose text type is being converted by its editor. */
+  private converting: string | undefined;
+  /** Where the settings panel takes the focus once it is drawn. */
+  private focusSettings = false;
+  /** How many undos and redos were made: the fields of the settings panel are drawn anew after each. */
+  private epoch = 0;
+  private pointerQuery: MediaQueryList | undefined;
+  private resizeObserver: ResizeObserver | undefined;
+  private dockListening = false;
+  /** Places the docked tools again when their height changes: the formatting toolbar draws after the builder. */
+  private dockObserver: ResizeObserver | undefined;
 
   /** Each change by the user (a block added, moved, transformed or deleted, a text typed): `detail.value` is the new value, written when read. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmInput: EventEmitter<ValueChangeDetail>;
@@ -238,7 +319,28 @@ export class KmBlockBuilder {
    */
   @Event({ bubbles: true, composed: true, cancelable: true }) kmPrompt: EventEmitter<PromptDetail>;
 
+  /** `canUndo` or `canRedo` changed. */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmHistoryChange: EventEmitter<BlockHistoryDetail>;
+
   //#region LIFECYCLE
+
+  connectedCallback() {
+    if (typeof matchMedia === 'function') {
+      this.pointerQuery = matchMedia('(pointer: coarse)');
+      this.pointerQuery.addEventListener?.('change', this.measure);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.measure());
+      this.resizeObserver.observe(this.hostContainer);
+    }
+    this.measure();
+  }
+
+  private measure = () => {
+    this.touch = !!this.pointerQuery?.matches;
+    const width = this.hostContainer.getBoundingClientRect().width;
+    if (width > 0) this.wide = width >= SIDE_PANEL_WIDTH;
+  };
 
   componentWillLoad() {
     this.updateFormState();
@@ -255,9 +357,14 @@ export class KmBlockBuilder {
     this.drawPending = false;
     this.syncNames();
     this.updateFormState();
+    this.settleEditors();
+    this.settleFormat();
+    this.settleDock();
     this.settleMenu();
     this.settleConfirm();
+    this.settleSettings();
     this.settleFocus();
+    this.settleSlash();
   }
 
   /**
@@ -273,8 +380,13 @@ export class KmBlockBuilder {
 
   disconnectedCallback() {
     document.removeEventListener('pointerdown', this.outsidePointerDown, true);
+    this.pointerQuery?.removeEventListener?.('change', this.measure);
+    this.resizeObserver?.disconnect();
+    this.listenDock(false);
     this.focusSession = undefined;
+    this.inSession = false;
     this.menu = undefined;
+    this.slash = undefined;
     this.pendingPrompt?.dismiss();
   }
 
@@ -294,12 +406,27 @@ export class KmBlockBuilder {
   /** The blocks were replaced from code: no menu, no confirmation, the selection where it still is. */
   private contentReplaced() {
     this.menu = undefined;
+    this.closeSlash();
+    this.slashDismissed = undefined;
+    this.selections.clear();
+    this.pendingSync = undefined;
+    this.settingsErrors = {};
+    this.epoch++;
     this.pendingPrompt?.dismiss();
     if (this.selectedId && !indexTree(this.doc.tree).places.has(this.selectedId)) this.selectedId = undefined;
     this.revision++;
     // A value from code is the one the focus session compares with from now on.
     if (this.focusSession) this.focusSession = { tree: this.doc.tree, value: this.doc.value, changed: false };
     this.updateFormState();
+    this.syncHistory();
+  }
+
+  /** `kmHistoryChange` when what can be undone or redone changed. */
+  private syncHistory() {
+    const state = `${this.doc.canUndo},${this.doc.canRedo}`;
+    if (state === this.historyState) return;
+    this.historyState = state;
+    if (this.loaded) this.kmHistoryChange.emit({ canUndo: this.doc.canUndo, canRedo: this.doc.canRedo });
   }
 
   private reportLosses(losses: ContentLoss[]) {
@@ -319,15 +446,24 @@ export class KmBlockBuilder {
    * Applies operations of the user: the tree changes (all or none), the focus goes where it is asked once the builder is drawn,
    * the change is told and emitted. `false` when the model refused them, or they changed nothing.
    */
-  private act(operations: BlockOperation | readonly BlockOperation[], focus: FocusTarget | undefined, announcement?: string): boolean {
+  private act(
+    operations: BlockOperation | readonly BlockOperation[],
+    focus: FocusTarget | undefined,
+    announcement?: string,
+    history: { undo?: HistoryFocus; redo?: HistoryFocus } = {},
+  ): boolean {
     const before = this.doc.tree;
-    const result = this.doc.apply(operations);
+    const target = this.historyFocusOf(focus);
+    const result = this.doc.apply(operations, undefined, { undo: history.undo ?? target, redo: history.redo ?? target });
     if (!result.ok) {
       console.warn(`[km-block-builder] ${result.error.message}`);
       return false;
     }
     if (result.tree === before) return false;
     this.menu = undefined;
+    this.closeSlash();
+    this.pendingSync ??= { before };
+    this.pendingSync.focus = history.redo;
     this.pendingFocus = focus;
     this.drawPending = true;
     this.revision++;
@@ -341,6 +477,7 @@ export class KmBlockBuilder {
     this.userEdited = true;
     this.isValidityShown = true;
     this.updateFormState();
+    this.syncHistory();
     const doc = this.doc;
     const tree = doc.tree;
     this.kmInput.emit({
@@ -359,7 +496,86 @@ export class KmBlockBuilder {
 
   //#endregion
 
+  //#region HISTORY
+
+  private historyFocusOf(target: FocusTarget | undefined): HistoryFocus | undefined {
+    if (!target || target.kind === 'element') return undefined;
+    if (target.kind === 'inserter') return target;
+    if (target.kind === 'button') return { kind: 'block', id: target.id };
+    return { kind: target.kind, id: target.id };
+  }
+
+  /**
+   * Undoes or redoes one change. `focus`: `move` takes the focus to the block concerned (a key, a click), `keep` leaves it where
+   * it is (a history button used with the keyboard), `session` moves it only when it is in the builder (a method).
+   */
+  private travel(direction: 'undo' | 'redo', focus: 'move' | 'keep' | 'session'): boolean {
+    // While an editor converts its text (its confirmation may be open), the history does not move under it.
+    if (this.converting !== undefined) return false;
+    const before = this.doc.tree;
+    const entry = direction === 'undo' ? this.doc.undo() : this.doc.redo();
+    if (!entry) return false;
+    this.pendingPrompt?.dismiss();
+    this.menu = undefined;
+    this.closeSlash();
+    this.slashDismissed = undefined;
+    this.settingsErrors = {};
+    this.epoch++;
+    const target = entry[direction];
+    const { places } = indexTree(this.doc.tree);
+    const id = target && target.kind !== 'inserter' && places.has(target.id) ? target.id : undefined;
+    // The name of the block concerned, as it is after the step, or as it was when the step takes it away.
+    const block = target && target.kind !== 'inserter' ? (places.get(target.id)?.block ?? indexTree(before).places.get(target.id)?.block) : undefined;
+    this.pendingSync = { before: this.pendingSync?.before ?? before, focus: target };
+    if (id !== undefined) this.selectedId = id;
+    else if (this.selectedId !== undefined && !places.has(this.selectedId)) this.selectedId = undefined;
+    if (target && (focus === 'move' || (focus === 'session' && this.focusSession))) this.pendingFocus = target;
+    this.drawPending = true;
+    this.revision++;
+    const key = direction === 'undo' ? 'blockUndone' : 'blockRedone';
+    this.announce(block ? this.text(key, { label: this.blockName(block) }) : this.text(direction === 'undo' ? 'blockUndoneAll' : 'blockRedoneAll'));
+    this.userChanged();
+    return true;
+  }
+
+  /**
+   * Once drawn after a change: the editors of the text blocks that changed get the text of their block (Stencil sets `value` only
+   * when it differs from what it set last, and typing sets nothing), and the editor the history goes back to, its selection.
+   */
+  private settleEditors() {
+    const sync = this.pendingSync;
+    if (!sync) return;
+    this.pendingSync = undefined;
+    const old = indexTree(sync.before).places;
+    for (const { block } of indexTree(this.doc.tree).places.values()) {
+      if (block.kind !== 'text' || old.get(block.id)?.block === block) continue;
+      const editor = this.editorOf(block.id);
+      if (!editor) continue;
+      const selection = sync.focus?.kind === 'editor' && sync.focus.id === block.id ? sync.focus.selection : undefined;
+      void editor.componentOnReady().then(() => {
+        if (indexTree(this.doc.tree).places.get(block.id)?.block === block) portOf(editor)?.restore(block.value, selection);
+      });
+    }
+  }
+
+  //#endregion
+
   //#region METHODS
+
+  /**
+   * Undoes the last change of the blocks (a run of typing is one change); `false` when there is none. It emits `kmInput`, as
+   * the change it takes back did, and works while the builder is `readonly` or disabled, as for `<km-editor>`.
+   */
+  @Method()
+  async undo(): Promise<boolean> {
+    return this.travel('undo', 'session');
+  }
+
+  /** Redoes the last change undone; `false` when there is none. */
+  @Method()
+  async redo(): Promise<boolean> {
+    return this.travel('redo', 'session');
+  }
 
   /** The content as JSON: `{ format: 'k-meleon/blocks', version: 1, blocks }` (docs/blocks.md, "The JSON form"), without ids. */
   @Method()
@@ -426,6 +642,8 @@ export class KmBlockBuilder {
     this.updateFormState();
     if (this.isLocked) {
       this.menu = undefined;
+      this.closeSlash();
+      this.settingsOpen = false;
       // A prompt open (the builder's or the host's) is not the user's to answer any more, and a block picked up is put back.
       this.pendingPrompt?.dismiss();
       this.cancelPickUps();
@@ -543,6 +761,19 @@ export class KmBlockBuilder {
     return this.itemOf(id)?.querySelector<HTMLKmEditorElement>(':scope > .km-block-builder__body > km-editor') ?? null;
   }
 
+  /** The toolbar of a block: on the block, or docked with the other tools on a touch screen. */
+  private toolbarOf(id: string): HTMLElement | null {
+    const toolbar = this.hostContainer.querySelector<HTMLElement>(`.km-block-builder__toolbar[data-block="${CSS.escape(id)}"]`);
+    return toolbar && this.owns(toolbar) ? toolbar : null;
+  }
+
+  /** Into the toolbar of a block, on its stop: a toolbar keeps the focus on an unavailable button. */
+  private focusToolbar(id: string) {
+    const button = this.toolbarOf(id)?.querySelector<HTMLElement>(`[data-action="${this.toolbarStop ?? 'moveUp'}"]`);
+    if (button) button.focus();
+    else this.focusTarget({ kind: 'button', id, action: this.toolbarStop ?? 'moveUp' });
+  }
+
   /** Moves the focus now when the element is there, else once the builder is drawn. */
   private focusTarget(target: FocusTarget) {
     this.pendingFocus = target;
@@ -575,7 +806,7 @@ export class KmBlockBuilder {
       // At an end, the focus goes from a move button to the other one (as the buttons of ds-sortable do).
       const other = target.action === 'moveUp' ? 'moveDown' : target.action === 'moveDown' ? 'moveUp' : undefined;
       for (const action of other ? [target.action, other] : [target.action]) {
-        const button = item.querySelector<HTMLElement>(`:scope > .km-block-builder__toolbar [data-action="${action}"]`);
+        const button = this.toolbarOf(target.id)?.querySelector<HTMLElement>(`[data-action="${action}"]`);
         if (button && button.getAttribute('aria-disabled') !== 'true') {
           this.toolbarStop = action;
           button.focus();
@@ -585,6 +816,7 @@ export class KmBlockBuilder {
     }
     const editor = target.kind === 'editor' ? this.editorOf(target.id) : null;
     if (editor && !this.isDisabled) {
+      this.selectedId = target.id;
       // The editor may not be loaded yet (a new block): it takes the focus once it is.
       const at = target.kind === 'editor' ? target.at : undefined;
       void editor.componentOnReady().then(() => editor.setFocus(at ? { at } : undefined));
@@ -601,8 +833,16 @@ export class KmBlockBuilder {
       this.selectedId = id;
       this.toolbarStop = undefined;
     }
+    if (id !== undefined && isElement(event.target) && event.target.classList.contains('km-editor__content')) {
+      const editor = this.editorOf(id);
+      const selection = editor?.contains(event.target) ? portOf(editor)?.selection() : undefined;
+      if (selection) this.selections.set(id, selection);
+    }
+    // The "/" menu is the one of its editor: the focus elsewhere closes it.
+    if (this.slash && !(id === this.slash.id && isElement(event.target) && event.target.classList.contains('km-editor__content'))) this.closeSlash();
     if (!this.focusSession) {
       this.focusSession = { tree: this.doc.tree, value: this.doc.value, changed: false };
+      this.inSession = true;
       this.kmFocus.emit();
     }
   }
@@ -624,6 +864,7 @@ export class KmBlockBuilder {
     const related = event.relatedTarget as Node | null;
     if (related && this.hostContainer.contains(related)) return;
     if (this.menu) this.closeMenu();
+    this.closeSlash();
     // An element removed with the focus (a block deleted, the toolbar drawn again) or a block the list moved loses it without a
     // related target: the builder gives it back once it is drawn. Two frames later, the session ends if it did not.
     if (!related) {
@@ -645,6 +886,7 @@ export class KmBlockBuilder {
     const session = this.focusSession;
     if (!session) return;
     this.focusSession = undefined;
+    this.inSession = false;
     if (session.changed && session.tree !== this.doc.tree && session.value !== this.doc.value) this.kmChange.emit({ value: this.doc.value });
     this.kmBlur.emit();
   }
@@ -664,15 +906,27 @@ export class KmBlockBuilder {
   editorInputHandler(event: CustomEvent<ValueChangeDetail>) {
     if (!this.isInner(event)) return;
     event.stopPropagation();
-    const editor = event.target as HTMLElement;
+    const editor = event.target as HTMLKmEditorElement;
     const id = this.blockOf(editor);
-    if (id === undefined || this.editorOf(id) !== editor) return;
-    // The steps of typing in one block are one change of the history.
-    const result = this.doc.apply({ op: 'setText', id, value: event.detail.value }, `text:${id}`);
+    if (id === undefined || this.editorOf(id) !== editor || this.converting === id) return;
+    const previous = indexTree(this.doc.tree).places.get(id)?.block;
+    if (previous?.kind !== 'text') return;
+    const port = portOf(editor);
+    const selection = port?.selection();
+    const before = this.selections.get(id);
+    // A run of typing is one step of the history: it ends where the user moved the caret, or typed over a selection.
+    const last = this.doc.history.at(-1)?.redo;
+    const typed = last?.kind === 'editor' && last.id === id ? last.selection : undefined;
+    if (before && (before.anchor !== before.head || (typed && (typed.anchor !== before.anchor || typed.head !== before.head)))) this.doc.seal();
+    const value = event.detail.value;
+    // A command, a paste, a cut or a drop is a step of its own: what is typed next does not join it either.
+    const merge = port?.isStep() ? undefined : `text:${id}`;
+    const result = this.doc.apply({ op: 'setText', id, value }, merge, { undo: { kind: 'editor', id, selection: before }, redo: { kind: 'editor', id, selection } });
     if (!result.ok) {
       console.warn(`[km-block-builder] ${result.error.message}`);
       return;
     }
+    if (selection) this.selections.set(id, selection);
     // The name of the block in its list follows its text (the list reads it when it tells a move).
     const block = indexTree(this.doc.tree).places.get(id)?.block;
     // Its accessible name too: the list sets it from data-label when its content changes, which was before this.
@@ -683,6 +937,17 @@ export class KmBlockBuilder {
       item.setAttribute('aria-label', name);
     }
     this.userChanged();
+    this.followSlash(id, port?.caret().line, previous.value.length < value.length);
+  }
+
+  /** The selection of an editor moved: where an undo of what is typed next puts it back. */
+  @Listen('kmSelectionChange')
+  editorSelectionHandler(event: CustomEvent<{ selection: CaretSelection }>) {
+    if (!this.isInner(event)) return;
+    const id = this.blockOf(event.target);
+    if (id === undefined || this.editorOf(id) !== event.target) return;
+    const { anchor, head } = event.detail.selection;
+    this.selections.set(id, { anchor, head });
   }
 
   /** The events of the editors that the builder emits as its own: they stop at the builder. */
@@ -728,9 +993,135 @@ export class KmBlockBuilder {
       list,
       siblings.map(block => block.id),
     );
-    const moved = !this.isLocked && places.has(key) && this.act({ op: 'move', id: key, parent: parentId, index: to }, target);
+    const moved = !this.isLocked && places.has(key) && this.act({ op: 'move', id: key, parent: parentId, index: to }, target, undefined, this.both({ kind: 'block', id: key }));
     if (!moved && hasFocus && focused?.isConnected) focused.focus();
   };
+
+  /**
+   * The keys the builder takes before the editors and the toolbars hear them: its history (Mod-z, Mod-Shift-z, Mod-y), Alt+F10
+   * from an editor, the "/" menu, and Enter and Backspace across blocks.
+   */
+  @Listen('keydown', { capture: true })
+  firstKeyDownHandler(event: KeyboardEvent) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !this.owns(target)) return;
+    const history = historyKey(event, this.apple);
+    if (history) {
+      // A text field has its own history; a builder that cannot be changed takes nothing.
+      if (this.isLocked || isTextField(target) || target.classList.contains('--grabbed')) return;
+      // Always taken, also with nothing left: the editor must not undo what the history of the builder put there.
+      event.preventDefault();
+      event.stopPropagation();
+      this.travel(history, target.hasAttribute('data-history') ? 'keep' : 'move');
+      return;
+    }
+    const id = this.blockOf(target);
+    if (isToolbarShortcut(event) && !this.isLocked) {
+      // From a toolbar of the builder to the other: the block toolbar, the formatting toolbar.
+      const format = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar > km-toolbar');
+      if (format?.contains(target) && this.selectedId !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.focusToolbar(this.selectedId);
+        return;
+      }
+      if (target.closest('.km-block-builder__toolbar')) {
+        const button = format?.querySelector<HTMLElement>('[data-km-item][tabindex="0"]');
+        if (button && !format?.hasAttribute('hidden')) {
+          event.preventDefault();
+          event.stopPropagation();
+          button.focus();
+        }
+        return;
+      }
+    }
+    if (id === undefined || !target.classList.contains('km-editor__content') || !this.editorOf(id)?.contains(target)) return;
+    if (isToolbarShortcut(event) && !this.isLocked) {
+      // Before the formatting toolbar, which would take it: the toolbar of the block first.
+      event.preventDefault();
+      event.stopPropagation();
+      this.focusToolbar(id);
+      return;
+    }
+    if (this.isLocked || event.isComposing || event.keyCode === 229) return;
+    if (this.slash?.id === id && this.slashKey(event)) return;
+    if (!isPlainKey(event) || (event.key !== 'Enter' && event.key !== 'Backspace')) return;
+    if (this.across(id, event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  /**
+   * What the keys of the history and across blocks say without a key event: "Undo" of a context menu, and Enter and Backspace of
+   * an on-screen keyboard that sends no key.
+   */
+  @Listen('beforeinput', { capture: true })
+  beforeInputHandler(event: InputEvent) {
+    const target = event.target;
+    if (this.isLocked || !(target instanceof HTMLElement) || !target.classList.contains('km-editor__content') || !this.owns(target)) return;
+    let taken = false;
+    if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+      this.travel(event.inputType === 'historyUndo' ? 'undo' : 'redo', 'move');
+      taken = true;
+    } else if (!event.isComposing && (event.inputType === 'insertParagraph' || event.inputType === 'deleteContentBackward')) {
+      const id = this.blockOf(target);
+      taken = id !== undefined && !!this.editorOf(id)?.contains(target) && this.across(id, event.inputType === 'insertParagraph' ? 'Enter' : 'Backspace');
+    }
+    if (taken) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  /** Enter or Backspace in the editor of a text block: `true` when the builder took it (the caret was at an end of the block). */
+  private across(id: string, key: 'Enter' | 'Backspace'): boolean {
+    const editor = this.editorOf(id);
+    const caret = editor ? portOf(editor)?.caret() : undefined;
+    if (!caret) return false;
+    const here: HistoryFocus = { kind: 'editor', id, selection: caret.selection };
+    if (key === 'Enter') {
+      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret);
+      if (!plan) return false;
+      const target: FocusTarget = { kind: 'editor', id: plan.block.id, at: 'start' };
+      return this.act(plan.operation, target, this.text('blockAdded', { label: this.typeName(plan.block.type) }), { undo: here, redo: { kind: 'editor', id: plan.block.id } });
+    }
+    const plan = backspacePlan(this.doc.model, this.doc.tree, id, caret);
+    if (!plan) return false;
+    const toEnd = (block: Block): FocusTarget => (block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'end' } : { kind: 'block', id: block.id });
+    if (plan.kind === 'move') {
+      this.focusTarget(toEnd(plan.previous));
+      return true;
+    }
+    const block = indexTree(this.doc.tree).places.get(id)?.block as Block;
+    if (plan.kind === 'delete') {
+      const target = toEnd(plan.previous);
+      this.act(plan.operation, target, this.text('blockDeleted', { label: this.blockName(block) }), { undo: here });
+      return true;
+    }
+    this.join(plan.block, plan.into, here);
+    return true;
+  }
+
+  /** Joins the text of a block to the one before it, when its editor can hold both as they are; else only the focus moves. */
+  private join(block: TextBlock, into: TextBlock, here: HistoryFocus) {
+    const editor = this.editorOf(into.id);
+    const joined = editor ? portOf(editor)?.join(block.value) : undefined;
+    if (!joined) {
+      this.focusTarget({ kind: 'editor', id: into.id, at: 'end' });
+      return;
+    }
+    const redo: HistoryFocus = { kind: 'editor', id: into.id, selection: joined.selection };
+    this.act(
+      [
+        { op: 'setText', id: into.id, value: joined.value },
+        { op: 'remove', id: block.id },
+      ],
+      { kind: 'editor', id: into.id },
+      this.text('blockJoined', { label: this.blockName(block) }),
+      { undo: here, redo },
+    );
+  }
 
   /** Keys of the blocks and of their editors (see the readme, "Keyboard"). */
   @Listen('keydown')
@@ -811,6 +1202,11 @@ export class KmBlockBuilder {
     return indexTree(this.doc.tree).places.get(id);
   }
 
+  /** The same place for the focus after an undo and after a redo. */
+  private both(focus: HistoryFocus): { undo: HistoryFocus; redo: HistoryFocus } {
+    return { undo: focus, redo: focus };
+  }
+
   private moveBy(id: string, step: -1 | 1) {
     const place = this.placeOf(id);
     if (!place) return;
@@ -831,12 +1227,15 @@ export class KmBlockBuilder {
 
   private duplicate(id: string) {
     const place = this.placeOf(id);
-    if (!place || !this.act({ op: 'duplicate', id }, undefined, this.text('blockDuplicated', { label: this.blockName(place.block) }))) return;
+    if (!place || !this.act({ op: 'duplicate', id }, undefined, this.text('blockDuplicated', { label: this.blockName(place.block) }), this.both({ kind: 'block', id }))) return;
     // The copy is right after the block.
     const parent = place.parent ? this.placeOf(place.parent.id)?.block : null;
     const siblings = parent?.kind === 'container' ? parent.children : this.doc.tree.blocks;
     const copy = siblings[place.index + 1];
-    if (copy) this.pendingFocus = { kind: 'block', id: copy.id };
+    if (!copy) return;
+    this.pendingFocus = { kind: 'block', id: copy.id };
+    const entry = this.doc.history.at(-1);
+    if (entry) entry.redo = this.pendingFocus;
   }
 
   private remove(id: string) {
@@ -847,6 +1246,7 @@ export class KmBlockBuilder {
       { op: 'remove', id },
       neighbour === undefined ? { kind: 'inserter', parent: place.parent?.id ?? '' } : { kind: 'block', id: neighbour },
       this.text('blockDeleted', { label: this.blockName(place.block) }),
+      { undo: { kind: 'block', id } },
     );
   }
 
@@ -861,6 +1261,8 @@ export class KmBlockBuilder {
       { op: 'insert', parent, index, block },
       block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'start' } : { kind: 'block', id: block.id },
       this.text('blockAdded', { label: this.typeName(type) }),
+      // Undone: back to the block the user was on, else to the "+" of the list.
+      { undo: this.selectedId !== undefined && this.placeOf(this.selectedId) ? { kind: 'block', id: this.selectedId } : { kind: 'inserter', parent: parent ?? '' } },
     );
   }
 
@@ -974,10 +1376,19 @@ export class KmBlockBuilder {
     this.menuToPlace = false;
     const menu = this.hostContainer.querySelector<HTMLElement>('.km-block-builder__menu');
     if (!menu?.parentElement) return;
-    const anchor = menu.parentElement.getBoundingClientRect();
-    const placement = placeMenu(anchor, window.visualViewport?.height ?? window.innerHeight, menu.scrollHeight);
-    menu.style.maxHeight = `${placement.maxHeight}px`;
-    menu.classList.toggle('km-block-builder__menu--above', placement.side === 'above');
+    const bar = menu.closest<HTMLElement>('.km-block-builder__bar.--docked');
+    if (bar) {
+      // In the docked tools, which scroll sideways: fixed above them, as wide as the screen, so that nothing cuts it.
+      const top = bar.getBoundingClientRect().top;
+      menu.style.insetBlockEnd = `${Math.max(0, window.innerHeight - top)}px`;
+      menu.style.maxHeight = `${Math.max(120, top - (window.visualViewport?.offsetTop ?? 0) - 8)}px`;
+      menu.classList.add('km-block-builder__menu--docked');
+    } else {
+      const anchor = menu.parentElement.getBoundingClientRect();
+      const placement = placeMenu(anchor, window.visualViewport?.height ?? window.innerHeight, menu.scrollHeight);
+      menu.style.maxHeight = `${placement.maxHeight}px`;
+      menu.classList.toggle('km-block-builder__menu--above', placement.side === 'above');
+    }
     (menu.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? menu.querySelector<HTMLElement>('[role="menuitem"]'))?.focus();
   }
 
@@ -1096,6 +1507,434 @@ export class KmBlockBuilder {
 
   //#endregion
 
+  //#region SLASH MENU
+
+  /** The entries of the "/" menu that the text typed after "/" keeps. */
+  private slashOptions() {
+    return this.slash ? filterSlash(this.slash.entries, this.slash.query) : [];
+  }
+
+  /**
+   * After the text of a block changed: the "/" menu opens when "/" is typed in an empty block, follows the filter, and closes
+   * when the text is no longer one that starts with "/".
+   */
+  private followSlash(id: string, line: string | undefined, grew: boolean) {
+    const query = slashQuery(line);
+    if (query === undefined) {
+      if (this.slash?.id === id) this.closeSlash();
+      if (this.slashDismissed === id) this.slashDismissed = undefined;
+      return;
+    }
+    let menu = this.slash?.id === id ? this.slash : undefined;
+    if (!menu) {
+      // Only "/" itself, typed: not a text that is left starting with "/" once something is deleted.
+      if (query !== '' || !grew || this.slashDismissed === id) return;
+      const entries = slashTypes(this.doc.model, this.doc.tree, id).map(entry => ({ ...entry, label: this.typeName(entry.type) }));
+      menu = { id, query, active: 0, entries };
+    }
+    this.slash = { ...menu, query, active: 0 };
+    const count = this.slashOptions().length;
+    if (count) this.announce(this.text('blockSlashCount', { count }));
+  }
+
+  private closeSlash() {
+    if (!this.slash) return;
+    this.slash = undefined;
+    this.syncSlashOwner(undefined);
+  }
+
+  /** The keys of the "/" menu, while it shows options: `true` when it took the key. */
+  private slashKey(event: KeyboardEvent): boolean {
+    const menu = this.slash as SlashMenu;
+    const options = this.slashOptions();
+    if (!options.length || !isPlainKey(event)) return false;
+    const next = event.key === 'ArrowDown' || event.key === 'ArrowUp' ? rovingIndex(event, menu.active, options.length, 'column') : undefined;
+    if (next !== undefined) this.slash = { ...menu, active: next };
+    else if (event.key === 'Enter' || event.key === 'Tab') this.chooseSlash(options[menu.active]);
+    else if (event.key === 'Escape') {
+      this.slashDismissed = menu.id;
+      this.closeSlash();
+    } else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
+  /** A type chosen: its block takes the place of the block of the "/", or goes after it (the "/" and its filter then go). */
+  private chooseSlash(entry: SlashMenu['entries'][number]) {
+    const id = this.slash?.id;
+    this.closeSlash();
+    const place = id === undefined ? undefined : this.placeOf(id);
+    if (!place || place.block.kind !== 'text' || this.isLocked) return;
+    const block = createFrom(this.doc.model, entry.type, place.block.textType);
+    if (!block) return;
+    const operations: BlockOperation[] = entry.replace
+      ? [{ op: 'replace', id: place.block.id, block }]
+      : [
+          { op: 'setText', id: place.block.id, value: '' },
+          { op: 'insert', parent: place.parent?.id ?? null, index: place.index + 1, block },
+        ];
+    const target: FocusTarget = block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'start' } : { kind: 'block', id: block.id };
+    this.act(operations, target, this.text('blockAdded', { label: entry.label }), { undo: { kind: 'editor', id: place.block.id, selection: this.selections.get(place.block.id) } });
+  }
+
+  /** The editable element of the menu's block gets the attributes of the combobox pattern while the menu shows options. */
+  private syncSlashOwner(owner: HTMLElement | undefined) {
+    if (this.slashOwner && this.slashOwner !== owner) {
+      for (const name of ['aria-expanded', 'aria-controls', 'aria-activedescendant', 'aria-autocomplete', 'aria-haspopup']) this.slashOwner.removeAttribute(name);
+      this.slashOwner.setAttribute('role', 'textbox');
+      this.slashOwner.setAttribute('aria-multiline', 'true');
+    }
+    this.slashOwner = owner;
+  }
+
+  private settleSlash() {
+    const options = this.slashOptions();
+    const item = this.slash && options.length ? this.itemOf(this.slash.id) : null;
+    const list = item?.querySelector<HTMLElement>(':scope > .km-block-builder__body > .km-block-builder__slash');
+    const owner = (this.slash && list ? this.editorOf(this.slash.id)?.querySelector<HTMLElement>('.km-editor__content') : undefined) ?? undefined;
+    this.syncSlashOwner(owner);
+    if (!owner || !list || !this.slash) return;
+    const active = options[this.slash.active];
+    owner.setAttribute('role', 'combobox');
+    owner.removeAttribute('aria-multiline');
+    owner.setAttribute('aria-expanded', 'true');
+    owner.setAttribute('aria-haspopup', 'listbox');
+    owner.setAttribute('aria-autocomplete', 'list');
+    owner.setAttribute('aria-controls', list.id);
+    owner.setAttribute('aria-activedescendant', `${list.id}-${active.type}`);
+    const anchor = (list.parentElement as HTMLElement).getBoundingClientRect();
+    const docked = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar.--docked');
+    const visual = window.visualViewport;
+    const bottom = docked ? docked.getBoundingClientRect().top : visual ? visual.offsetTop + visual.height : window.innerHeight;
+    const placement = placeMenu(anchor, bottom, list.scrollHeight);
+    list.style.maxHeight = `${placement.maxHeight}px`;
+    list.classList.toggle('km-block-builder__slash--above', placement.side === 'above');
+    // The active option is seen in the list, without scrolling the page.
+    const option = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (option) {
+      if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+      else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    }
+  }
+
+  private renderSlash(block: Block) {
+    const menu = this.slash;
+    if (!menu || menu.id !== block.id) return null;
+    const options = this.slashOptions();
+    if (!options.length) return null;
+    const id = `${this.uid}-slash`;
+    return (
+      <ul
+        class="km-block-builder__menu km-block-builder__slash"
+        key="slash"
+        id={id}
+        role="listbox"
+        aria-label={this.text('blockSlash')}
+        // A press keeps the focus, and the selection, in the editor.
+        onMouseDown={(event: MouseEvent) => event.preventDefault()}
+      >
+        {options.map((option, index) => (
+          <li
+            key={option.type}
+            id={`${id}-${option.type}`}
+            class="km-block-builder__menu-item km-block-builder__option"
+            role="option"
+            aria-selected={index === menu.active ? 'true' : 'false'}
+            onClick={() => this.chooseSlash(option)}
+          >
+            {option.label}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  //#endregion
+
+  //#region SETTINGS
+
+  /** The text types a text block may have, when it has a choice. */
+  private textTypesOf(block: TextBlock): string[] {
+    const allowed = this.doc.model.registry.get(block.type)?.text?.types ?? getDefaultRegistry().names();
+    const names = allowed.includes(block.textType) ? allowed.slice() : [block.textType, ...allowed];
+    return names.length > 1 ? names : [];
+  }
+
+  private hasSettings(block: Block): boolean {
+    if (block.kind === 'opaque') return false;
+    return !!Object.keys(this.doc.model.registry.get(block.type)?.attrs ?? {}).length || (block.kind === 'text' && !!this.textTypesOf(block).length);
+  }
+
+  /** The text of a key, which the block types and their attributes give: the host's, the standard one, else the key made a word. */
+  private word(keys: readonly string[], fallback: string): string {
+    return resolveText(keys, [this.labelTable() as LabelTable, STANDARD_LABELS], fallback);
+  }
+
+  private toggleSettings() {
+    if (this.settingsOpen) {
+      this.closeSettings(false);
+      return;
+    }
+    this.menu = undefined;
+    this.settingsOpen = true;
+    this.focusSettings = true;
+  }
+
+  /** Closes the panel; the focus goes back to its button when asked. */
+  private closeSettings(focusButton: boolean) {
+    this.settingsOpen = false;
+    this.settingsErrors = {};
+    if (focusButton && this.selectedId !== undefined) this.focusTarget({ kind: 'button', id: this.selectedId, action: 'settings' });
+  }
+
+  private settleSettings() {
+    if (!this.settingsOpen) return;
+    const panel = this.settingsPanel;
+    if (!panel) return;
+    if (this.focusSettings) {
+      this.focusSettings = false;
+      (panel.querySelector<HTMLElement>('[data-setting]') ?? panel.querySelector<HTMLElement>('button'))?.focus();
+    }
+    this.positionSheet();
+  }
+
+  private get settingsPanel(): HTMLElement | null {
+    return this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__settings');
+  }
+
+  /** The sheet of the settings, at the bottom of the visual viewport, above the docked tools: what a keyboard leaves visible. */
+  private positionSheet() {
+    const panel = this.settingsPanel;
+    if (!panel) return;
+    if (!panel.classList.contains('km-block-builder__settings--sheet')) {
+      for (const property of ['max-height', 'left', 'top', 'bottom', 'width']) panel.style.removeProperty(property);
+      return;
+    }
+    const visual = window.visualViewport;
+    const dock = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar.--docked');
+    const bottom = (visual ? visual.offsetTop + visual.height : window.innerHeight) - (dock?.offsetHeight ?? 0);
+    panel.style.maxHeight = `${Math.round((visual?.height ?? window.innerHeight) * 0.6)}px`;
+    panel.style.left = `${visual?.offsetLeft ?? 0}px`;
+    panel.style.width = `${visual?.width ?? document.documentElement.clientWidth}px`;
+    panel.style.bottom = 'auto';
+    panel.style.top = `${Math.round(bottom - panel.offsetHeight)}px`;
+  }
+
+  private commitSetting(id: string, name: string, spec: AttrSpec, input: string | boolean) {
+    const block = this.placeOf(id)?.block;
+    if (!block || block.kind === 'opaque' || this.isLocked) return;
+    const key = `${id}:${name}`;
+    const read = readSetting(spec, input);
+    let error = read.ok === false ? read.error : undefined;
+    if (read.ok && JSON.stringify(block.attrs[name]) !== JSON.stringify(read.value)) {
+      const changed = this.act({ op: 'setAttrs', id, attrs: { [name]: read.value } }, undefined, undefined, this.both({ kind: 'block', id }));
+      if (!changed) error = 'blockSettingInvalid';
+    }
+    const errors = { ...this.settingsErrors };
+    delete errors[key];
+    if (error) {
+      errors[key] =
+        error === 'blockSettingInvalid' ? this.text('blockSettingInvalid') : this.word([error], error === 'required' ? 'This field is required.' : 'This URL is not allowed.');
+      this.announce(errors[key]);
+    }
+    this.settingsErrors = errors;
+  }
+
+  /** Another text type for a text block: its editor converts the text, asking first when content would be lost. */
+  private async changeTextType(id: string, textType: string, select: HTMLSelectElement) {
+    const block = this.placeOf(id)?.block;
+    const editor = this.editorOf(id);
+    if (!editor || block?.kind !== 'text' || block.textType === textType || this.isLocked || this.converting !== undefined) return;
+    const label = this.blockName(block);
+    let applied = false;
+    this.converting = id;
+    try {
+      await editor.componentOnReady();
+      applied = (await editor.convertTo(textType, { confirm: true })).applied;
+    } catch (error) {
+      console.warn('[km-block-builder] The text type could not be changed.', error);
+    } finally {
+      this.converting = undefined;
+    }
+    if (applied && !this.isLocked) {
+      this.act(
+        { op: 'setText', id, textType, value: editor.value },
+        { kind: 'element', element: select },
+        this.text('blockTransformed', { label, type: this.word([textType], getDefaultRegistry().get(textType)?.label ?? humanize(textType)) }),
+        this.both({ kind: 'block', id }),
+      );
+    } else if (select.isConnected) {
+      select.value = block.textType;
+      this.focusTarget({ kind: 'element', element: select });
+    }
+  }
+
+  private renderSettings() {
+    if (!this.settingsOpen || this.isLocked) return null;
+    const block = this.selectedId === undefined ? undefined : this.placeOf(this.selectedId)?.block;
+    if (!block) return null;
+    const type = block.kind === 'opaque' ? undefined : this.doc.model.registry.get(block.type);
+    const fields = block.kind === 'opaque' ? [] : settingFields(type, block.attrs);
+    const textTypes = block.kind === 'text' ? this.textTypesOf(block) : [];
+    const epoch = this.epoch;
+    return renderSettingsPanel({
+      key: `${this.uid}-${block.id}-${this.epoch}`,
+      layout: this.wide && !this.touch ? 'side' : 'sheet',
+      title: this.text('blockSettingsOf', { label: this.blockName(block) }),
+      closeLabel: this.text('blockSettingsClose'),
+      noneLabel: this.text('blockSettingsNone'),
+      fields: fields.map(field => ({
+        ...field,
+        label: this.word([`${block.type}.${field.name}`, field.name], humanize(field.name)),
+        choiceLabels: field.choices?.map(choice => (choice === null || choice === '' ? '—' : String(choice))),
+        error: this.settingsErrors[`${block.id}:${field.name}`],
+      })),
+      textType:
+        block.kind === 'text' && textTypes.length
+          ? {
+              label: this.text('blockTextType'),
+              value: block.textType,
+              options: textTypes.map(name => ({ value: name, label: this.word([name], getDefaultRegistry().get(name)?.label ?? humanize(name)) })),
+            }
+          : undefined,
+      onCommit: (field: SettingField, input) => {
+        // A field drawn before an undo or a redo may still say it changed as it goes: what it holds is not committed anew.
+        if (epoch === this.epoch) this.commitSetting(block.id, field.name, field.spec, input);
+      },
+      onTextType: (value, select) => void this.changeTextType(block.id, value, select),
+      onClose: () => this.closeSettings(true),
+    });
+  }
+
+  //#endregion
+
+  //#region TOOLS
+
+  /** The editor of the selected text block, for the formatting toolbar. */
+  private settleFormat() {
+    const toolbar = this.hostContainer.querySelector<HTMLKmToolbarElement>(':scope > .km-block-builder__bar > km-toolbar');
+    if (!toolbar) return;
+    const block = this.selectedId === undefined || this.isLocked ? undefined : this.placeOf(this.selectedId)?.block;
+    const editor = block?.kind === 'text' ? (this.editorOf(block.id) ?? undefined) : undefined;
+    // Set on the element, not through the state of the builder: it would draw the lists again, a frame after the selection,
+    // while a block may be dragged.
+    if (toolbar.editor !== editor) toolbar.editor = editor;
+  }
+
+  /** On a touch screen, while the focus is in the builder: the tools are fixed at the bottom of the visual viewport. */
+  private get isDocked(): boolean {
+    return this.touch && this.inSession && !this.isLocked;
+  }
+
+  private settleDock() {
+    this.listenDock(this.isDocked || (this.settingsOpen && (this.touch || !this.wide)));
+    this.positionDock();
+  }
+
+  private observeDock(bar: HTMLElement | null) {
+    this.dockObserver?.disconnect();
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    // Deferred to a frame: placing the tools changes the room below the blocks, which would loop within one.
+    this.dockObserver ??= new ResizeObserver(() => requestAnimationFrame(this.positionTools));
+    this.dockObserver.observe(bar);
+  }
+
+  private listenDock(listen: boolean) {
+    if (listen === this.dockListening) return;
+    this.dockListening = listen;
+    const change = listen ? 'addEventListener' : 'removeEventListener';
+    window.visualViewport?.[change]('resize', this.positionTools);
+    window.visualViewport?.[change]('scroll', this.positionTools);
+    window[change]('resize', this.positionTools);
+    this.observeDock(listen ? this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar') : null);
+  }
+
+  private positionTools = () => {
+    this.positionDock();
+    this.positionSheet();
+  };
+
+  private positionDock() {
+    const bar = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar');
+    if (!bar || !this.isDocked) {
+      this.hostContainer.style.removeProperty('padding-block-end');
+      this.hostContainer.style.removeProperty('--km-block-builder-dock-height');
+      for (const property of ['left', 'top', 'width']) bar?.style.removeProperty(property);
+      return;
+    }
+    const visual = window.visualViewport;
+    const bottom = visual ? visual.offsetTop + visual.height : window.innerHeight;
+    bar.style.left = `${visual?.offsetLeft ?? 0}px`;
+    bar.style.width = `${visual?.width ?? document.documentElement.clientWidth}px`;
+    bar.style.top = `${Math.round(bottom - bar.offsetHeight)}px`;
+    // Room below the last block, so that it can be scrolled above the tools, which the caret is kept above too.
+    this.hostContainer.style.paddingBlockEnd = `${bar.offsetHeight}px`;
+    this.hostContainer.style.setProperty('--km-block-builder-dock-height', `${bar.offsetHeight}px`);
+  }
+
+  private historyKeyDown = (event: KeyboardEvent) => {
+    const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[data-history]'));
+    const next = rovingIndex(event, buttons.indexOf(event.target as HTMLElement), buttons.length, 'row', getComputedStyle(this.hostContainer).direction === 'rtl');
+    if (next === undefined) return;
+    event.preventDefault();
+    buttons[next]?.focus();
+  };
+
+  private renderHistoryButton(direction: 'undo' | 'redo') {
+    const label = this.text(direction === 'undo' ? 'blockUndo' : 'blockRedo');
+    const chord = direction === 'undo' ? 'Mod-z' : 'Mod-Shift-z';
+    const disabled = !(direction === 'undo' ? this.doc.canUndo : this.doc.canRedo);
+    return (
+      <button
+        type="button"
+        class="km-block-builder__button"
+        key={direction}
+        data-history={direction}
+        tabindex={this.historyStop === direction ? '0' : '-1'}
+        title={`${label} (${formatShortcut(chord, this.apple)})`}
+        aria-label={label}
+        aria-keyshortcuts={toAriaKeyShortcut(chord, this.apple) || undefined}
+        aria-disabled={disabled ? 'true' : undefined}
+        onFocus={() => (this.historyStop = direction)}
+        onClick={event => {
+          // Used with the keyboard, the button keeps the focus; a pointer takes the focus to the block concerned.
+          const focused = (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement;
+          this.travel(direction, focused === event.currentTarget ? 'keep' : 'move');
+        }}
+      >
+        {this.renderIcon(direction)}
+      </button>
+    );
+  }
+
+  /** The tools of the builder: its history, the formatting toolbar of the selected block; on a touch screen, the block toolbar too. */
+  private renderBar() {
+    if (this.isLocked) return null;
+    const place = this.touch && this.selectedId !== undefined ? this.placeOf(this.selectedId) : undefined;
+    const siblings = place ? (place.parent ? place.parent.children : this.doc.tree.blocks) : [];
+    return (
+      <div
+        class={{ 'km-block-builder__bar': true, '--docked': this.isDocked }}
+        key="bar"
+        // A press on a tool keeps the focus, and the selection, where it is.
+        onMouseDown={(event: MouseEvent) => event.preventDefault()}
+        // What a tool does is a change of the history of its own, not more of the typing before it.
+        onPointerDown={() => this.doc.seal()}
+        onKeyDown={() => this.doc.seal()}
+      >
+        {place && this.renderToolbar(place.block, place.parent, place.index, siblings.length)}
+        <div class="km-block-builder__history" key="history" role="toolbar" aria-label={this.text('blockHistory')} onKeyDown={this.historyKeyDown}>
+          {this.renderHistoryButton('undo')}
+          {this.renderHistoryButton('redo')}
+        </div>
+        <km-toolbar class="km-block-builder__format" key="format" labels={this.labels}></km-toolbar>
+      </div>
+    );
+  }
+
+  //#endregion
+
   //#region RENDER
 
   private renderIcon(name: string) {
@@ -1159,7 +1998,7 @@ export class KmBlockBuilder {
   }
 
   /** A button of the block toolbar (a roving tabindex: one of them is in the Tab order). */
-  private renderButton(action: string, label: string, icon: string, disabled: boolean, onClick: () => void, menuOwner?: string) {
+  private renderButton(action: string, label: string, icon: string, disabled: boolean, onClick: () => void, menuOwner?: string, chevron = 'angle-down') {
     return (
       <button
         type="button"
@@ -1179,7 +2018,7 @@ export class KmBlockBuilder {
         }}
       >
         {this.renderIcon(icon)}
-        {menuOwner && this.renderIcon('angle-down')}
+        {menuOwner && this.renderIcon(chevron)}
       </button>
     );
   }
@@ -1189,8 +2028,8 @@ export class KmBlockBuilder {
     if (!target.classList.contains('km-block-builder__button')) return;
     const toolbar = event.currentTarget as HTMLElement;
     const buttons = Array.from(toolbar.querySelectorAll<HTMLElement>('.km-block-builder__button'));
-    const id = this.blockOf(toolbar);
-    if (event.key === 'Escape' && id !== undefined) {
+    const id = toolbar.getAttribute('data-block');
+    if (event.key === 'Escape' && id !== null) {
       event.preventDefault();
       event.stopPropagation();
       this.focusTarget({ kind: 'block', id });
@@ -1218,25 +2057,44 @@ export class KmBlockBuilder {
     const parentId = parent?.id ?? null;
     const targets = this.doc.model.moveTargets(this.doc.tree, id);
     const options = block.kind === 'opaque' ? [] : transformOptions(this.doc.model, this.doc.tree, id);
-    const menuButton = (action: string, labelKey: BlockBuilderLabelKey, icon: string, disabled: boolean, entries: () => MenuEntry[]) => {
+    const menuButton = (action: string, labelKey: BlockBuilderLabelKey, icon: string, disabled: boolean, entries: () => MenuEntry[], chevron?: string) => {
       const owner = `${action}:${id}`;
       const label = this.text(labelKey);
       return (
         <div class="km-block-builder__menu-wrapper" key={`${action}-wrapper`}>
-          {this.renderButton(action, label, icon, disabled, () => this.openMenu(owner, label, entries()), owner)}
+          {this.renderButton(action, label, icon, disabled, () => this.openMenu(owner, label, entries()), owner, chevron)}
           {this.renderMenu(owner)}
         </div>
       );
     };
     return (
-      <div class="km-block-builder__toolbar" key="toolbar" role="toolbar" aria-label={this.text('blockToolbar')} onKeyDown={this.toolbarKeyDown}>
+      <div class="km-block-builder__toolbar" key="toolbar" data-block={id} role="toolbar" aria-label={this.text('blockToolbar')} onKeyDown={this.toolbarKeyDown}>
         {this.renderButton('moveUp', this.text('blockMoveUp'), 'angle-up', index === 0, () => this.moveBy(id, -1))}
         {this.renderButton('moveDown', this.text('blockMoveDown'), 'angle-down', index === count - 1, () => this.moveBy(id, 1))}
         {menuButton('moveTo', 'blockMoveTo', 'right-big', !targets.length, () => this.moveEntries(id))}
         {block.kind !== 'opaque' && menuButton('transform', 'blockTransform', 'arrows-cw', !options.length, () => this.transformEntries(id, options))}
         {this.renderButton('duplicate', this.text('blockDuplicate'), 'docs', false, () => this.duplicate(id))}
         {this.renderButton('delete', this.text('blockDelete'), 'trash', false, () => this.remove(id))}
+        {menuButton('insertBefore', 'blockInsertPrevious', 'plus', false, () => this.insertEntries(parentId, index), 'angle-up')}
         {menuButton('insertAfter', 'blockInsertAfter', 'plus', false, () => this.insertEntries(parentId, index + 1))}
+        <button
+          type="button"
+          class="km-block-builder__button"
+          key="settings"
+          data-action="settings"
+          tabindex={(this.toolbarStop ?? 'moveUp') === 'settings' ? '0' : '-1'}
+          title={this.text('blockSettings')}
+          aria-label={this.text('blockSettings')}
+          aria-haspopup="dialog"
+          aria-expanded={this.settingsOpen ? 'true' : 'false'}
+          aria-disabled={this.hasSettings(block) || this.settingsOpen ? undefined : 'true'}
+          onFocus={() => (this.toolbarStop = 'settings')}
+          onClick={() => {
+            if (this.hasSettings(block) || this.settingsOpen) this.toggleSettings();
+          }}
+        >
+          {this.renderIcon('sliders')}
+        </button>
       </div>
     );
   }
@@ -1254,7 +2112,7 @@ export class KmBlockBuilder {
   private renderBody(block: Block, label: string): BlockRenderResult | BlockRenderResult[] {
     switch (block.kind) {
       case 'text':
-        return (
+        return [
           <km-editor
             key="editor"
             class="km-block-builder__editor"
@@ -1264,8 +2122,11 @@ export class KmBlockBuilder {
             readonly={!!this.readonly}
             disabled={this.isDisabled}
             labels={this.labels}
-          ></km-editor>
-        );
+            // The history is the builder's: the toolbars of the editor have no undo and redo of their own.
+            data-km-history="host"
+          ></km-editor>,
+          this.renderSlash(block),
+        ];
       case 'leaf':
         return (
           blockRenderer(block.type)?.leaf?.(this.renderContext(block, label)) ?? (
@@ -1336,7 +2197,7 @@ export class KmBlockBuilder {
           </div>
         )}
         {!locked && <span class="km-block-builder__handle" key="handle" data-sortable-handle aria-hidden="true" title={this.text('blockHandle')}></span>}
-        {selected && !locked && this.renderToolbar(block, parent, index, count)}
+        {selected && !locked && !this.touch && this.renderToolbar(block, parent, index, count)}
         <div class="km-block-builder__body" key="body">
           {this.renderBody(block, label)}
         </div>
@@ -1378,13 +2239,17 @@ export class KmBlockBuilder {
           '--readonly': !!this.readonly && !isDisabled,
           '--empty': !tree.blocks.length,
           '--invalid': this.isValidityShown && !!this.required && !isDisabled && !this.readonly && this.doc.isEmpty,
+          '--touch': this.touch,
+          '--settings-side': this.settingsOpen && !this.isLocked && this.selectedId !== undefined && this.wide && !this.touch,
         }}
       >
+        {this.renderBar()}
         {this.renderList(null, tree.blocks)}
         <div class="km-block-builder__status" key="status" aria-live="polite" aria-atomic="true">
           {this.announcement}
         </div>
         {this.renderConfirm()}
+        {this.renderSettings()}
       </Host>
     );
   }

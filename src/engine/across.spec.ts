@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import type { TextType } from '../core';
+import { html } from '../types/html';
+import { markdown } from '../types/markdown';
+import { plain } from '../types/plain';
+import { rtf } from '../types/rtf';
+import { screenplay } from '../types/screenplay';
+import { EditorEngine } from './editor';
+
+// What the block builder asks of an editor (`caretContext`, `joinWith`, `restore`): whether Enter and Backspace at the ends of
+// its text are its own, or the host's, and how two texts become one without rewriting either.
+
+const END = Number.MAX_SAFE_INTEGER;
+
+const context = (type: TextType, value: string, position = END) => {
+  const engine = new EditorEngine({ textType: type, value });
+  engine.restore(undefined, { anchor: position, head: position });
+  return engine.caretContext();
+};
+
+describe('Enter at the end of a text: the host’s when the type does nothing with it', () => {
+  it.each([
+    ['plain', plain, 'One'],
+    ['plain, the last of several lines', plain, 'One\nTwo'],
+    ['plain, empty', plain, ''],
+    ['markdown, a paragraph', markdown, 'One **two**'],
+    ['markdown, a heading', markdown, '# Title'],
+    ['markdown, after a list', markdown, '- a\n\nAfter'],
+    ['HTML, a paragraph', html, '<p>One</p>'],
+    ['RTF, a paragraph', rtf, '{\\rtf1\\ansi One}'],
+  ])('%s', (_label, type, value) => {
+    expect(context(type, value).atFreeEnd).toBe(true);
+  });
+
+  it.each([
+    ['a screenplay, where Enter goes to the next element', screenplay, 'INT. ROOM - DAY'],
+    ['an empty screenplay', screenplay, ''],
+    ['a markdown list item', markdown, '- one'],
+    ['a markdown numbered list', markdown, '1. one'],
+    ['a markdown quote', markdown, '> said'],
+    ['a markdown code block', markdown, '```\ncode\n```'],
+    ['an HTML list', html, '<ul><li><p>a</p></li></ul>'],
+    ['a markdown fence being typed', markdown, '\\`\\`\\`js'],
+  ])('not in %s', (label, type, value) => {
+    // The fence is typed, not read: written escaped, it is the text ```js.
+    if (label.includes('fence')) expect(new EditorEngine({ textType: type, value }).getDocument()).toMatchObject({ content: [{ content: [{ text: '```js' }] }] });
+    expect(context(type, value).atFreeEnd).toBe(false);
+  });
+
+  it('not before the end, nor with a selection', () => {
+    expect(context(plain, 'One\nTwo', 2).atFreeEnd).toBe(false);
+    const engine = new EditorEngine({ textType: plain, value: 'One' });
+    engine.restore(undefined, { anchor: 1, head: 4 });
+    expect([engine.caretContext().atFreeEnd, engine.caretContext().atFreeStart]).toEqual([false, false]);
+  });
+});
+
+describe('Backspace at the start of a text', () => {
+  it('is the host’s in a paragraph at the start', () => {
+    expect(context(plain, 'One', 1).atFreeStart).toBe(true);
+    expect(context(markdown, 'One\n\nTwo', 1).atFreeStart).toBe(true);
+    expect(context(plain, '', 1)).toMatchObject({ atFreeStart: true, empty: true });
+  });
+
+  it('is the editor’s elsewhere: inside the text, in a list, in a screenplay line that has a flow', () => {
+    expect(context(plain, 'One', 2).atFreeStart).toBe(false);
+    expect(context(plain, 'One\nTwo', 6).atFreeStart).toBe(false);
+    expect(context(markdown, '- a', 3).atFreeStart).toBe(false);
+  });
+});
+
+describe('the line that a "/" menu reads', () => {
+  it('is the text of a content that is one plain paragraph', () => {
+    expect(context(plain, '/head').line).toBe('/head');
+    expect(context(markdown, '/').line).toBe('/');
+    expect(context(plain, '/a\nb').line).toBeUndefined();
+    expect(context(markdown, '# /').line).toBeUndefined();
+    expect(context(markdown, '/ **a**').line).toBe('/ a');
+  });
+});
+
+describe('two texts joined into one', () => {
+  const join = (type: TextType, first: string, second: string) => new EditorEngine({ textType: type, value: first }).joinWith(second);
+  /** The joined value, with `|` where the caret goes. */
+  const joined = (type: TextType, first: string, second: string) => {
+    const result = join(type, first, second);
+    if (!result) return undefined;
+    const engine = new EditorEngine({ textType: type, value: result.value });
+    engine.restore(undefined, result.selection);
+    return { value: result.value, before: engine.textBeforeSelection().head };
+  };
+
+  it('plain: the last line and the first one become one, both strings verbatim', () => {
+    expect(joined(plain, 'One', 'Two')).toEqual({ value: 'OneTwo', before: 'One' });
+    expect(join(plain, 'a\nb', 'c\nd')?.value).toBe('a\nbc\nd');
+  });
+
+  it('markdown: the paragraphs become one where the strings put end to end read so', () => {
+    expect(join(markdown, 'One **two**', 'three')?.value).toBe('One **two**three');
+    expect(join(markdown, 'A *b*', ' and `c`')?.value).toBeDefined();
+  });
+
+  it('markdown: blocks that cannot become one stay two, with the fewest line ends that keep them', () => {
+    expect(join(markdown, '# Title', '- a')?.value).toBe('# Title\n- a');
+    expect(join(markdown, 'Text', '```\ncode\n```')?.value).toBe('Text\n```\ncode\n```');
+  });
+
+  it('keeps each string as it is, whatever its writing', () => {
+    const result = join(markdown, 'Some __bold__', '\nand * a star');
+    expect(result?.value.startsWith('Some __bold__')).toBe(true);
+    expect(result?.value.endsWith('and * a star')).toBe(true);
+  });
+
+  it('HTML: the paragraphs stay two, the strings end to end', () => {
+    expect(join(html, '<p>One</p>', '<p>Two</p>')?.value).toMatch(/^<p>One<\/p>\n*<p>Two<\/p>$/);
+  });
+
+  it('with an empty text, the other one', () => {
+    expect(join(plain, '', 'Two')).toMatchObject({ value: 'Two' });
+    expect(join(plain, 'One', '')).toMatchObject({ value: 'One' });
+    expect(joined(markdown, 'One', '')).toEqual({ value: 'One', before: 'One' });
+  });
+
+  it('none when a source that reads as nothing would be left out', () => {
+    expect(join(html, '<!-- a note -->', '<p>body</p>')).toBeUndefined();
+    expect(join(html, '<p>body</p>', '<!-- a note -->')).toBeUndefined();
+  });
+
+  it('none for RTF, whose value is one document', () => {
+    expect(join(rtf, '{\\rtf1\\ansi One}', '{\\rtf1\\ansi Two}')).toBeUndefined();
+  });
+});
+
+describe('restore', () => {
+  it('puts a value and a selection back, kept within the content', () => {
+    const changes: string[] = [];
+    const engine = new EditorEngine({ textType: markdown, value: 'abc', onChange: change => changes.push(`${change.origin},${change.emit}`) });
+    engine.restore('a __b__', { anchor: 2, head: 999 });
+    expect(engine.getValue()).toBe('a __b__');
+    expect(engine.selection).toEqual({ anchor: 2, head: 4 });
+    // A change of code, which the host does not hear of.
+    expect(changes).toEqual(['api,false']);
+  });
+});
+
+describe('the history of a host', () => {
+  it('a command is a step of its own', () => {
+    const engine = new EditorEngine({ textType: markdown, value: 'abc' });
+    expect(engine.isStepChange).toBe(false);
+    engine.exec('bullet-list');
+    expect(engine.isStepChange).toBe(true);
+  });
+
+  it('takes the place of the editor’s own', () => {
+    let hosted = false;
+    const engine = new EditorEngine({ textType: markdown, value: 'abc', hostHistory: () => hosted });
+    engine.exec('bullet-list');
+    hosted = true;
+    expect([engine.canExec('undo'), engine.undo(), engine.getValue()]).toEqual([false, false, '- abc']);
+    hosted = false;
+    expect([engine.undo(), engine.getValue()]).toEqual([true, 'abc']);
+  });
+});

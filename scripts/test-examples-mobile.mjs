@@ -10,6 +10,9 @@
 // (the same variable as the browser tests of vitest.config.mts).
 // KM_IPHONE_BROWSER=chromium: the iPhone in Chromium too, on a machine without the WebKit of `npx playwright install webkit`.
 //
+// The plain HTML example has a second page, blocks.html, with the block builder: on the phones, the tools docked at the bottom
+// while the focus is in it, touch targets, no sideways scroll, "/" and "+" by touch, and undo.
+//
 // All the examples have the same page: km-editor#message in a form, #bound (the value of kmInput), #submitted (the form data
 // after a submit) and #theme-toggle. The Angular one has a second editor, #reactive, in a FormControl (#reactive-value).
 
@@ -206,3 +209,78 @@ for (const name of names) {
     }
   });
 }
+
+describe('example html: the block builder', () => {
+  if (!names.includes('html')) return;
+  const directory = join(root, examples.html);
+  let served;
+  before(async () => {
+    assert.ok(existsSync(join(directory, 'blocks.html')), `${directory} has no blocks.html: run \`npm run examples\` first`);
+    served = await serve(directory);
+  });
+  after(() => served?.server.close());
+
+  for (const deviceName of phones) {
+    describe(`${deviceName} (${engineOf(deviceName)})`, () => {
+      let context;
+      let page;
+      const problems = [];
+      before(async () => {
+        const browser = await browserOf(engineOf(deviceName));
+        context = await browser.newContext({ ...devices[deviceName] });
+        page = await context.newPage();
+        page.on('pageerror', error => problems.push(`pageerror: ${error.message}`));
+        page.on('console', message => message.type() === 'error' && problems.push(`console.error: ${message.text()}`));
+        page.on('requestfailed', request => problems.push(`requestfailed: ${request.url()}`));
+        await page.goto(`${served.url}blocks.html`);
+        await page.waitForFunction(() => document.querySelectorAll('#page .km-editor__content').length === 2);
+      });
+      after(async () => {
+        await context?.close();
+      });
+
+      const editables = () => page.locator('#page .km-editor__content');
+      const dock = () => page.locator('#page .km-block-builder__bar.--docked');
+      const noSidewaysScroll = async () => {
+        const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+        assert.ok(scroll <= client, `the page scrolls sideways: ${scroll} for ${client}`);
+      };
+
+      it('docks its tools at the bottom once a block has the focus, with targets of at least 44 x 44 px', async () => {
+        assert.equal(await dock().count(), 0);
+        await editables().first().tap();
+        await dock().waitFor();
+        await page.locator('#page km-toolbar [data-command="bold"]').waitFor();
+        const sizes = await page.locator('#page .km-block-builder__bar button, #page .km-block-builder__inserter button, #page .km-block-builder__handle').evaluateAll(buttons =>
+          buttons
+            .map(button => {
+              const { width, height } = button.getBoundingClientRect();
+              return { label: button.getAttribute('aria-label') ?? button.textContent?.trim(), width, height };
+            })
+            .filter(({ width }) => width > 0),
+        );
+        assert.ok(sizes.length > 8, 'the tools have buttons');
+        for (const { label, width, height } of sizes) assert.ok(width >= 44 - 0.01 && height >= 44 - 0.01, `button "${label}" is ${width} x ${height}`);
+        const bottom = await dock().evaluate(element => window.visualViewport.offsetTop + window.visualViewport.height - element.getBoundingClientRect().bottom);
+        assert.ok(Math.abs(bottom) < 2, `the tools are ${bottom} px from the bottom of the visual viewport`);
+        await noSidewaysScroll();
+      });
+
+      it('adds a block with "+" and with "/", and undoes by touch', async () => {
+        await page.locator('#page > .km-block-builder__inserter button').tap();
+        await page.locator('#page [role="menuitem"]', { hasText: 'Paragraph' }).tap();
+        await page.waitForFunction(() => document.querySelectorAll('#page .km-editor__content').length === 3);
+        await page.keyboard.type('/sep');
+        await page.locator('#page [role="option"]', { hasText: 'Separator' }).tap();
+        await page.waitForFunction(() => document.querySelector('#bound')?.textContent?.includes('km:separator'));
+        await noSidewaysScroll();
+        await page.locator('#page [data-history="undo"]').tap();
+        await page.waitForFunction(() => !document.querySelector('#bound')?.textContent?.includes('km:separator'));
+      });
+
+      it('has no error in the console', () => {
+        assert.deepEqual(problems, []);
+      });
+    });
+  }
+});

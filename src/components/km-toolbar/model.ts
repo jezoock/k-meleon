@@ -55,6 +55,8 @@ export interface BuildOptions {
   labels: readonly (LabelTable | undefined)[];
   /** Whether `Mod` is the Command key. */
   apple: boolean;
+  /** Commands whose buttons are left out (undo and redo, where the component around the editor has its own). */
+  omit?: ReadonlySet<CommandId>;
   /** Called once per unknown command (the default logs a `console.warn`). */
   warn?: (command: CommandId, type: string) => void;
 }
@@ -85,7 +87,7 @@ export const commandsOf = (items: readonly ToolbarItemModel[]): CommandId[] => {
 };
 
 /** The items of the toolbar of a text type, ready to draw; the text of a label, icon and shortcut resolved. */
-export const buildToolbar = (spec: ToolbarSpec, { labels, apple, warn = warnUnknownCommand }: BuildOptions): ToolbarItemModel[] => {
+export const buildToolbar = (spec: ToolbarSpec, { labels, apple, omit, warn = warnUnknownCommand }: BuildOptions): ToolbarItemModel[] => {
   // Keys come from what the item is, not where it is: the tab stop survives a rebuild (a change of text type) that keeps the command.
   const used = new Map<string, number>();
   const uniqueKey = (base: string) => {
@@ -96,6 +98,7 @@ export const buildToolbar = (spec: ToolbarSpec, { labels, apple, warn = warnUnkn
   const text = (keys: readonly (LabelKey | undefined)[], fallback: string) => resolveText(keys, labels, fallback);
 
   const button = (item: ToolbarButton): ToolbarButtonModel | undefined => {
+    if (omit?.has(item.command)) return undefined;
     const command = spec.commands[item.command];
     if (!command) {
       warn(item.command, spec.type);

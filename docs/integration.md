@@ -109,6 +109,8 @@ builder.value = stored; // given back verbatim until the user changes something
 builder.addEventListener('kmInput', event => save(event.detail.value));
 ```
 
+It brings its own tools: one undo history for the whole page (`undo()`, `redo()`, `canUndo`, `canRedo`, `kmHistoryChange`, Mod-z and the buttons above the blocks), "/" to choose a block in an empty one, Enter and Backspace across blocks, a settings panel for the selected block, one formatting toolbar (no `<km-toolbar>` to add), and a layout for phones that docks the tools above the keyboard. Keep `<meta name="viewport" content="width=device-width, initial-scale=1">` on the page, as for the editor. An editor of the page outside the builder is not concerned.
+
 It uses `ds-sortable` of dot-stash, which the lazy build defines with it and `defineCustomElement()` of `k-meleon/components/km-block-builder.js` defines too. Its texts come from `labels` (`k-meleon/labels/fr` has them in French). See [the readme of km-block-builder](../src/components/km-block-builder/readme.md).
 
 ## Events and properties
