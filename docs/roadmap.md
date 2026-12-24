@@ -22,7 +22,7 @@ Le plan de k-meleon, découpé en tâches : une tâche, une branche, une pull re
 | D7  | Langue              | Code et README en anglais ; feuille de route en français                                                                             |
 | D8  | Git                 | Une branche `claude/km-XX-<sujet>` par tâche, une pull request, fusion en un commit (squash) quand la CI est verte et la revue faite |
 
-Les versions : 0.1.0 pour V1 (texte simple et Markdown), 0.2.0 pour V2 (script), 0.3.0 pour V3, 0.4.0 pour V4 ; 1.0.0 quand l'API est figée.
+Les versions : 0.1.0 pour V1 (texte simple et Markdown), 0.2.0 pour V2 (script), 0.3.0 pour les types HTML et RTF, 0.4.0 pour V3, 0.5.0 pour V4 ; 1.0.0 quand l'API est figée.
 
 ## Déroulé d'une tâche
 
@@ -82,6 +82,7 @@ Tâches reprises de la section « En attente ».
 | ----- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`)                     | fait ([#28](https://github.com/jezoock/k-meleon/pull/28)) |
 | KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode ; presse-papiers RTF | fait ([#29](https://github.com/jezoock/k-meleon/pull/29)) |
+| KM-36 | Release 0.3.0 (types HTML et RTF) ; installation des navigateurs bornée dans la CI                                               | fait ([#30](https://github.com/jezoock/k-meleon/pull/30)) |
 
 ## En attente
 
@@ -100,7 +101,7 @@ Mises en attente le 21 décembre 2026, pour se concentrer sur le script et l'exi
 | KM-32 | `<km-block-builder>` : insertion « + » et « / », réordonnancement, barre d'outils de bloc, panneau de réglages, historique global                           | k-meleon  |        |
 | KM-33 | Blocs de base : paragraphe, titre, liste, citation, image (téléversement fourni par l'hôte), code, séparateur, colonnes                                     | k-meleon  |        |
 | KM-34 | `registerBlockType()` public, guide et exemple                                                                                                              | k-meleon  |        |
-| KM-35 | Release V3 (0.3.0)                                                                                                                                          | k-meleon  |        |
+| KM-35 | Release V3 (0.4.0)                                                                                                                                          | k-meleon  |        |
 
 ## V4 — Autocomplétion sur données liées
 
@@ -109,4 +110,4 @@ Mises en attente le 21 décembre 2026, pour se concentrer sur le script et l'exi
 | KM-40 | Moteur d'autocomplétion : sources synchrones ou asynchrones (annulation, délai, cache), déclencheurs (`@`, `#`, `[[`, expression), insertion en texte ou en entité liée (`[@Léa](user:42)`, `data-id`) |        |
 | KM-41 | Liste de suggestions au curseur : motif combobox ARIA, clavier, tactile, placement sur mobile                                                                                                          |        |
 | KM-42 | Sources fournies (liste statique, JSON distant, données du document : personnages d'un scénario…), intégration au block builder                                                                        |        |
-| KM-43 | Release V4 (0.4.0)                                                                                                                                                                                     |        |
+| KM-43 | Release V4 (0.5.0)                                                                                                                                                                                     |        |
