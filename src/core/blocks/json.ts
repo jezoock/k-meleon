@@ -118,13 +118,13 @@ const sourceOf = (reading: JsonReading, entry: Record<string, unknown>, depth: n
 /** An entry that cannot be a block: an opaque block of its source, when that reads back as one where it is; else dropped. */
 const opaqueEntry = (reading: JsonReading, entry: Record<string, unknown>, parent: BlockType | null, depth: number): Block[] => {
   const block = opaqueBlock(newBlockId(), entry.type as string, sourceOf(reading, entry, depth));
-  if (isOpaqueThere(reading, block.source, parent)) return [block];
+  if (isOpaqueThere(reading, block.source, parent, depth)) return [block];
   reading.report('block', entry.type as string);
   return [];
 };
 
-const isOpaqueThere = (reading: JsonReading, source: string, parent: BlockType | null): boolean => {
-  const read = parseBlocks(reading, source, parent);
+const isOpaqueThere = (reading: JsonReading, source: string, parent: BlockType | null, depth: number): boolean => {
+  const read = parseBlocks(reading, source, parent, depth);
   return read.length === 1 && read[0].kind === 'opaque' && read[0].source === source;
 };
 

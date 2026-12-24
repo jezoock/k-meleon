@@ -74,7 +74,7 @@ export const createBlockModel = (options: BlockModelOptions = {}): BlockModel =>
     serialize: tree => serializeTree(registry, tree),
     toJSON: tree => treeToJson(registry, tree),
     fromJSON: json => treeFromJson(context, json),
-    createBlock: (type, init) => createBlock(registry, type, init, (block, parent) => staysOpaque(context, block, parent)),
+    createBlock: (type, init) => createBlock(registry, type, init, (block, parent, depth) => staysOpaque(context, block, parent, depth)),
     apply: (tree, operations) => applyOperations(context, tree, operations),
     moveTargets: (tree, id) => moveTargets(context, tree, id),
     convert: (block, type) => convertBlock(context, block, type),

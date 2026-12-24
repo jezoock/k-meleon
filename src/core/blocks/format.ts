@@ -322,8 +322,8 @@ const trimOutside = (text: string): string => {
   return text.slice(start, end);
 };
 
-/** A block of the first pass, read with its type in a parent. */
-const buildBlock = (reading: Reading, raw: RawBlock, parent: BlockType | null): Block => {
+/** A block of the first pass, read with its type in a parent, at a depth (1: the top level). */
+const buildBlock = (reading: Reading, raw: RawBlock, parent: BlockType | null, depth: number): Block => {
   const { source, registry } = reading;
   const opaque = () => opaqueBlock(newBlockId(), raw.name, source.slice(raw.start, raw.end) + (raw.closed ? '' : `\n${closing(raw.name)}`));
   const type = registry.get(raw.name);
@@ -339,7 +339,9 @@ const buildBlock = (reading: Reading, raw: RawBlock, parent: BlockType | null): 
       block = textBlock(newBlockId(), type.name, attrs, textType as string, raw.selfClosing ? '' : unescapeContent(unframe(inner())));
       break;
     case 'container':
-      block = containerBlock(newBlockId(), type.name, attrs, raw.selfClosing ? [] : buildChildren(reading, raw, type));
+      // Its children would be deeper than blocks nest: the first pass read them as text, which stays its own.
+      if (depth >= MAX_DEPTH && !raw.selfClosing && (raw.children.length || hasContent(inner()))) return opaque();
+      block = containerBlock(newBlockId(), type.name, attrs, raw.selfClosing ? [] : buildChildren(reading, raw, type, depth + 1));
       break;
     default:
       if (!raw.selfClosing && (raw.children.length || hasContent(inner()))) return opaque();
@@ -349,8 +351,8 @@ const buildBlock = (reading: Reading, raw: RawBlock, parent: BlockType | null): 
   return block;
 };
 
-/** The children of a block of the first pass (or of its root), read in it: its blocks, and the text between them. */
-const buildChildren = (reading: Reading, raw: RawBlock, parent: BlockType | null): Block[] => {
+/** The children of a block of the first pass (or of its root), read in it at their depth: its blocks, and the text between them. */
+const buildChildren = (reading: Reading, raw: RawBlock, parent: BlockType | null, depth: number): Block[] => {
   const blocks: Block[] = [];
   let position = raw.innerStart;
   const outside = (end: number) => {
@@ -359,7 +361,7 @@ const buildChildren = (reading: Reading, raw: RawBlock, parent: BlockType | null
   };
   for (const child of raw.children) {
     outside(child.start);
-    blocks.push(buildBlock(reading, child, parent));
+    blocks.push(buildBlock(reading, child, parent, depth));
     position = child.end;
   }
   outside(raw.innerEnd);
@@ -375,12 +377,12 @@ export const parseBlocks = (context: FormatContext, value: string, parent: Block
   const root = readDelimiters(source, MAX_DEPTH - depth + 1);
   const reading: Reading = { ...context, source, report };
   if (!root.children.length) return hasContent(source) ? [textOutside(reading, source, parent)] : [];
-  return buildChildren(reading, root, parent);
+  return buildChildren(reading, root, parent, depth);
 };
 
-/** Whether an opaque block reads as the same opaque block in a parent: it can be there, and written back as it is. */
-export const staysOpaque = (context: FormatContext, block: OpaqueBlock, parent: BlockType | null): boolean => {
+/** Whether an opaque block reads as the same opaque block in a parent, at a depth: it can be there, and written back as it is. */
+export const staysOpaque = (context: FormatContext, block: OpaqueBlock, parent: BlockType | null, depth: number): boolean => {
   if (typeof block.source !== 'string' || !block.source.startsWith('<!--')) return false;
-  const read = parseBlocks(context, block.source, parent);
+  const read = parseBlocks(context, block.source, parent, depth);
   return read.length === 1 && read[0].kind === 'opaque' && read[0].source === block.source;
 };

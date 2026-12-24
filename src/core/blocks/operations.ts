@@ -81,7 +81,7 @@ const isIndex = (index: unknown, max: number): index is number => Number.isInteg
 const placementProblem = (context: FormatContext, block: Block, parent: Parent, stays: StaysOpaque): BlockError | undefined => {
   if (parent.path.length + heightOf(block) > MAX_DEPTH) return error('too-deep', `Blocks nest at most ${MAX_DEPTH} levels deep.`);
   if (block.kind === 'opaque')
-    return stays(block, parent.type)
+    return stays(block, parent.type, parent.path.length + 1)
       ? undefined
       : error('opaque', `The block "${block.id}" (${block.type}) cannot be edited, and would not read the same there: it can move within its container only.`);
   const type = context.registry.get(block.type);
@@ -90,7 +90,7 @@ const placementProblem = (context: FormatContext, block: Block, parent: Parent, 
 };
 
 const applyOne = (context: FormatContext, tree: BlockTree, operation: BlockOperation): Step => {
-  const stays: StaysOpaque = (block, parent) => staysOpaque(context, block, parent);
+  const stays: StaysOpaque = (block, parent, depth) => staysOpaque(context, block, parent, depth);
   if (!isPlainObject(operation)) return fail('bad-operation', 'An operation is an object: { op, ... }.');
   const op = operation as BlockOperation;
   switch (op.op) {
@@ -253,7 +253,7 @@ export const moveTargets = (context: FormatContext, tree: BlockTree, id: string)
   if (!found) return [];
   const from = parentOf(context, tree, found.parent?.id ?? null);
   if (isError(from) || canLose(from)) return [];
-  const stays: StaysOpaque = (block, parent) => staysOpaque(context, block, parent);
+  const stays: StaysOpaque = (block, parent, depth) => staysOpaque(context, block, parent, depth);
   const candidates: (string | null)[] = [null];
   walkBlocks(tree.blocks, block => block.kind === 'container' && candidates.push(block.id));
   return candidates.filter(candidate => {
@@ -300,7 +300,7 @@ export const convertBlock = (context: FormatContext, block: Block, name: string)
     if (block.children.length < min || block.children.length > max) return fail('incompatible', `A block "${name}" holds ${min} to ${max} blocks.`);
     const target: Parent = { block: null, type, path: [], children: block.children };
     for (const child of block.children) {
-      const problem = placementProblem(context, child, target, (opaque, parent) => staysOpaque(context, opaque, parent));
+      const problem = placementProblem(context, child, target, (opaque, parent, depth) => staysOpaque(context, opaque, parent, depth));
       if (problem) return fail('incompatible', `A block "${name}" cannot hold the block "${child.id}" (${child.type}).`);
     }
     return { ok: true, block: containerBlock(block.id, name, frozen, block.children), losses };

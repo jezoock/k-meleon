@@ -166,8 +166,8 @@ export const withNewIds = (block: Block): Block => {
   }
 };
 
-/** Whether an opaque block stays one, read again in a parent: given by the string format (format.ts), which reads it. */
-export type StaysOpaque = (block: OpaqueBlock, parent: BlockType | null) => boolean;
+/** Whether an opaque block stays one, read again in a parent at a depth: given by the string format (format.ts), which reads it. */
+export type StaysOpaque = (block: OpaqueBlock, parent: BlockType | null, depth: number) => boolean;
 
 /** Why the attributes of a block are not those of its type (every attribute declared, each value allowed), or `undefined`. */
 const attrsProblem = (type: BlockType, attrs: unknown): string | undefined => {
@@ -206,7 +206,7 @@ export const blockProblem = (
     if (level > MAX_DEPTH) return error('too-deep', `Blocks nest at most ${MAX_DEPTH} levels deep.`);
     if (item.kind === 'opaque') {
       if (typeof item.source !== 'string') return error('bad-block', `The opaque block "${item.id}" has no source.`);
-      if (!staysOpaque(item as unknown as OpaqueBlock, container))
+      if (!staysOpaque(item as unknown as OpaqueBlock, container, level))
         return error('opaque', `The block "${item.id}" (${item.type}) cannot be edited, and would not read the same here: it can move within its container only.`);
       continue;
     }
