@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `infoRest` on `fence` rules of the declarative syntax: the info string split in two attributes, its first word (`info`) and the rest (KM-37, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
+- `format: 'line'` on attributes: one line of at most 1,024 characters, without control characters (KM-37, [ADR 0003](docs/adr/0003-text-type-contract.md) amendments).
+
+### Changed
+
+- The `codeBlock` of the Markdown type has an `info` attribute, so its documents (`getDocument()`) have `info: null` where a fence has no more than its language. A type made from `markdown` that replaces `codeBlock` must declare `info`, or change the fence rule. Converting a code block that has one to a type without it reports the loss `codeBlock.info` (KM-37).
+- The rich view and the HTML of a copy carry the rest of an info string in `data-km-info` on the `<pre>`, which pasted HTML may set (KM-37).
+
+### Fixed
+
+- Markdown keeps the whole info string of a code fence when a value is edited (` ```js title="a" `, `~~~ {.haskell}`, non-ASCII text); the language stays one token. It writes a `~~~` fence when the info string holds a backtick (KM-37).
+
 ## [0.3.0] - 2026-12-24
 
 The HTML and RTF text types complete the types of the first plan. Both are built in and safe by construction: HTML keeps an allow-list of elements and attributes, and RTF reads what word processors write and writes RTF that they open with the same structure, with its own clipboard format. The language of a code block is now one token in every type, which changes what Markdown keeps of a fence's info string once a value is edited.
