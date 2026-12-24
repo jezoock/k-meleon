@@ -170,13 +170,13 @@ export interface BlockError {
 }
 
 /** What `apply()` did: the new tree and the operations that undo it, or why nothing was done. */
-export type OperationResult = { ok: true; tree: BlockTree; inverse: BlockOperation[] } | { ok: false; error: BlockError };
+export type OperationResult = { ok: true; tree: BlockTree; inverse: BlockOperation[]; error?: undefined } | { ok: false; error: BlockError; tree?: undefined };
 
 /** A block made, or why not. */
-export type BlockResult = { ok: true; block: Block } | { ok: false; error: BlockError };
+export type BlockResult = { ok: true; block: Block; error?: undefined } | { ok: false; error: BlockError; block?: undefined };
 
 /** A block converted to another type, with what it could not keep, or why not. */
-export type ConversionResult = { ok: true; block: Block; losses: ContentLoss[] } | { ok: false; error: BlockError };
+export type ConversionResult = { ok: true; block: Block; losses: ContentLoss[]; error?: undefined } | { ok: false; error: BlockError; block?: undefined };
 
 /** What was read: the tree, and what could not be kept as it was (attributes dropped for their defaults, blocks past a bound). */
 export interface BlockReadResult {
@@ -185,7 +185,7 @@ export interface BlockReadResult {
 }
 
 /** What `fromJSON()` read, or why it read nothing. */
-export type BlockJsonResult = ({ ok: true } & BlockReadResult) | { ok: false; error: string };
+export type BlockJsonResult = ({ ok: true; error?: undefined } & BlockReadResult) | { ok: false; error: string; tree?: undefined };
 
 /** A block of the JSON form. */
 export type BlockJson =
