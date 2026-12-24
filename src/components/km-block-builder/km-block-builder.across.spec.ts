@@ -1,0 +1,218 @@
+// Enter, Backspace, the "/" menu, the settings and the keys of the history, without the DOM.
+
+import { describe, expect, it } from 'vitest';
+import { createBlockModel, createBlockTypeRegistry, defineBlockType } from '../../core/blocks';
+import type { Block, BlockModel, BlockTree } from '../../core/blocks';
+import type { AttrSpec } from '../../core/schema';
+import type { CaretContext } from '../../engine';
+import { fixtureModel } from '../../../test/fixtures/block-types';
+import { backspacePlan, enterPlan, previousOf } from './across';
+import { historyKey } from './keys';
+import { readSetting, settingFields } from './settings';
+import { filterSlash, MAX_SLASH_QUERY, slashQuery, slashTypes } from './slash';
+
+const p = (text: string, type = 'paragraph') => `<!-- km:${type} -->\n${text}\n<!-- /km:${type} -->`;
+const column = (...content: string[]) => `<!-- km:column -->\n${content.map(item => `${item}\n`).join('')}<!-- /km:column -->`;
+const columns = (...items: string[]) => `<!-- km:columns -->\n${items.join('\n')}\n<!-- /km:columns -->`;
+
+const read = (value: string, model: BlockModel = fixtureModel()) => ({ model, tree: model.parse(value).tree });
+const idOf = (tree: BlockTree, path: number[]): string => {
+  let blocks: readonly Block[] = tree.blocks;
+  let block: Block | undefined;
+  for (const index of path) {
+    block = blocks[index];
+    blocks = block.kind === 'container' ? block.children : [];
+  }
+  return (block as Block).id;
+};
+
+const caret = (context: Partial<CaretContext>): CaretContext => ({
+  selection: { anchor: 1, head: 1 },
+  atFreeEnd: false,
+  atFreeStart: false,
+  empty: false,
+  line: undefined,
+  ...context,
+});
+
+describe('the block before another one in reading order', () => {
+  it('is the block read before it that is not around it', () => {
+    const { tree } = read([p('A'), columns(column(p('B')), column(p('C')))].join('\n'));
+    expect(previousOf(tree, idOf(tree, [0]))).toBeUndefined();
+    expect(previousOf(tree, idOf(tree, [1]))?.id).toBe(idOf(tree, [0]));
+    // The first block of a column: what is before its containers.
+    expect(previousOf(tree, idOf(tree, [1, 0, 0]))?.id).toBe(idOf(tree, [0]));
+    // The first block of the second column: the last one of the first.
+    expect(previousOf(tree, idOf(tree, [1, 1, 0]))?.id).toBe(idOf(tree, [1, 0, 0]));
+  });
+});
+
+describe('Enter at the end of a block', () => {
+  it('a paragraph after it, in its list, with its text type', () => {
+    const { model, tree } = read(columns(column(p('<p>A</p>', 'paragraph {"textType":"html"}'.replace(/ .*/, '')))));
+    const plan = enterPlan(model, tree, idOf(tree, [0, 0, 0]), caret({ atFreeEnd: true }));
+    expect(plan?.operation).toMatchObject({ op: 'insert', parent: idOf(tree, [0, 0]), index: 1 });
+    expect(plan?.block).toMatchObject({ type: 'paragraph', kind: 'text', value: '' });
+  });
+
+  it('after a heading, a paragraph of the default text type when the heading’s is not one of the paragraph’s', () => {
+    const { model, tree } = read(p('# Title', 'heading'));
+    const heading = tree.blocks[0];
+    const plan = enterPlan(model, tree, heading.id, caret({ atFreeEnd: true }));
+    expect(plan?.block.type).toBe('paragraph');
+  });
+
+  it('is the editor’s elsewhere, and where no paragraph may go', () => {
+    const { model, tree } = read(p('A'));
+    expect(enterPlan(model, tree, tree.blocks[0].id, caret({ atFreeEnd: false }))).toBeUndefined();
+    const registry = createBlockTypeRegistry([
+      defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } }),
+      defineBlockType({ name: 'quote', label: 'Quote', text: { defaultType: 'plain' } }),
+      defineBlockType({ name: 'boxed', label: 'Box', container: { types: ['quote'] } }),
+    ]);
+    const boxed = read(`<!-- km:boxed -->\n${p('A', 'quote')}\n<!-- /km:boxed -->`, createBlockModel({ registry }));
+    expect(enterPlan(boxed.model, boxed.tree, idOf(boxed.tree, [0, 0]), caret({ atFreeEnd: true }))).toBeUndefined();
+  });
+});
+
+describe('Backspace at the start of a block', () => {
+  const start = (value: string, path: number[], context: Partial<CaretContext> = {}) => {
+    const { model, tree } = read(value);
+    return { tree, plan: backspacePlan(model, tree, idOf(tree, path), caret({ atFreeStart: true, ...context })) };
+  };
+
+  it('removes an empty block, and goes to the one before', () => {
+    const { tree, plan } = start(`${p('A')}\n${p('')}`, [1], { empty: true });
+    expect(plan).toMatchObject({ kind: 'delete', operation: { op: 'remove', id: idOf(tree, [1]) }, previous: { id: idOf(tree, [0]) } });
+  });
+
+  it('joins a text block beside it, of the same text type', () => {
+    const { tree, plan } = start(`${p('A')}\n${p('B')}`, [1]);
+    expect(plan).toMatchObject({ kind: 'join', into: { id: idOf(tree, [0]) }, block: { id: idOf(tree, [1]) } });
+    // A heading and a paragraph of the same text type join: the block before keeps its type.
+    expect(start(`${p('# A', 'heading')}\n${p('B')}`, [1]).plan?.kind).toBe('join');
+  });
+
+  it('only goes to the block before when the two cannot join', () => {
+    // Another text type.
+    const html = `<!-- km:paragraph {"textType":"html"} -->\n<p>A</p>\n<!-- /km:paragraph -->`;
+    expect(start(`${html}\n${p('B')}`, [1]).plan?.kind).toBe('move');
+    // Not a text block.
+    expect(start(`<!-- km:separator /-->\n${p('B')}`, [1]).plan?.kind).toBe('move');
+    // Not beside it: the first block of a column.
+    expect(start(`${p('A')}\n${columns(column(p('B')))}`, [1, 0, 0]).plan?.kind).toBe('move');
+  });
+
+  it('is the editor’s elsewhere, and at the first block', () => {
+    expect(start(p('A'), [0]).plan).toBeUndefined();
+    const { model, tree } = read(`${p('A')}\n${p('B')}`);
+    expect(backspacePlan(model, tree, idOf(tree, [1]), caret({}))).toBeUndefined();
+  });
+});
+
+describe('the "/" menu', () => {
+  it('reads the filter of a line that starts with "/"', () => {
+    expect([slashQuery('/'), slashQuery('/hea'), slashQuery('a/'), slashQuery(undefined), slashQuery('')]).toEqual(['', 'hea', undefined, undefined, undefined]);
+    expect(slashQuery(`/${'a'.repeat(MAX_SLASH_QUERY)}`)).toHaveLength(MAX_SLASH_QUERY);
+    expect(slashQuery(`/${'a'.repeat(MAX_SLASH_QUERY + 1)}`)).toBeUndefined();
+  });
+
+  it('offers what may take the place of the block, or else go after it', () => {
+    const { model, tree } = read(columns(column(p('/'))));
+    const types = slashTypes(model, tree, idOf(tree, [0, 0, 0]));
+    expect(types.map(entry => entry.type)).toContain('heading');
+    expect(types.every(entry => entry.replace)).toBe(true);
+    // A column is only in columns.
+    expect(types.map(entry => entry.type)).not.toContain('column');
+  });
+
+  it('keeps the entries whose label or name holds the filter, without case and accents, the starts first', () => {
+    const entries = [
+      { type: 'paragraph', label: 'Paragraphe' },
+      { type: 'heading', label: 'Titre' },
+      { type: 'separator', label: 'Séparateur' },
+      { type: 'acme/pull-quote', label: 'Exergue' },
+    ];
+    const kept = (query: string) => filterSlash(entries, query).map(entry => entry.type);
+    expect(kept('')).toEqual(['paragraph', 'heading', 'separator', 'acme/pull-quote']);
+    expect(kept('SEPA')).toEqual(['separator']);
+    expect(kept('quote')).toEqual(['acme/pull-quote']);
+    expect(kept('head')).toEqual(['heading']);
+    expect(kept('ra')).toEqual(['paragraph', 'separator']);
+    expect(kept('teu')).toEqual(['separator']);
+    expect(kept('zzz')).toEqual([]);
+  });
+});
+
+describe('the settings of a block', () => {
+  const attrs: Record<string, AttrSpec> = {
+    level: { type: 'number', default: 2, values: [1, 2, 3] },
+    title: { type: 'string', default: '' },
+    href: { type: 'string', default: '', format: 'url' },
+    wide: { type: 'boolean', default: false },
+    count: { type: 'number', default: 1 },
+    id: { type: 'string' },
+    data: { type: 'json', default: null },
+  };
+  const type = defineBlockType({ name: 'box', label: 'Box', attrs });
+
+  it('a field for each attribute, after its spec', () => {
+    const fields = settingFields(type, { level: 3, title: 'T', href: 'https://a.example/', wide: true, count: 4, id: 'x', data: { a: 1 } });
+    expect(fields.map(field => [field.name, field.kind, field.text, field.required])).toEqual([
+      ['level', 'select', '2', false],
+      ['title', 'text', 'T', false],
+      ['href', 'url', 'https://a.example/', false],
+      ['wide', 'checkbox', 'true', false],
+      ['count', 'number', '4', false],
+      ['id', 'text', 'x', true],
+      ['data', 'json', '{"a":1}', false],
+    ]);
+    expect(fields[3].checked).toBe(true);
+    expect(settingFields(undefined, {})).toEqual([]);
+  });
+
+  it('reads what a field holds as a value of its attribute', () => {
+    expect(readSetting(attrs.level, '0')).toEqual({ ok: true, value: 1 });
+    expect(readSetting(attrs.wide, true)).toEqual({ ok: true, value: true });
+    expect(readSetting(attrs.count, ' 2,5 ')).toEqual({ ok: true, value: 2.5 });
+    expect(readSetting(attrs.count, '')).toEqual({ ok: true, value: 1 });
+    expect(readSetting(attrs.title, '')).toEqual({ ok: true, value: '' });
+    expect(readSetting(attrs.data, '[1]')).toEqual({ ok: true, value: [1] });
+    expect(readSetting(attrs.href, '/page')).toEqual({ ok: true, value: '/page' });
+  });
+
+  it('refuses what the model would refuse', () => {
+    expect(readSetting(attrs.href, 'javascript:alert(1)')).toEqual({ ok: false, error: 'urlInvalid' });
+    expect(readSetting(attrs.href, ' JavaScript:alert(1)')).toEqual({ ok: false, error: 'urlInvalid' });
+    expect(readSetting(attrs.count, 'many')).toEqual({ ok: false, error: 'blockSettingInvalid' });
+    expect(readSetting(attrs.level, '9')).toEqual({ ok: false, error: 'required' });
+    expect(readSetting(attrs.id, '')).toEqual({ ok: false, error: 'required' });
+    expect(readSetting(attrs.data, '{')).toEqual({ ok: false, error: 'blockSettingInvalid' });
+  });
+});
+
+describe('the keys of the history', () => {
+  const key = (name: string, modifiers: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey', boolean>> = {}) => ({
+    key: name,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...modifiers,
+  });
+
+  it('Mod-z undoes, Mod-Shift-z and Mod-y redo', () => {
+    expect(historyKey(key('z', { ctrlKey: true }), false)).toBe('undo');
+    expect(historyKey(key('Z', { ctrlKey: true, shiftKey: true }), false)).toBe('redo');
+    expect(historyKey(key('y', { ctrlKey: true }), false)).toBe('redo');
+    expect(historyKey(key('z', { metaKey: true }), true)).toBe('undo');
+  });
+
+  it('nothing else: without Mod, with Alt, or with the key of another platform', () => {
+    expect(historyKey(key('z'), false)).toBeUndefined();
+    expect(historyKey(key('z', { metaKey: true }), false)).toBeUndefined();
+    expect(historyKey(key('z', { ctrlKey: true }), true)).toBeUndefined();
+    expect(historyKey(key('z', { ctrlKey: true, altKey: true }), false)).toBeUndefined();
+    expect(historyKey(key('y', { ctrlKey: true, shiftKey: true }), false)).toBeUndefined();
+  });
+});

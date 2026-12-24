@@ -4,7 +4,7 @@ import { itemsOf, p, rootList } from '../../../test/helpers/block-builder';
 import type { Builder } from '../../../test/helpers/block-builder';
 
 // The time to open a page of text blocks: the builder drawn (its first frame), then every editor loaded and drawn; then a
-// move (drawn again) and a step of typing (the tree only). Logged, for the readme ("Performance"); checked for linear growth,
+// move (drawn again), a step of typing (the tree only), and undoing and redoing a move and a run of typing. Logged, for the readme ("Performance"); checked for linear growth,
 // and against bounds that a slow machine passes.
 
 const page = (count: number) => Array.from({ length: count }, (_, index) => p(`Paragraph ${index + 1}, with a few words of text in it.`)).join('\n');
@@ -38,7 +38,19 @@ const open = async (count: number) => {
   editor.dispatchEvent(new CustomEvent('kmInput', { bubbles: true, detail: { value: 'Changed' } }));
   const typed = performance.now() - typeStart;
   expect(builder.value.includes('Changed')).toBe(true);
-  return { drawn, ready, moved, typed };
+  // The history: the typing undone (one editor restored), then the move undone and redone (drawn again).
+  const step = async (action: () => Promise<boolean>) => {
+    const from = performance.now();
+    expect(await action()).toBe(true);
+    await nextFrame();
+    return performance.now() - from;
+  };
+  const undoTyping = await step(() => builder.undo());
+  const undoMove = await step(() => builder.undo());
+  expect(itemsOf(rootList(builder))[0]).toBe(first);
+  const redoMove = await step(() => builder.redo());
+  expect(itemsOf(rootList(builder))[1]).toBe(first);
+  return { drawn, ready, moved, typed, undoTyping, undoMove, redoMove };
 };
 
 describe('km-block-builder: opening a page', () => {
@@ -50,8 +62,9 @@ describe('km-block-builder: opening a page', () => {
     console.log(
       Object.entries(results)
         .map(
-          ([count, { drawn, ready, moved, typed }]) =>
-            `${count} text blocks: drawn in ${Math.round(drawn)} ms, every editor ready in ${Math.round(ready)} ms; a move drawn in ${Math.round(moved)} ms, a step of typing ${typed.toFixed(1)} ms`,
+          ([count, { drawn, ready, moved, typed, undoTyping, undoMove, redoMove }]) =>
+            `${count} text blocks: drawn in ${Math.round(drawn)} ms, every editor ready in ${Math.round(ready)} ms; a move drawn in ${Math.round(moved)} ms, a step of typing ${typed.toFixed(1)} ms; ` +
+            `undo of typing ${Math.round(undoTyping)} ms, undo of a move ${Math.round(undoMove)} ms, redo ${Math.round(redoMove)} ms`,
         )
         .join('\n'),
     );
@@ -63,5 +76,6 @@ describe('km-block-builder: opening a page', () => {
     expect(results[1000].ready).toBeLessThan(15_000);
     expect(results[1000].moved).toBeLessThan(1_000);
     expect(results[1000].typed).toBeLessThan(50);
+    for (const time of [results[1000].undoTyping, results[1000].undoMove, results[1000].redoMove]) expect(time).toBeLessThan(1_000);
   }, 120_000);
 });
