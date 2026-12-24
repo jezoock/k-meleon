@@ -11,6 +11,8 @@ export interface EditorPort {
   caret(): CaretContext;
   /** The selection now. */
   selection(): CaretSelection;
+  /** Whether the last change of the content is one of its own for a history (a command, a paste, a cut, a drop), not typing. */
+  isStep(): boolean;
   /** The content of the editor followed by another value of its type (`EditorEngine.joinWith()`); `undefined` in the source view. */
   join(value: string): JoinedContent | undefined;
   /** Puts back a value and a selection the host kept, without `kmInput`. */

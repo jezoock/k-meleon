@@ -7,8 +7,8 @@ import { baseKeymap, chainCommands } from 'prosemirror-commands';
 import { undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { AllSelection, EditorState, Selection, TextSelection } from 'prosemirror-state';
-import type { Command, Plugin, Transaction } from 'prosemirror-state';
+import { AllSelection, EditorState, Plugin, Selection, TextSelection } from 'prosemirror-state';
+import type { Command, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import type {
   CommandArgs,
@@ -92,6 +92,11 @@ export interface EditorEngineOptions {
   document?: KmDocument;
   /** The view this engine is, for the `mode` of the contexts of commands. Default `rich`. */
   mode?: EditorMode;
+  /**
+   * Whether the host keeps the history itself (the block builder): the editor's own undo and redo then do nothing, from their
+   * keys, the "Undo" of the browser, `exec()` or a toolbar.
+   */
+  hostHistory?(): boolean;
   /** Called after each change of the content. */
   onChange?(change: ContentChange): void;
   /** Called when the selection moved, or the marks at the caret changed (by the user or a command, not by a change from code). */
@@ -147,6 +152,23 @@ export interface JoinedContent {
 export interface ContentSnapshot {
   readonly __snapshot: never;
 }
+
+/** Whether a transaction is a change of its own for a history: of a command or of code, or a paste, a cut or a drop. */
+const isStep = (tr: Transaction): boolean => !!tr.getMeta(BY_COMMAND) || !!tr.getMeta(FROM_CODE) || ['paste', 'cut', 'drop'].includes(tr.getMeta('uiEvent') as string);
+
+/** The "Undo" and "Redo" of the browser (a context menu, a phone keyboard) do nothing where the host keeps the history. */
+const hostHistoryPlugin = (isHostHistory: () => boolean): Plugin =>
+  new Plugin({
+    props: {
+      handleDOMEvents: {
+        beforeinput: (_view, event) => {
+          if (!isHostHistory() || (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo')) return false;
+          event.preventDefault();
+          return true;
+        },
+      },
+    },
+  });
 
 /** A text type compiled for the engine, once per type object. */
 interface CompiledType {
@@ -266,6 +288,7 @@ export class EditorEngine {
   private readonly onPrompt: EditorEngineOptions['onPrompt'];
   private readonly onToggleSource: EditorEngineOptions['onToggleSource'];
   private readonly canToggleSource: EditorEngineOptions['canToggleSource'];
+  private readonly hostHistory: EditorEngineOptions['hostHistory'];
   private readonly mode: EditorMode;
   private readonly resolveType: EditorEngineOptions['resolveType'];
   private readonly host: HTMLElement | undefined;
@@ -282,6 +305,8 @@ export class EditorEngine {
   private readonly writeCache = new SyntaxWriteCache();
   /** The plugins of every state of this editor: history, key bindings, clipboard. */
   private plugins: Plugin[] | undefined;
+  /** Whether the last transaction that changed the content is a step of its own (`isStep()`). */
+  private stepChange = false;
   /** What the user can do: edit (default), or only read and select. */
   private editable = true;
   /** The attributes of the editable element, besides its class. */
@@ -301,6 +326,7 @@ export class EditorEngine {
     this.onPrompt = options.onPrompt;
     this.onToggleSource = options.onToggleSource;
     this.canToggleSource = options.canToggleSource;
+    this.hostHistory = options.hostHistory;
     this.mode = options.mode ?? 'rich';
     this.resolveType = options.resolveType;
     this.host = options.host;
@@ -416,6 +442,16 @@ export class EditorEngine {
 
   // What a host asks (the block builder)
 
+  /** Whether the last change of the content is one of its own for a history (a command, a paste, a cut, a drop), not typing. */
+  get isStepChange(): boolean {
+    return this.stepChange;
+  }
+
+  /** Whether the host keeps the history: the editor's own undo and redo do nothing. */
+  private get isHostHistory(): boolean {
+    return !!this.hostHistory?.();
+  }
+
   /** The selection now. */
   get caretSelection(): CaretSelection {
     const { anchor, head } = this.state.selection;
@@ -474,6 +510,10 @@ export class EditorEngine {
       const { anchor } = Selection.near(read(joined).resolve(position), 1);
       return { anchor, head: anchor };
     };
+    // A source that reads as nothing (an HTML comment, a link definition) would be left out of the join.
+    const unused = this.valueOf(this.schema.topNodeType.createAndFill() as Node);
+    const hidden = (source: string, doc: Node) => nothing(doc) && !!source.trim() && source !== unused;
+    if (hidden(first, before) || hidden(value, after)) return undefined;
     let joined = value;
     if (nothing(before)) return { value, selection: at(0) };
     joined = first;
@@ -534,6 +574,8 @@ export class EditorEngine {
         Object.entries(map).map(([chord, binding]) => {
           const { command, args } = typeof binding === 'string' ? { command: binding, args: undefined } : binding;
           const run: Command = (_state, dispatch) => {
+            // The key is taken, and does nothing: the browser must not undo either.
+            if ((command === 'undo' || command === 'redo') && this.isHostHistory) return true;
             // The source view: the views are swapped once the key is handled (the view this key went through goes away).
             if (command === 'toggle-source') {
               if (!this.canToggleSource?.()) return false;
@@ -556,6 +598,8 @@ export class EditorEngine {
     const type = this.textType;
     const splitItems = listItemTypes(this.schema).map(item => splitItem(item));
     return [
+      // Before the history, which would take the "Undo" of the browser itself.
+      hostHistoryPlugin(() => this.isHostHistory),
       history(),
       // Conversions while typing (and Backspace right after one undoes it): the rules of the type and of its syntax, which follow
       // the type, as the engine is made for it. The input rules of plugins are not wired yet.
@@ -586,6 +630,7 @@ export class EditorEngine {
     this.view?.updateState(this.state);
     const changed = transactions.filter(transaction => transaction.docChanged);
     changed.forEach(transaction => this.mapTrackers(transaction));
+    if (changed.length) this.stepChange = changed.some(isStep);
     if (changed.length) this.notify(this.state.doc, 'user', true);
     if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
   };
@@ -626,7 +671,7 @@ export class EditorEngine {
    * host's to do (`onToggleSource`); an error of a command function is thrown.
    */
   exec(command: CommandId, args?: CommandArgs): boolean {
-    if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state, this.dispatch);
+    if (command === 'undo' || command === 'redo') return !this.isHostHistory && (command === 'undo' ? undo : redo)(this.state, this.dispatch);
     if (command === 'toggle-source') return !!this.canToggleSource?.() && !!this.onToggleSource?.();
     const tr = this.state.tr;
     if (!this.perform(command, args, tr, 0, false)) return false;
@@ -642,7 +687,7 @@ export class EditorEngine {
   canExec(command: CommandId, args?: CommandArgs): boolean {
     try {
       if (command === 'toggle-source') return !!this.canToggleSource?.();
-      if (command === 'undo' || command === 'redo') return (command === 'undo' ? undo : redo)(this.state);
+      if (command === 'undo' || command === 'redo') return !this.isHostHistory && (command === 'undo' ? undo : redo)(this.state);
       return this.perform(command, args, this.state.tr, 0, true);
     } catch {
       return false;

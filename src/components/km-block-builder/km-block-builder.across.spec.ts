@@ -93,6 +93,12 @@ describe('Backspace at the start of a block', () => {
     expect(start(`${p('# A', 'heading')}\n${p('B')}`, [1]).plan?.kind).toBe('join');
   });
 
+  it('does not join a block whose attributes it would lose', () => {
+    expect(start(`${p('A')}\n<!-- km:heading {"level":3} -->\nB\n<!-- /km:heading -->`, [1]).plan?.kind).toBe('move');
+    // Into it: the block before keeps its attributes.
+    expect(start(`<!-- km:heading {"level":3} -->\nA\n<!-- /km:heading -->\n${p('B')}`, [1]).plan?.kind).toBe('join');
+  });
+
   it('only goes to the block before when the two cannot join', () => {
     // Another text type.
     const html = `<!-- km:paragraph {"textType":"html"} -->\n<p>A</p>\n<!-- /km:paragraph -->`;
@@ -214,5 +220,17 @@ describe('the keys of the history', () => {
     expect(historyKey(key('z', { ctrlKey: true }), true)).toBeUndefined();
     expect(historyKey(key('z', { ctrlKey: true, altKey: true }), false)).toBeUndefined();
     expect(historyKey(key('y', { ctrlKey: true, shiftKey: true }), false)).toBeUndefined();
+  });
+
+  it('on a layout without Latin letters, is the letter of the key pressed', () => {
+    const ru = (char: string, keyCode: number, code: string, shiftKey = false) => historyKey({ key: char, keyCode, code, ctrlKey: true, shiftKey }, false);
+    expect(ru('я', 90, 'KeyZ')).toBe('undo');
+    expect(ru('Я', 90, 'KeyZ', true)).toBe('redo');
+    expect(ru('н', 89, 'KeyY')).toBe('redo');
+    expect(ru('я', 0, 'KeyZ')).toBe('undo');
+    expect(ru('ф', 65, 'KeyA')).toBeUndefined();
+    // Dvorak: ";" where QWERTY has Z, and Z elsewhere.
+    expect(ru(';', 186, 'KeyZ')).toBeUndefined();
+    expect(ru('z', 90, 'Slash')).toBe('undo');
   });
 });

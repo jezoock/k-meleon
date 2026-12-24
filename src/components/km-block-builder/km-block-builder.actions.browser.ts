@@ -317,6 +317,21 @@ describe('km-block-builder: drag and drop', () => {
   });
 });
 
+describe('km-block-builder: the "+" before a block', () => {
+  it('is never over the text, and takes no click while unseen', async () => {
+    const builder = await mountBuilder(THREE);
+    const before = item(builder, 1).querySelector('.km-block-builder__insert-before') as HTMLElement;
+    expect(getComputedStyle(before).pointerEvents).toBe('none');
+    const content = contentOf(item(builder, 1)) as HTMLElement;
+    await userEvent.click(content);
+    await settle(builder);
+    expect(getComputedStyle(before).pointerEvents).toBe('auto');
+    const box = content.getBoundingClientRect();
+    expect(before.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.top + 0.5);
+    for (const share of [0.1, 0.5, 0.9]) expect(content.contains(document.elementFromPoint(box.left + box.width * share, box.top + 1))).toBe(true);
+  });
+});
+
 describe('km-block-builder: the toolbar', () => {
   it('shows on the selected block only, with its actions named', async () => {
     const builder = await mountBuilder(THREE);

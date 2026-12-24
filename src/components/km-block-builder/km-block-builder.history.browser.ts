@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { nextFrame } from '../../../test/helpers/browser';
+import { clipboardEvent, mount, nextFrame } from '../../../test/helpers/browser';
 import {
   choose,
   contentOf,
@@ -272,5 +272,98 @@ describe('km-block-builder: undo and redo', () => {
     await click(builder, history(builder, 'undo'));
     expect(status(builder).replace(/\s/g, ' ')).toBe('Annulé : Paragraphe : One.');
     expect(focusedText()).toBe('One');
+  });
+});
+
+describe('km-block-builder: one history, whatever makes the change', () => {
+  const markdown = (text: string) => `<!-- km:paragraph {"textType":"markdown"} -->\n${text}\n<!-- /km:paragraph -->`;
+  const clipboard = (builder: Builder, name: 'cut' | 'paste', text = '') => {
+    const clipboardData = new DataTransfer();
+    if (text) clipboardData.setData('text/plain', text);
+    contentOf(item(builder, 0))?.dispatchEvent(clipboardEvent(name, clipboardData));
+  };
+  const value = (builder: Builder) => editorOf(item(builder, 0)).value;
+
+  it('a paste is a step of its own: what is typed after it does not join it', async () => {
+    const builder = await mountBuilder(p('x'));
+    await editorOf(item(builder, 0)).setFocus({ at: 'end' });
+    await nextFrame();
+    clipboard(builder, 'paste', ' PASTED');
+    await userEvent.keyboard('typed');
+    await settle(builder);
+    expect(value(builder)).toBe('x PASTEDtyped');
+    await undo(builder);
+    expect(value(builder)).toBe('x PASTED');
+    await undo(builder);
+    expect(value(builder)).toBe('x');
+  });
+
+  it('so is a cut', async () => {
+    const builder = await mountBuilder(p('abc'));
+    await editorOf(item(builder, 0)).setFocus({ at: 'end' });
+    await nextFrame();
+    await userEvent.keyboard('{Control>}a{/Control}');
+    clipboard(builder, 'cut');
+    await userEvent.keyboard('new');
+    await settle(builder);
+    expect(value(builder)).toBe('new');
+    await undo(builder);
+    expect(value(builder)).toBe('');
+    await undo(builder);
+    expect(value(builder)).toBe('abc');
+  });
+
+  it('so is a command of the formatting toolbar', async () => {
+    const builder = await mountBuilder(markdown('abc'));
+    await editorOf(item(builder, 0)).setFocus({ at: 'end' });
+    const list = () => builder.querySelector<HTMLElement>(':scope > .km-block-builder__bar km-toolbar [data-command="bullet-list"]');
+    await expect.poll(list).not.toBeNull();
+    await click(builder, list());
+    await userEvent.keyboard('def');
+    await settle(builder);
+    expect(value(builder)).toBe('- abcdef');
+    await undo(builder);
+    expect(value(builder)).toBe('- abc');
+    await undo(builder);
+    expect(value(builder)).toBe('abc');
+  });
+
+  it('on a layout without Latin letters, Ctrl and the key of Z take back the last change, not the last one of the editor', async () => {
+    const builder = await mountBuilder(`${p('one')}\n${p('two')}`);
+    await type(builder, item(builder, 0), 'A');
+    await type(builder, item(builder, 1), 'B');
+    await type(builder, item(builder, 0), 'C');
+    await editorOf(item(builder, 1)).setFocus({ at: 'end' });
+    await nextFrame();
+    // Russian: the key of Z writes "я".
+    const press = async () => {
+      focused()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'я', code: 'KeyZ', keyCode: 90, ctrlKey: true, bubbles: true, cancelable: true }));
+      await settle(builder);
+    };
+    await press();
+    expect(texts(builder)).toEqual(['oneA', 'twoB']);
+    await press();
+    expect(texts(builder)).toEqual(['oneA', 'two']);
+    await redo(builder);
+    expect(texts(builder)).toEqual(['oneA', 'twoB']);
+  });
+
+  it('the editors of a host that keeps the history have none of their own: no exec(), no keys, no undo of the browser', async () => {
+    const builder = await mountBuilder(p('one'));
+    await type(builder, item(builder, 0), '!');
+    expect(await editorOf(item(builder, 0)).exec('undo')).toBe(false);
+    expect(value(builder)).toBe('one!');
+
+    // The same editor out of a builder, so that nothing takes its keys before it.
+    const editor = await mount<HTMLKmEditorElement>('<km-editor data-km-history="host"></km-editor>');
+    await editor.setFocus();
+    await userEvent.keyboard('typed');
+    await userEvent.keyboard('{Control>}z{/Control}');
+    const content = editor.querySelector('.km-editor__content') as HTMLElement;
+    const native = new InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true });
+    content.dispatchEvent(native);
+    await nextFrame();
+    expect(native.defaultPrevented).toBe(true);
+    expect(editor.value).toBe('typed');
   });
 });

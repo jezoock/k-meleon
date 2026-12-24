@@ -65,13 +65,18 @@ export interface HistoryEntry {
   redo?: HistoryFocus;
 }
 
-/** The text a block holds (its text, its source, those of its children), in characters, with a floor per block. */
+/** The text of attributes, in characters (`undefined`, a value taken away, holds none). */
+const attrsSize = (attrs: unknown): number => JSON.stringify(attrs)?.length ?? 0;
+
+/** The text a block holds (its text, its source, its attributes, those of its children), in characters, with a floor per block. */
 const textOf = (block: Block): number => {
   let size = 0;
   const stack: Block[] = [block];
   while (stack.length) {
     const next = stack.pop() as Block;
     size += 100;
+    // An opaque block's source has its attributes.
+    if (next.kind !== 'opaque') size += attrsSize(next.attrs);
     if (next.kind === 'text') size += next.value.length;
     else if (next.kind === 'opaque') size += next.source.length;
     else if (next.kind === 'container') for (const child of next.children) stack.push(child);
@@ -88,7 +93,10 @@ export const sizeOf = (before: BlockTree, operations: readonly BlockOperation[])
       const block = indexTree(before).places.get(operation.id)?.block;
       if (operation.op === 'replace') size += textOf(operation.block);
       if (operation.op === 'setText') size += (operation.value?.length ?? 0) + (block?.kind === 'text' ? block.value.length : 0);
-      else if (block && operation.op !== 'setAttrs') size += textOf(block);
+      // The values set, and those they replace.
+      else if (operation.op === 'setAttrs')
+        for (const [name, value] of Object.entries(operation.attrs)) size += attrsSize(value) + (block && block.kind !== 'opaque' ? attrsSize(block.attrs[name]) : 0);
+      else if (block) size += textOf(block);
     }
   }
   return size;

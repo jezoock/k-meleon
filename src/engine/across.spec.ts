@@ -121,6 +121,11 @@ describe('two texts joined into one', () => {
     expect(joined(markdown, 'One', '')).toEqual({ value: 'One', before: 'One' });
   });
 
+  it('none when a source that reads as nothing would be left out', () => {
+    expect(join(html, '<!-- a note -->', '<p>body</p>')).toBeUndefined();
+    expect(join(html, '<p>body</p>', '<!-- a note -->')).toBeUndefined();
+  });
+
   it('none for RTF, whose value is one document', () => {
     expect(join(rtf, '{\\rtf1\\ansi One}', '{\\rtf1\\ansi Two}')).toBeUndefined();
   });
@@ -135,5 +140,24 @@ describe('restore', () => {
     expect(engine.selection).toEqual({ anchor: 2, head: 4 });
     // A change of code, which the host does not hear of.
     expect(changes).toEqual(['api,false']);
+  });
+});
+
+describe('the history of a host', () => {
+  it('a command is a step of its own', () => {
+    const engine = new EditorEngine({ textType: markdown, value: 'abc' });
+    expect(engine.isStepChange).toBe(false);
+    engine.exec('bullet-list');
+    expect(engine.isStepChange).toBe(true);
+  });
+
+  it('takes the place of the editor’s own', () => {
+    let hosted = false;
+    const engine = new EditorEngine({ textType: markdown, value: 'abc', hostHistory: () => hosted });
+    engine.exec('bullet-list');
+    hosted = true;
+    expect([engine.canExec('undo'), engine.undo(), engine.getValue()]).toEqual([false, false, '- abc']);
+    hosted = false;
+    expect([engine.undo(), engine.getValue()]).toEqual([true, 'abc']);
   });
 });

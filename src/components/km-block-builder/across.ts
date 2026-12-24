@@ -1,9 +1,16 @@
 // Enter, Backspace and "/" across blocks, without the DOM: what each means for a block, from where the caret is in its editor
 // (`CaretContext`, which says when the editor itself would do nothing with the key). The component reads the caret and acts.
 
+import { jsonEqual } from '../../core/blocks/attrs';
 import type { Block, BlockModel, BlockOperation, BlockTree, TextBlock } from '../../core/blocks';
+import type { JsonValue } from '../../core/document';
 import type { CaretContext } from '../../engine';
 import { indexTree, siblingsOf } from './structure';
+
+const hasDefaultAttrs = (model: BlockModel, block: TextBlock): boolean => {
+  const specs = model.registry.get(block.type)?.attrs ?? {};
+  return Object.entries(block.attrs).every(([name, value]) => specs[name]?.default !== undefined && jsonEqual(value, specs[name].default as JsonValue));
+};
 
 /** A new text block of a type, with the text type of another block where the type allows it, else its own. */
 export const createFrom = (model: BlockModel, type: string, textType: string): Block | undefined => {
@@ -57,7 +64,8 @@ export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, ca
     return model.apply(tree, operation).ok ? { kind: 'delete', operation, previous } : { kind: 'move', previous };
   }
   const sibling = place.index > 0 ? siblingsOf(tree, place.parent)[place.index - 1] : undefined;
-  if (sibling?.kind === 'text' && sibling.textType === place.block.textType && model.apply(tree, { op: 'remove', id }).ok)
+  // A block that joins another goes with its type and its attributes: only one whose attributes say nothing (their defaults).
+  if (sibling?.kind === 'text' && sibling.textType === place.block.textType && hasDefaultAttrs(model, place.block) && model.apply(tree, { op: 'remove', id }).ok)
     return { kind: 'join', block: place.block, into: sibling };
   return { kind: 'move', previous };
 };

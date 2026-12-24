@@ -116,7 +116,7 @@ export const renderSettingsPanel = (props: SettingsPanelProps) => {
                 />
               )}
               {field.error && (
-                <p class="km-block-builder__field-error" id={`${id}-error`} role="alert">
+                <p class="km-block-builder__field-error" id={`${id}-error`}>
                   {field.error}
                 </p>
               )}

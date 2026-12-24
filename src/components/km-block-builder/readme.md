@@ -31,7 +31,7 @@ A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and
 
 | Action                  | Where                                                            | Does                                                                                                                                                                        |
 | ----------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add a block             | the "+" at the end of each list; "+" before a block (pointer); "Add a block before", "Add a block after" in the toolbar; ["/"](#the--menu) in an empty block; Enter at the end of a text block | a menu of the block types that may go there (by the rules of the types: parents, groups, `max`); a new text block gets the focus in its editor, another one the focus itself |
+| Add a block             | the "+" at the end of each list; "+" in the margin above a block (mouse, pen); "Add a block before", "Add a block after" in the toolbar; ["/"](#the--menu) in an empty block; Enter at the end of a text block | a menu of the block types that may go there (by the rules of the types: parents, groups, `max`); a new text block gets the focus in its editor, another one the focus itself |
 | Drag                    | the handle at the start of each block (pointer, touch)           | reorders the blocks of its list (one container); dropped, a `move`                                                                                                          |
 | Move up, Move down      | the toolbar; Space or Enter on a block, then the arrows (ds-sortable) | one place within its list                                                                                                                                                 |
 | Move to…                | the toolbar                                                      | a menu of the places the block may go to, by name ("Top level", "Column 2 of Columns 1"); the block goes at the end of that place                                         |
@@ -45,12 +45,12 @@ A change the rules refuse (deleting a column below the `min` of its columns) cha
 
 ## Undo and redo
 
-The builder has **one history** for the whole page: typing, the commands of the formatting toolbar, additions, moves, transforms, settings, deletions. Mod-z, Mod-Shift-z and Mod-y (Command on Apple platforms), the two buttons above the blocks and the `undo()` and `redo()` methods go through it, in the order the changes were made; the editors of the blocks have no history of their own here. A run of typing in a block is one change, which ends at a pause (500 ms), when the caret moves, at a paste or at another change. A block deleted, or moved into a column, comes back with its text. The focus goes to the block concerned (a button used with the keyboard keeps it), and the live region says what was undone. `canUndo` and `canRedo` say whether there is something to take back (`kmHistoryChange`). The history keeps the last 500 changes (fewer when the texts they hold pass 5 million characters); a content set by code starts a new one.
+The builder has **one history** for the whole page: typing, the commands of the formatting toolbar, additions, moves, transforms, settings, deletions. Mod-z, Mod-Shift-z and Mod-y (Command on Apple platforms), the two buttons above the blocks and the `undo()` and `redo()` methods go through it, in the order the changes were made; the editors of the blocks have no history of their own here (their `exec('undo')` does nothing). A run of typing in a block is one change, which ends at a pause (500 ms), when the caret moves or at another change; a command of the toolbar, a paste, a cut and a drop are changes of their own. A block deleted, or moved into a column, comes back with its text. The focus goes to the block concerned (a button used with the keyboard keeps it), and the live region says what was undone. `canUndo` and `canRedo` say whether there is something to take back (`kmHistoryChange`). The history keeps the last 500 changes (fewer when the texts they hold pass 5 million characters); a content set by code starts a new one.
 
 ## Enter and Backspace across blocks
 
 - **Enter** at the end of a text block makes a new paragraph after it, of the same text type, when the type does nothing with Enter there: plain text, and a paragraph or a heading of Markdown, HTML or RTF. In a list, a quote, a table or code, in a screenplay, in code types and in a type that binds Enter, it stays the type's. **Shift-Enter** stays in the block.
-- **Backspace** at the start of an empty text block deletes it and goes to the end of the block before. At the start of a text block with text, it joins the block just before it in the same list when both have the same text type and both strings can be kept as they are (not RTF); else only the focus goes there.
+- **Backspace** at the start of an empty text block deletes it and goes to the end of the block before. At the start of a text block with text, it joins the block just before it in the same list when both have the same text type, the block that goes has no attribute but its defaults, and both strings can be kept as they are (not RTF); else only the focus goes there.
 
 ## The "/" menu
 
@@ -66,7 +66,7 @@ One formatting toolbar (`<km-toolbar>`), above the blocks, is connected to the e
 
 ## Phones
 
-With a coarse pointer (`(pointer: coarse)`), while the focus is in the builder, its tools (the toolbar of the block, undo, redo, the formatting toolbar) are fixed at the bottom of the screen, above the on-screen keyboard, and the builder has room below its last block for them; their rows scroll sideways. Targets are at least 44 px (`--km-block-builder-touch-size`); columns wrap.
+With a coarse pointer (`(pointer: coarse)`), while the focus is in the builder, its tools (the toolbar of the block, undo, redo, the formatting toolbar) are fixed at the bottom of the screen, above the on-screen keyboard, and the builder has room below its last block for them; their rows scroll sideways. Targets are at least 44 px (`--km-block-builder-touch-size`); columns wrap. The "+" in the margin above a block is left out: "Add a block before" is in the toolbar.
 
 ## Keyboard
 

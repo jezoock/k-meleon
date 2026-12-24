@@ -919,7 +919,9 @@ export class KmBlockBuilder {
     const typed = last?.kind === 'editor' && last.id === id ? last.selection : undefined;
     if (before && (before.anchor !== before.head || (typed && (typed.anchor !== before.anchor || typed.head !== before.head)))) this.doc.seal();
     const value = event.detail.value;
-    const result = this.doc.apply({ op: 'setText', id, value }, `text:${id}`, { undo: { kind: 'editor', id, selection: before }, redo: { kind: 'editor', id, selection } });
+    // A command, a paste, a cut or a drop is a step of its own: what is typed next does not join it either.
+    const merge = port?.isStep() ? undefined : `text:${id}`;
+    const result = this.doc.apply({ op: 'setText', id, value }, merge, { undo: { kind: 'editor', id, selection: before }, redo: { kind: 'editor', id, selection } });
     if (!result.ok) {
       console.warn(`[km-block-builder] ${result.error.message}`);
       return;
@@ -1070,12 +1072,6 @@ export class KmBlockBuilder {
       event.preventDefault();
       event.stopPropagation();
     }
-  }
-
-  /** A paste is a step of the history of its own. */
-  @Listen('paste', { capture: true })
-  pasteHandler() {
-    this.doc.seal();
   }
 
   /** Enter or Backspace in the editor of a text block: `true` when the builder took it (the caret was at an end of the block). */

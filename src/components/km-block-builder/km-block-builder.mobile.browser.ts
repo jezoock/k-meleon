@@ -64,6 +64,22 @@ const small = (elements: ArrayLike<Element>) =>
     .filter(({ width, height }) => width > 0 && (width < 43.9 || height < 43.9));
 
 describe('km-block-builder on a phone', () => {
+  it('a tap at the centre of a block goes into its text: no "+" is over it', async () => {
+    const { builder } = await open([p('The first block has a full line of text'), p('The second block has a full line of text'), p('Third')].join('\n'));
+    for (const index of [1, 0, 2, 1]) {
+      const content = contentOf(item(builder, index)) as HTMLElement;
+      const box = content.getBoundingClientRect();
+      for (const y of [box.top + 2, box.top + box.height / 2]) {
+        expect(content.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true);
+      }
+      await tap(builder, content);
+      expect(focused()).toBe(content);
+    }
+    // "Add a block before" is in the toolbar of the block, in the dock.
+    expect(getComputedStyle(item(builder, 1).querySelector('.km-block-builder__insert-before') as HTMLElement).display).toBe('none');
+    expect(bar(builder).querySelector('[aria-label="Add a block before"]')).not.toBeNull();
+  });
+
   it('docks its tools at the bottom of the visual viewport while the focus is in it', async () => {
     const { builder, visual } = await open(`${markdown('One')}\n${p('Two')}`);
     expect(builder.classList.contains('--touch')).toBe(true);

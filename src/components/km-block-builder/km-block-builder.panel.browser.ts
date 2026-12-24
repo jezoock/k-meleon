@@ -103,14 +103,17 @@ describe('km-block-builder: the settings of a block', () => {
     await typed(builder, '{Tab}');
     expect(builder.value).toBe(image('{"src":"/a.png"} '));
     expect(field(builder, 'src').getAttribute('aria-invalid')).toBe('true');
-    const error = panel(builder)!.querySelector('[role="alert"]') as HTMLElement;
+    const error = panel(builder)!.querySelector('.km-block-builder__field-error') as HTMLElement;
     expect(error.textContent).toBe('This URL is not allowed: use http, https, mailto, tel, or a relative address.');
     expect(field(builder, 'src').getAttribute('aria-describedby')).toBe(error.id);
+    // Told once, by the live region of the builder: not by an alert too.
+    expect(status(builder)).toBe(error.textContent);
+    expect(builder.querySelector('[role="alert"]')).toBeNull();
     if (hasAccessibilityTree) expect((await accessibleNode(`#${field(builder, 'src').id}`))?.properties.invalid).toBe('true');
     await userEvent.fill(field(builder, 'src'), 'https://example.com/b.png');
     await typed(builder, '{Tab}');
     expect(builder.value).toContain('https://example.com/b.png');
-    expect(panel(builder)!.querySelector('[role="alert"]')).toBeNull();
+    expect(panel(builder)!.querySelector('.km-block-builder__field-error')).toBeNull();
   });
 
   it('a choice of an enumeration; the text of labels and values is never markup', async () => {

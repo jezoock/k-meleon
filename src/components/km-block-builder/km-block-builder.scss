@@ -108,18 +108,20 @@ km-toolbar.km-block-builder__format {
   }
 }
 
-// The "+" before a block: over the gap above it, seen when the pointer is on the block or the block has the focus.
+// The "+" before a block: in the margin above its handle, never over text, seen when the pointer is on the block or the block has
+// the focus. Unseen, it takes no click.
 .km-block-builder__insert-before {
   position: absolute;
-  inset-block-end: 100%;
-  inset-inline-start: 50%;
+  inset-block-end: calc(100% - var(--km-block-builder-block-padding-block, 0.25rem));
+  inset-inline-start: 0.125rem;
   z-index: 2;
-  translate: -50% 50%;
+  pointer-events: none;
   opacity: 0;
 
   .km-block-builder__block:hover > &,
   .km-block-builder__block.--selected > &,
   &:focus-within {
+    pointer-events: auto;
     opacity: 1;
   }
 }
@@ -442,8 +444,14 @@ km-block-builder.--touch {
     scroll-margin-block-end: var(--km-block-builder-dock-height, 0);
   }
 
-  .km-block-builder__handle,
-  .km-block-builder__insert-button {
+  // No "+" in the margin: it would cover the block above. The toolbar of the block has "Add a block before".
+  .km-block-builder__insert-before {
+    display: none;
+  }
+
+  .km-block-builder__handle {
+    inset-block-start: 0;
+    inset-inline-start: 0;
     inline-size: var(--km-block-builder-touch-size, 2.75rem);
     block-size: var(--km-block-builder-touch-size, 2.75rem);
   }

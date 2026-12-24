@@ -18,6 +18,21 @@ const texts = (doc: BlockDocument) => doc.tree.blocks.map(block => (block.kind =
 /** Typing in a block, as the component records it. */
 const type = (doc: BlockDocument, block: string, value: string, now: number) => doc.apply({ op: 'setText', id: block, value }, `text:${block}`, { now });
 
+describe('what the history counts', () => {
+  it('the values of the attributes it keeps: set, replaced, and those of the blocks put in or taken out', () => {
+    const long = 'a'.repeat(500);
+    const doc = open('<!-- km:image /-->');
+    const image = id(doc, 0);
+    doc.apply({ op: 'setAttrs', id: image, attrs: { alt: long } });
+    expect(doc.history.at(-1)!.size).toBeGreaterThan(long.length);
+    doc.apply({ op: 'setAttrs', id: image, attrs: { alt: '' } });
+    expect(doc.history.at(-1)!.size).toBeGreaterThan(long.length);
+    doc.apply({ op: 'setAttrs', id: image, attrs: { alt: long } });
+    doc.apply({ op: 'remove', id: image });
+    expect(doc.history.at(-1)!.size).toBeGreaterThan(long.length);
+  });
+});
+
 describe('the history of the blocks', () => {
   it('is empty after a load, and again after another one', () => {
     const doc = open();
