@@ -49,6 +49,30 @@ const inputsOf = (builder: Builder) => {
   return values;
 };
 
+const describeNode = (node: unknown) => (node instanceof Element ? `${node.localName}.${String(node.className).split(' ')[0]}` : String(node));
+
+const watch = () => {
+  const log: string[] = [];
+  const start = performance.now();
+  const push = (text: string) => log.push(`${Math.round(performance.now() - start)} ${text}`);
+  const names = ['pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture', 'gotpointercapture', 'focusin', 'focusout', 'orderChange', 'selectstart', 'dragstart', 'scroll'];
+  const listener = (event: Event) => push(`${event.type} ${describeNode(event.target)} ${(event as PointerEvent).clientX ?? ''},${(event as PointerEvent).clientY ?? ''}`);
+  for (const name of names) window.addEventListener(name, listener, true);
+  const observer = new MutationObserver(records => {
+    for (const record of records)
+      for (const node of record.removedNodes) if (node instanceof Element && !/ds-sortable__(status|instructions)/.test(String(node.className))) push(`removed ${describeNode(node)} from ${describeNode(record.target)}`);
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return {
+    log,
+    push,
+    stop: () => {
+      for (const name of names) window.removeEventListener(name, listener, true);
+      observer.disconnect();
+    },
+  };
+};
+
 describe('km-block-builder: the keyboard', () => {
   it('Tab reaches the first block; Up, Down, Home and End go from block to block, nested ones included, in reading order', async () => {
     const builder = await mountBuilder(`${p('Top')}\n${COLUMNS}\n<!-- km:separator /-->`);
@@ -295,12 +319,22 @@ describe('km-block-builder: drag and drop', () => {
     const column = itemsOf(item(builder, 0).querySelector('ds-sortable'))[0];
     const list = column.querySelector('ds-sortable') as HTMLElement;
     const [a, b] = itemsOf(list);
-    await mouse.move(...point(a.querySelector('.km-block-builder__handle') as HTMLElement));
+    const spy = watch();
+    const tops = () => `tops ${itemsOf(list).map(e => Math.round(e.getBoundingClientRect().top)).join('/')} scroll ${window.scrollY}`;
+    const handle = point(a.querySelector('.km-block-builder__handle') as HTMLElement);
+    spy.push(`handle ${handle.join(',')} ${describeNode(document.elementFromPoint(...handle))} ${tops()} loading ${builder.querySelectorAll('.--loading').length}`);
+    await mouse.move(...handle);
+    spy.push(`moved ${describeNode(document.elementFromPoint(...handle))} ${tops()}`);
     await mouse.down();
-    await mouse.move(...point(b, 0.5, 0.85));
+    const to = point(b, 0.5, 0.85);
+    spy.push(`to ${to.join(',')} ${describeNode(document.elementFromPoint(...to))} ${tops()}`);
+    await mouse.move(...to);
     await nextFrame();
+    spy.push(`over ${describeNode(document.elementFromPoint(...to))} ${tops()}`);
     await mouse.up();
     await settle(builder);
+    spy.stop();
+    if (builder.value === value) console.log('DRAGDEBUG nested\n' + spy.log.join('\nDRAGDEBUG '));
     expect(builder.value).toBe(value.replace(`${p('A')}\n${p('B')}`, `${p('B')}\n${p('A')}`));
     expect(itemsOf(list).map(element => editorOf(element).value)).toEqual(['B', 'A']);
   });
