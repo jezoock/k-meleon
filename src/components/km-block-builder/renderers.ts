@@ -61,7 +61,7 @@ export interface BlockRenderer {
   /** The label of the type is not shown above the body of a container (what it draws says what it is). */
   hideLabel?: boolean;
   /** Attributes of the `<km-editor>` of a text block (`spellcheck` for code). */
-  editorAttributes?: Readonly<Record<string, string>>;
+  editorAttributes?: Readonly<Record<string, string | boolean>>;
   /** Classes of the element of the block, besides the builder's (`km-block-builder__block`, `--<kind>`, `--selected`; the type is its `data-type`). */
   classes?(context: BlockRenderContext): readonly string[];
 }

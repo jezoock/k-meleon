@@ -106,7 +106,7 @@ export const BASE_RENDERERS: Readonly<Record<string, BlockRenderer>> = {
       </div>
     ),
   },
-  code: { editorAttributes: { spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' } },
+  code: { editorAttributes: { spellcheck: false, autocapitalize: 'off', autocorrect: 'off' } },
   separator: {
     leaf: () => <hr class="km-block-builder__separator" key="separator" />,
   },

@@ -287,6 +287,8 @@ export class KmBlockBuilder {
   private loaded = false;
   /** Where the focus goes once the builder is drawn. */
   private pendingFocus: FocusTarget | undefined;
+  /** How many focus moves wait for their element to be shown. */
+  private focusWaiting = 0;
   /** Whether the menu that was just opened is to be placed and focused. */
   private menuToPlace = false;
   /** The focus is in the builder: the tree and value when it came, and whether the user changed something since. */
@@ -873,10 +875,29 @@ export class KmBlockBuilder {
       this.selectedId = target.id;
       // The editor may not be loaded yet (a new block): it takes the focus once it is.
       const at = target.kind === 'editor' ? target.at : undefined;
-      void editor.componentOnReady().then(() => editor.setFocus(at ? { at } : undefined));
+      this.focusWaiting++;
+      void editor.componentOnReady().then(() =>
+        this.whenShown(editor, () => {
+          this.focusWaiting--;
+          void editor.setFocus(at ? { at } : undefined);
+        }),
+      );
       return;
     }
-    item.focus();
+    this.focusWaiting++;
+    this.whenShown(item, () => {
+      this.focusWaiting--;
+      item.focus();
+    });
+  }
+
+  /**
+   * Runs once an element can take the focus: a list just drawn (a new list, quote or columns) is hidden until ds-sortable is
+   * ready, a few frames later.
+   */
+  private whenShown(element: Element, run: () => void, frames = 60) {
+    if (frames && element.isConnected && getComputedStyle(element).visibility === 'hidden') requestAnimationFrame(() => this.whenShown(element, run, frames - 1));
+    else run();
   }
 
   /** The focus enters the builder, or moves in it: the block it is in is selected; a session of the focus starts. */
@@ -929,7 +950,7 @@ export class KmBlockBuilder {
   }
 
   private checkFocusLeft() {
-    if (!this.focusSession || this.pendingFocus) return;
+    if (!this.focusSession || this.pendingFocus || this.focusWaiting) return;
     const active = (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement;
     if (!active || !this.hostContainer.contains(active)) this.endFocusSession();
   }
@@ -2065,12 +2086,13 @@ export class KmBlockBuilder {
     return targets.length > 0;
   }
 
-  @Listen('dragover', { capture: true })
+  // Not passive (Stencil's default for these events): their default is prevented.
+  @Listen('dragover', { capture: true, passive: false })
   fileDragOverHandler(event: DragEvent) {
     if (this.takesFiles && event.dataTransfer?.types.includes('Files')) event.preventDefault();
   }
 
-  @Listen('drop', { capture: true })
+  @Listen('drop', { capture: true, passive: false })
   fileDropHandler(event: DragEvent) {
     if (!this.takesFiles) return;
     const files = Array.from(event.dataTransfer?.files ?? []).filter(isImageFile);
