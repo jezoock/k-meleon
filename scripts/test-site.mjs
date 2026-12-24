@@ -97,6 +97,7 @@ describe('website', () => {
       ['bbcode', 'blockquote', '[b]k-meleon[/b]'],
       ['wiki', 'h2', '== k-meleon =='],
       ['html', '.km-task-checkbox:checked', '<h1>k-meleon</h1>'],
+      ['rtf', 'a[href="https://github.com/jezoock/k-meleon"]', '{\\rtf1\\ansi'],
       ['markdown', 'h1', '# k-meleon'],
     ]) {
       await page.selectOption('#type', type);

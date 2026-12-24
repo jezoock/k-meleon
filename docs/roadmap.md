@@ -78,9 +78,10 @@ Dans l'ordre de réalisation.
 
 Tâches reprises de la section « En attente ».
 
-| ID    | Livrable                                                                                                     | Statut                                                    |
-| ----- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
-| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`) | fait ([#28](https://github.com/jezoock/k-meleon/pull/28)) |
+| ID    | Livrable                                                                                                                         | Statut                                                    |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| KM-12 | Type HTML basique : liste blanche de balises, assainissement (scripts, attributs `on*`, liens `javascript:`)                     | fait ([#28](https://github.com/jezoock/k-meleon/pull/28)) |
+| KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode ; presse-papiers RTF | fait ([#29](https://github.com/jezoock/k-meleon/pull/29)) |
 
 ## En attente
 
@@ -88,7 +89,6 @@ Mises en attente le 21 décembre 2026, pour se concentrer sur le script et l'exi
 
 | ID    | Livrable                                                                                                                            |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| KM-13 | Type RTF (import et export) : gras, italique, souligné, barré, paragraphes, titres, listes simples, Unicode ; presse-papiers RTF    |
 | KM-22 | Type Code basique : chasse fixe, Tab et Maj+Tab, indentation automatique, numéros de ligne, coloration simple (JS, JSON, HTML, CSS) |
 
 ## V3 — Block builder

@@ -37,7 +37,7 @@ jobs:
       - name: Check build output
         run: |
           missing=0
-          for file in dist/index.js dist/index.cjs.js dist/types/index.d.ts dist/collection/collection-manifest.json dist/k-meleon/k-meleon.esm.js dist/components/index.js dist/components/km-editor.js dist/components/km-editor.d.ts dist/text-types/plain.js dist/text-types/plain.d.ts dist/text-types/html.js dist/text-types/html.d.ts dist/labels/fr.js dist/labels/fr.d.ts loader/index.js www/index.html www/css/default.css; do
+          for file in dist/index.js dist/index.cjs.js dist/types/index.d.ts dist/collection/collection-manifest.json dist/k-meleon/k-meleon.esm.js dist/components/index.js dist/components/km-editor.js dist/components/km-editor.d.ts dist/text-types/plain.js dist/text-types/plain.d.ts dist/text-types/html.js dist/text-types/html.d.ts dist/text-types/rtf.js dist/text-types/rtf.d.ts dist/labels/fr.js dist/labels/fr.d.ts loader/index.js www/index.html www/css/default.css; do
             if [ ! -s "$file" ]; then
               echo "::error::Missing or empty build output: $file"
               missing=1

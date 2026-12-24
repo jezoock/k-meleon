@@ -13,7 +13,7 @@ export const BUILT_IN_TYPES: readonly (readonly [TextTypeName, TextTypeLoader])[
   ['markdown', () => import('./types/markdown')],
   ['screenplay', () => import('./types/screenplay')],
   ['html', () => import('./types/html')],
-  // ['rtf', () => import('./types/rtf')],
+  ['rtf', () => import('./types/rtf')],
   // ['code', () => import('./types/code')],
 ];
 

@@ -126,3 +126,9 @@ Task lists need two additions to the data of a type, both usable by any type.
 ## Amendments (KM-12)
 
 1. **`AttrSpec.format?: 'url' | 'token'`.** `'token'` is one word of ASCII letters, digits, `_`, `+`, `#`, `.` and `-`, for a value that a rendering puts in a class: a code block's `language`, which otherwise added any class to the rich view, the value and the copy. `codeBlock.language` of the standard vocabulary is a token whether or not a type says so. What is read or given as a document (the syntax readers and codecs, `setDocument()`, JSON, a conversion, a paste or a drop read by the parse rules, the info string typed after a fence) is cut to its first token, else takes the default of the attribute (`setDocument()` reports the loss as `attr`); a command, an operation or a slice of the clipboard (`data-pm-slice`) with another value does not apply, as with an unsafe URL. The engine's attribute validation refuses it everywhere else, and `toDOM` and the markup writer check again.
+
+## Amendments (KM-13)
+
+The contract does not change. The RTF type (`src/types/rtf`, [docs/types/rtf.md](../types/rtf.md)) uses it as written: `clipboard.write` gives `text/plain` as `'text'`, `text/html` as `'html'` and `text/rtf` as `'source'`, and `clipboard.read` takes `text/rtf` as `'source'`, then `text/html` as `'html'`, then `text/plain` as `'text'`, as decision 1 has it for RTF.
+
+The other built-in types do not read `text/rtf` with `as: 'rtf'`. That entry would need the RTF type registered and loaded when the paste happens: the lazy build loads a type when an editor first uses it, and a format whose type is not resolved is pasted as its raw text, which would put RTF control words in a Markdown or plain editor. The HTML that comes with RTF on the clipboard gives them the same content.
