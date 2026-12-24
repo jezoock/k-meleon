@@ -538,11 +538,15 @@ export class KmBlockBuilder {
     if (!item) return;
     this.pendingFocus = undefined;
     if (target.kind === 'button') {
-      const button = item.querySelector<HTMLElement>(`:scope > .km-block-builder__toolbar [data-action="${target.action}"]`);
-      if (button && button.getAttribute('aria-disabled') !== 'true') {
-        this.toolbarStop = target.action;
-        button.focus();
-        return;
+      // At an end, the focus goes from a move button to the other one (as the buttons of ds-sortable do).
+      const other = target.action === 'moveUp' ? 'moveDown' : target.action === 'moveDown' ? 'moveUp' : undefined;
+      for (const action of other ? [target.action, other] : [target.action]) {
+        const button = item.querySelector<HTMLElement>(`:scope > .km-block-builder__toolbar [data-action="${action}"]`);
+        if (button && button.getAttribute('aria-disabled') !== 'true') {
+          this.toolbarStop = action;
+          button.focus();
+          return;
+        }
       }
     }
     const editor = target.kind === 'editor' ? this.editorOf(target.id) : null;
@@ -616,14 +620,21 @@ export class KmBlockBuilder {
     const editor = event.target as HTMLElement;
     const id = this.blockOf(editor);
     if (id === undefined || this.editorOf(id) !== editor) return;
-    const result = this.doc.apply({ op: 'setText', id, value: event.detail.value });
+    // The steps of typing in one block are one change of the history.
+    const result = this.doc.apply({ op: 'setText', id, value: event.detail.value }, `text:${id}`);
     if (!result.ok) {
       console.warn(`[km-block-builder] ${result.error.message}`);
       return;
     }
     // The name of the block in its list follows its text (the list reads it when it tells a move).
     const block = indexTree(this.doc.tree).places.get(id)?.block;
-    if (block) this.itemOf(id)?.setAttribute('data-label', this.blockName(block));
+    // Its accessible name too: the list sets it from data-label when its content changes, which was before this.
+    const item = this.itemOf(id);
+    if (block && item) {
+      const name = this.blockName(block);
+      item.setAttribute('data-label', name);
+      item.setAttribute('aria-label', name);
+    }
     this.userChanged();
   }
 
@@ -666,7 +677,9 @@ export class KmBlockBuilder {
   @Listen('keydown')
   keyDownHandler(event: KeyboardEvent) {
     const target = event.target;
-    if (event.defaultPrevented || !(target instanceof HTMLElement) || !this.owns(target)) return;
+    if (!(target instanceof HTMLElement) || !this.owns(target)) return;
+    // ProseMirror prevents the default of Escape in its content, for nothing of its own: it is still the builder's.
+    if (event.defaultPrevented && !(event.key === 'Escape' && target.classList.contains('km-editor__content'))) return;
     const id = this.blockOf(target);
     if (id === undefined) return;
     if (isToolbarShortcut(event) && !this.isLocked) {

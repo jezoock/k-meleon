@@ -7,12 +7,13 @@ import { blockTypes } from '../fixtures/block-types';
 import { mount, nextFrame } from './browser';
 
 /**
- * Registers the block types of the fixtures (heading, separator, columns, column, image) in the registry of the page, which the
- * builders share; `paragraph` stays the builder's own. Each test file has a page of its own.
+ * Registers the block types of the fixtures (paragraph, heading, separator, columns, column, image), in that order, in the
+ * registry of the page, which the builders share (their paragraph is then the fixture's, not the built-in one). Each test file
+ * has a page of its own.
  */
 export const registerFixtureBlockTypes = () => {
   const registry = getBlockTypeRegistry();
-  for (const type of blockTypes) if (type.name !== 'paragraph' && !registry.has(type.name)) registry.register(type);
+  for (const type of blockTypes) if (!registry.has(type.name)) registry.register(type);
 };
 
 export type Builder = HTMLKmBlockBuilderElement;

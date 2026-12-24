@@ -11,10 +11,20 @@ import type { BlockDocumentJson, BlockModel, BlockOperation, BlockTree, Operatio
 /** The most changes whose inverses are kept (KM-32b builds the undo history on them). */
 export const MAX_HISTORY = 500;
 
-/** A change and the operations that undo it, as `apply()` gave them. */
+/**
+ * A change and the operations that undo it. `inverse` is the list `apply()` returned, kept as it is (the model trusts it only
+ * whole, applied by the same model to the tree the change gave: `tree`); for steps merged into one (typing in one block), the
+ * lists of the steps, newest first, which stay trusted one after the other (docs/adr/0007-block-model.md, "Operations and undo").
+ */
 export interface HistoryEntry {
+  /** The operations of the change, oldest first. */
   operations: readonly BlockOperation[];
+  /** The operations that undo it, to apply whole to `tree`. */
   inverse: readonly BlockOperation[];
+  /** The tree the change gave. */
+  tree: BlockTree;
+  /** What lets the next change merge into this one: the same key (`text:<id>` for typing in a block). */
+  merge?: string;
 }
 
 export class BlockDocument {
@@ -67,15 +77,21 @@ export class BlockDocument {
 
   /**
    * Applies operations, all or none. A change of the tree makes the value the tree's, and its inverses are kept; an operation
-   * that changes nothing keeps the value as it is.
+   * that changes nothing keeps the value as it is. A change with the `merge` key of the last one is merged into it: its inverse
+   * list goes before the last one's.
    */
-  apply(operations: BlockOperation | readonly BlockOperation[]): OperationResult {
+  apply(operations: BlockOperation | readonly BlockOperation[], merge?: string): OperationResult {
     const list = Array.isArray(operations) ? (operations as readonly BlockOperation[]) : [operations as BlockOperation];
     const result = this.model.apply(this.tree, list);
     if (result.ok && result.tree !== this.tree) {
       this.tree = result.tree;
       this.raw = undefined;
-      this.history.push({ operations: list, inverse: result.inverse });
+      const last = this.history.at(-1);
+      if (merge !== undefined && last?.merge === merge) {
+        this.history[this.history.length - 1] = { operations: [...last.operations, ...list], inverse: [...result.inverse, ...last.inverse], tree: result.tree, merge };
+        return result;
+      }
+      this.history.push({ operations: list, inverse: result.inverse, tree: result.tree, merge });
       if (this.history.length > MAX_HISTORY) this.history.splice(0, this.history.length - MAX_HISTORY);
     }
     return result;

@@ -38,7 +38,8 @@ km-block-builder {
   }
 }
 
-.km-block-builder__block {
+// Over the item rule of the ds-sortable theme (one class, as this one: which wins would depend on the order of the stylesheets).
+.km-block-builder__list > .km-block-builder__block {
   position: relative;
   box-sizing: border-box;
   padding-block: var(--km-block-builder-block-padding-block, 0.25rem);
