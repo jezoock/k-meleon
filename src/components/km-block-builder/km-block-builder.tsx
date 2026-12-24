@@ -1696,25 +1696,35 @@ export class KmBlockBuilder {
 
   private settleSettings() {
     if (!this.settingsOpen) return;
-    const panel = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__settings');
+    const panel = this.settingsPanel;
     if (!panel) return;
     if (this.focusSettings) {
       this.focusSettings = false;
       (panel.querySelector<HTMLElement>('[data-setting]') ?? panel.querySelector<HTMLElement>('button'))?.focus();
     }
-    if (panel.classList.contains('km-block-builder__settings--sheet')) {
-      const visual = window.visualViewport;
-      const bottom = visual ? visual.offsetTop + visual.height : window.innerHeight;
-      panel.style.maxHeight = `${Math.round((visual?.height ?? window.innerHeight) * 0.6)}px`;
-      panel.style.left = `${visual?.offsetLeft ?? 0}px`;
-      panel.style.width = `${visual?.width ?? document.documentElement.clientWidth}px`;
-      panel.style.top = `${Math.round(bottom - panel.offsetHeight)}px`;
-    } else {
-      panel.style.removeProperty('max-height');
-      panel.style.removeProperty('left');
-      panel.style.removeProperty('width');
-      panel.style.removeProperty('top');
+    this.positionSheet();
+  }
+
+  private get settingsPanel(): HTMLElement | null {
+    return this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__settings');
+  }
+
+  /** The sheet of the settings, at the bottom of the visual viewport, above the docked tools: what a keyboard leaves visible. */
+  private positionSheet() {
+    const panel = this.settingsPanel;
+    if (!panel) return;
+    if (!panel.classList.contains('km-block-builder__settings--sheet')) {
+      for (const property of ['max-height', 'left', 'top', 'bottom', 'width']) panel.style.removeProperty(property);
+      return;
     }
+    const visual = window.visualViewport;
+    const dock = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar.--docked');
+    const bottom = (visual ? visual.offsetTop + visual.height : window.innerHeight) - (dock?.offsetHeight ?? 0);
+    panel.style.maxHeight = `${Math.round((visual?.height ?? window.innerHeight) * 0.6)}px`;
+    panel.style.left = `${visual?.offsetLeft ?? 0}px`;
+    panel.style.width = `${visual?.width ?? document.documentElement.clientWidth}px`;
+    panel.style.bottom = 'auto';
+    panel.style.top = `${Math.round(bottom - panel.offsetHeight)}px`;
   }
 
   private commitSetting(id: string, name: string, spec: AttrSpec, input: string | boolean) {
@@ -1820,7 +1830,7 @@ export class KmBlockBuilder {
   }
 
   private settleDock() {
-    this.listenDock(this.isDocked);
+    this.listenDock(this.isDocked || (this.settingsOpen && (this.touch || !this.wide)));
     this.positionDock();
   }
 
@@ -1828,7 +1838,7 @@ export class KmBlockBuilder {
     this.dockObserver?.disconnect();
     if (!bar || typeof ResizeObserver === 'undefined') return;
     // Deferred to a frame: placing the tools changes the room below the blocks, which would loop within one.
-    this.dockObserver ??= new ResizeObserver(() => requestAnimationFrame(this.positionDock));
+    this.dockObserver ??= new ResizeObserver(() => requestAnimationFrame(this.positionTools));
     this.dockObserver.observe(bar);
   }
 
@@ -1836,13 +1846,18 @@ export class KmBlockBuilder {
     if (listen === this.dockListening) return;
     this.dockListening = listen;
     const change = listen ? 'addEventListener' : 'removeEventListener';
-    window.visualViewport?.[change]('resize', this.positionDock);
-    window.visualViewport?.[change]('scroll', this.positionDock);
-    window[change]('resize', this.positionDock);
+    window.visualViewport?.[change]('resize', this.positionTools);
+    window.visualViewport?.[change]('scroll', this.positionTools);
+    window[change]('resize', this.positionTools);
     this.observeDock(listen ? this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar') : null);
   }
 
-  private positionDock = () => {
+  private positionTools = () => {
+    this.positionDock();
+    this.positionSheet();
+  };
+
+  private positionDock() {
     const bar = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar');
     if (!bar || !this.isDocked) {
       this.hostContainer.style.removeProperty('padding-block-end');
@@ -1858,7 +1873,7 @@ export class KmBlockBuilder {
     // Room below the last block, so that it can be scrolled above the tools, which the caret is kept above too.
     this.hostContainer.style.paddingBlockEnd = `${bar.offsetHeight}px`;
     this.hostContainer.style.setProperty('--km-block-builder-dock-height', `${bar.offsetHeight}px`);
-  };
+  }
 
   private historyKeyDown = (event: KeyboardEvent) => {
     const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[data-history]'));
@@ -1906,6 +1921,9 @@ export class KmBlockBuilder {
         key="bar"
         // A press on a tool keeps the focus, and the selection, where it is.
         onMouseDown={(event: MouseEvent) => event.preventDefault()}
+        // What a tool does is a change of the history of its own, not more of the typing before it.
+        onPointerDown={() => this.doc.seal()}
+        onKeyDown={() => this.doc.seal()}
       >
         {place && this.renderToolbar(place.block, place.parent, place.index, siblings.length)}
         <div class="km-block-builder__history" key="history" role="toolbar" aria-label={this.text('blockHistory')} onKeyDown={this.historyKeyDown}>

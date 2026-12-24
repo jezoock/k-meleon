@@ -146,11 +146,14 @@ describe('km-block-builder on a phone', () => {
     await tap(builder, bar(builder).querySelector('[data-action="settings"]'));
     const sheet = builder.querySelector<HTMLElement>('.km-block-builder__settings') as HTMLElement;
     expect(sheet.classList.contains('km-block-builder__settings--sheet')).toBe(true);
-    expect(Math.round(sheet.getBoundingClientRect().bottom)).toBe(844);
+    await expect.poll(() => Math.round(sheet.getBoundingClientRect().bottom)).toBe(Math.round(bar(builder).getBoundingClientRect().top));
     expect(Math.round(sheet.getBoundingClientRect().width)).toBe(390);
     expect(small(sheet.querySelectorAll('button, input, select'))).toEqual([]);
+    // A keyboard: the sheet stays on what is visible, above the docked tools.
     visual.height = 500;
     visual.dispatchEvent(new Event('resize'));
+    await nextFrame();
+    expect(Math.round(sheet.getBoundingClientRect().bottom)).toBe(Math.round(bar(builder).getBoundingClientRect().top));
     await userEvent.fill(sheet.querySelector('[data-setting="alt"]') as HTMLInputElement, 'A cat');
     await userEvent.keyboard('{Enter}');
     await settle(builder);

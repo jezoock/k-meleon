@@ -53,6 +53,7 @@ describe('km-block-builder: Enter', () => {
     await put(builder, item(builder, 0), 'end');
     await typed(builder, '{Shift>}{Enter}{/Shift}Two');
     expect(itemsOf(rootList(builder)).length).toBe(2);
+    expect(values(builder)[0]).toBe('\nOne\nTwo');
     await put(builder, item(builder, 1), 'end');
     await typed(builder, '{Enter}two');
     expect(values(builder)[1]).toBe('- item\n- two');
