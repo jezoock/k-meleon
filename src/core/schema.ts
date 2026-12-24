@@ -23,8 +23,13 @@ export interface AttrSpec {
    * that a rendering puts in a class. A value read or given as a document is cut to its first such word, or takes the
    * default where it has none; a command with another value does not apply. `codeBlock.language` of the standard
    * vocabulary is one whether or not the type says so.
+   *
+   * `'line'`: one line of text of at most 1,024 characters (the info string of a code fence), without control characters or
+   * spaces at its ends. A value read or given as a document is made one line (line ends and tabs become spaces, other
+   * control characters are removed, its ends are trimmed), or takes the default where it is then empty or too long; a
+   * command with another value does not apply.
    */
-  format?: 'url' | 'token';
+  format?: 'url' | 'token' | 'line';
 }
 
 /**

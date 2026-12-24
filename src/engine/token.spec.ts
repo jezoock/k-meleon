@@ -21,7 +21,10 @@ const code = (language?: unknown) => ({
 /** A type whose `codeBlock.language` does not say it is a token: it is one all the same. */
 const silent: TextType = {
   ...markdown,
-  schema: { ...markdown.schema, blocks: { ...markdown.schema.blocks, codeBlock: { code: true, attrs: { language: { type: 'string', default: null } } } } },
+  schema: {
+    ...markdown.schema,
+    blocks: { ...markdown.schema.blocks, codeBlock: { code: true, attrs: { language: { type: 'string', default: null }, info: { type: 'string', default: null } } } },
+  },
 };
 
 const create = (textType: TextType, losses: string[] = []) =>
@@ -39,16 +42,19 @@ const rendered = (textType: TextType, document: KmDocument) => {
   return Array.from(element.querySelectorAll('code'), node => node.getAttribute('class'));
 };
 
+/** A code block as the editor gives it: Markdown has `info` too. */
+const fitted = (language: string | null, extra: object) => ({ ...code(), attrs: { language, ...extra } });
+
 describe.each([
-  ['html', html, '<pre><code class="language-x">t</code></pre>'],
-  ['markdown', markdown, '```x\nt\n```'],
-  ['a type that does not say so', silent, '```x\nt\n```'],
-])('the language of a code block in %s', (_name, type, value) => {
+  ['html', html, '<pre><code class="language-x">t</code></pre>', {}],
+  ['markdown', markdown, '```x\nt\n```', { info: null }],
+  ['a type that does not say so', silent, '```x\nt\n```', { info: null }],
+])('the language of a code block in %s', (_name, type, value, extra) => {
   it('is cut to its first token in a document given to the editor, and the loss is reported', () => {
     const losses: string[] = [];
     const engine = create(type, losses);
     engine.setDocument(doc(code('x card modal-overlay')));
-    expect(engine.getDocument()).toEqual(doc(code('x')));
+    expect(engine.getDocument()).toEqual(doc(fitted('x', extra)));
     expect(engine.getValue()).toBe(value);
     expect(rendered(type, engine.getDocument())).toEqual(['language-x']);
     expect(losses).toEqual(['attr codeBlock.language']);
@@ -60,7 +66,7 @@ describe.each([
     for (const language of ['', '  ', '{}', '"<>', 5, ['x'], { a: 1 }]) {
       const engine = create(type);
       engine.setDocument(doc(code(language)));
-      expect(engine.getDocument(), JSON.stringify(language)).toEqual(doc(code(null)));
+      expect(engine.getDocument(), JSON.stringify(language)).toEqual(doc(fitted(null, extra)));
       expect(rendered(type, engine.getDocument())).toEqual([null]);
     }
   });
@@ -75,7 +81,7 @@ describe.each([
     expect(engine.apply([{ op: 'setAttrs', attrs: { language: 'x card' } }])).toBe(false);
     expect(engine.apply([{ op: 'setBlock', block: 'codeBlock', attrs: { language: 'x card' } }])).toBe(false);
     expect(engine.apply([{ op: 'insertNode', node: code('x card') as never }])).toBe(false);
-    expect(engine.getDocument()).toEqual(doc(code('js')));
+    expect(engine.getDocument()).toEqual(doc(fitted('js', extra)));
     expect(engine.apply([{ op: 'setAttrs', attrs: { language: 'c++' } }])).toBe(true);
   });
 });
@@ -96,7 +102,7 @@ describe('the language of a code block in a value', () => {
   it('is one token in the info string of a Markdown fence', () => {
     const engine = create(markdown);
     engine.setValue('```x card modal-overlay\nt\n```');
-    expect(engine.getDocument()).toEqual(doc(code('x')));
+    expect(engine.getDocument()).toEqual(doc(fitted('x', { info: 'card modal-overlay' })));
   });
 });
 

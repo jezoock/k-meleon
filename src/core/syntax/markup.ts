@@ -7,7 +7,7 @@
 // their content). Safety does not depend on the parser: what is written comes from the document, which has only what the
 // rules read, never from the source; its URLs are checked where documents enter (core/sanitize.ts).
 
-import { firstToken } from '../attrs';
+import { formatterOf } from '../attrs';
 import { listStart } from '../list-start';
 import type { Attrs, JsonValue, KmElementNode, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledAttrMapping, CompiledSyntax, CompiledTagAtomRule, CompiledTagBlockRule, CompiledTagMarkRule } from './compile';
@@ -383,8 +383,9 @@ export class MarkupWriter {
       if (value === undefined || value === null) continue;
       const spec = specs[attr];
       if (spec && 'default' in spec && JSON.stringify(spec.default) === JSON.stringify(value)) continue;
-      // The document is fitted before it is written: a token is one already, and is checked again where it becomes markup.
-      const written = spec?.format === 'token' ? firstToken(value) : typeof value === 'object' ? JSON.stringify(value) : String(value);
+      // The document is fitted before it is written: a token or a line is one already, and is checked again where it becomes markup.
+      const format = spec && formatterOf(spec);
+      const written = format ? format(value) : typeof value === 'object' ? JSON.stringify(value) : String(value);
       if (written !== undefined) out += this.attribute(name, prefix + written);
     }
     return out;
