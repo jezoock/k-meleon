@@ -32,13 +32,23 @@ export const newBlockId = (): string => `${PREFIX}-${(++counter).toString(36)}`;
 export const error = (code: BlockErrorCode, message: string): BlockError => ({ code, message });
 
 /** An empty tree. */
-export const emptyTree = (): BlockTree => Object.freeze({ blocks: Object.freeze([]) as readonly Block[] });
+export const emptyTree = (): BlockTree => treeOf([]);
 
-/** A tree of these blocks. */
-export const treeOf = (blocks: readonly Block[]): BlockTree => Object.freeze({ blocks: Object.isFrozen(blocks) ? blocks : Object.freeze([...blocks]) });
-
-/** The blocks this module made: frozen, with frozen attributes and children. */
+/** The blocks this module made: frozen, with frozen attributes and children. And the trees it made of them only. */
 const made = new WeakSet<object>();
+
+/** A tree of blocks this module made. */
+export const treeOf = (blocks: readonly Block[]): BlockTree => {
+  const tree = Object.freeze({ blocks: Object.isFrozen(blocks) ? blocks : Object.freeze([...blocks]) });
+  made.add(tree);
+  return tree;
+};
+
+/**
+ * Whether a block or a tree is one this module made, frozen all through: nothing in it can change, so what is known of
+ * it (its index, its shape, its state) holds.
+ */
+export const isMade = (value: unknown): boolean => typeof value === 'object' && value !== null && made.has(value);
 const own = <B extends Block>(block: B): B => {
   made.add(block);
   return Object.freeze(block);
@@ -67,6 +77,41 @@ export const adopt = (block: Block): Block => {
     default:
       return opaqueBlock(block.id, block.type, block.source);
   }
+};
+
+/**
+ * A frozen copy of a block given by a caller, each property read once, so that what is checked is what is kept: a block
+ * changed or with getters cannot pass the checks as one block and go into the tree as another. Blocks this module made
+ * are kept as they are. Nothing is copied past the depth or the number of blocks a tree holds: the checks refuse it.
+ */
+export const snapshot = (block: unknown): unknown => {
+  let count = 0;
+  const attrs = (value: unknown) => (isPlainObject(value) ? frozenJson(value as JsonValue) : value);
+  const copy = (item: unknown, depth: number): unknown => {
+    if (isMade(item) || !isPlainObject(item) || depth > MAX_DEPTH + 1 || ++count > MAX_BLOCKS + 1) return item;
+    const { id, type, kind } = item;
+    switch (kind) {
+      case 'text':
+        return Object.freeze({ id, type, kind, attrs: attrs(item.attrs), textType: item.textType, value: item.value });
+      case 'container': {
+        const children = item.children;
+        return Object.freeze({
+          id,
+          type,
+          kind,
+          attrs: attrs(item.attrs),
+          children: Array.isArray(children) ? Object.freeze(children.map(child => copy(child, depth + 1))) : children,
+        });
+      }
+      case 'leaf':
+        return Object.freeze({ id, type, kind, attrs: attrs(item.attrs) });
+      case 'opaque':
+        return Object.freeze({ id, type, kind, source: item.source });
+      default:
+        return Object.freeze({ id, type, kind });
+    }
+  };
+  return copy(block, 1);
 };
 
 /** The kind of the blocks of a type. */
@@ -308,6 +353,7 @@ const makeBlock = (registry: BlockTypeRegistry, name: string, init: BlockInit, o
     if (children.length < min) return fail('too-few', `A block "${name}" holds at least ${min} blocks.`);
     if (children.length > max) return fail('too-many', `A block "${name}" holds at most ${max} blocks.`);
     const ids = new Set<string>();
+    children = children.map(snapshot) as Block[];
     for (const child of children) {
       const checked = blockProblem(registry, child, type, depth + 1, id => ids.has(id), opaqueDepths);
       if (checked.error) return { ok: false, error: checked.error };

@@ -24,7 +24,7 @@ import type { ContentLoss } from '../editor';
 import { attrsToWrite, delimiterJson, readBlockAttrs } from './attrs';
 import type { LossReport, RawAttrs } from './attrs';
 import { MAX_ATTRS_LENGTH, MAX_BLOCKS, MAX_DEPTH, isBlockTypeName, isPlainObject } from './limits';
-import { admits, containerBlock, kindOf, leafBlock, newBlockId, opaqueBlock, textBlock } from './tree';
+import { admits, containerBlock, isMade, kindOf, leafBlock, newBlockId, opaqueBlock, textBlock } from './tree';
 import type { Block, BlockTree, BlockType, BlockTypeRegistry, ContainerBlock, OpaqueBlock } from './types';
 
 /** What reading and writing a value need: the block types, and the block (and text type) of text outside delimiters. */
@@ -602,7 +602,8 @@ const shapeOf = (block: OpaqueBlock): OpaqueShape => {
     hasContent: !!raw && !raw.selfClosing && hasContent(source.slice(raw.innerStart, raw.innerEnd)),
     height: raw ? rawHeight(raw) : 0,
   };
-  shapes.set(block, shape);
+  // Only a block this module made cannot change: the shape of another is read each time.
+  if (isMade(block)) shapes.set(block, shape);
   return shape;
 };
 
