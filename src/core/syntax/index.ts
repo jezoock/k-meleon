@@ -19,6 +19,7 @@ import type { ContentState } from './content';
 import type { BlockInfo, Draft } from './model';
 
 import { SyntaxDefinitionError } from './errors';
+import { readScope } from './templates';
 import { trimEnd, trimStart } from './trim';
 
 export { compileSyntax } from './compile';
@@ -122,7 +123,7 @@ const commentSegments = (syntax: CompiledSyntax, source: string): CommentSegment
 /** Reads a string with a syntax into a document the type's schema allows. Never throws on user input. */
 export const readSyntax = (type: TextType, syntax: SyntaxDefinition, source: string, options: SyntaxOptions = {}): KmDocument => {
   const compiled = compileSyntax(type, syntax);
-  return compiled.model.fitDocument({ type: 'doc', content: readDrafts(compiled, source, options) });
+  return compiled.model.fitDocument({ type: 'doc', content: readScope(() => readDrafts(compiled, source, options)) });
 };
 
 const readDrafts = (syntax: CompiledSyntax, source: string, options: SyntaxOptions): Draft[] => {
@@ -190,7 +191,11 @@ const readComment = (syntax: CompiledSyntax, segment: CommentSegment, readSource
 };
 
 /** Writes a document with a syntax. */
-export const writeSyntax = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, options: SyntaxOptions = {}): string => {
+export const writeSyntax = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, options: SyntaxOptions = {}): string =>
+  // The writer reads back what it writes.
+  readScope(() => writeDocument(type, syntax, document, options));
+
+const writeDocument = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, options: SyntaxOptions): string => {
   const compiled = compileSyntax(type, syntax);
   const blocks = compiled.model.fitDocument(document).content;
   const separator = compiled.separator;
@@ -232,7 +237,10 @@ export class SyntaxWriteCache {
  * string. `null` when it cannot be written so (the syntax has comment rules or markup, or a block does not fit on its own,
  * or not where it is): then `writeSyntax()` writes it.
  */
-export const writeSyntaxCached = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, cache: SyntaxWriteCache): string | null => {
+export const writeSyntaxCached = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, cache: SyntaxWriteCache): string | null =>
+  readScope(() => writeCached(type, syntax, document, cache));
+
+const writeCached = (type: TextType, syntax: SyntaxDefinition, document: KmDocument, cache: SyntaxWriteCache): string | null => {
   const compiled = compileSyntax(type, syntax);
   if (compiled.mode === 'markup' || compiled.blocks.some(rule => rule.kind === 'comment')) return null;
   const { model, separator } = compiled;

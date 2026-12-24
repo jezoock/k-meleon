@@ -2,8 +2,9 @@
 // open with the same structure. The inline content of each paragraph (marks, line breaks, escapes, Unicode) is written by the
 // declarative syntax of the type (`context.syntax`); this code writes what a rule cannot: the header with its font table, its
 // stylesheet (headings are real heading styles, with their outline level) and its list tables, the properties of each
-// paragraph, which depend on where it is (the level of a list, the number of an item), and links, whose URL may be longer than
-// a template of the syntax takes. Never throws, and does not recurse: a document nested however deep is written.
+// paragraph, which depend on where it is (the level of a list, the number of an item), and links, as `HYPERLINK` fields whose
+// URL has up to `MAX_URL_LENGTH` characters, as the reader takes them. Never throws, and does not recurse: a document nested
+// however deep is written.
 
 import { isSafeUrl } from '../../core';
 import type { CodecContext, KmDocument, KmElementNode, KmNode } from '../../core';

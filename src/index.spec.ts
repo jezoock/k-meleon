@@ -18,6 +18,7 @@ describe('the package root', () => {
     expect(Object.keys(api).sort()).toEqual([
       'CORE_COMMAND_IDS',
       'ConversionError',
+      'MAX_URL_LENGTH',
       'SAFE_URL_SCHEMES',
       'TEXT_TYPE_NAME',
       'TextTypeDefinitionError',
