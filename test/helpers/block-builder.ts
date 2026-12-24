@@ -1,6 +1,7 @@
 // The helpers of the browser tests of <km-block-builder>: the block types of the fixtures registered in the registry of the
 // page, and what the tests read of a builder.
 
+import { expect } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { getBlockTypeRegistry } from '../../src/core/blocks';
 import { blockTypes } from '../fixtures/block-types';
@@ -29,10 +30,14 @@ export const mountBuilder = async (value: string, attributes = ''): Promise<Buil
   return builder;
 };
 
-/** Waits for the builder to draw, and for its editors to be loaded. */
+/**
+ * Waits for the builder to draw, and for its editors to be loaded, with their text types: a type loaded on demand replaces the
+ * editable element of its editor when it comes, and the caret with it.
+ */
 export const settle = async (builder: Builder) => {
   await nextFrame();
   await Promise.all(Array.from(builder.querySelectorAll<HTMLKmEditorElement>('km-editor')).map(editor => editor.componentOnReady()));
+  await expect.poll(() => builder.querySelector('km-editor.--loading')).toBeNull();
   await nextFrame();
 };
 
