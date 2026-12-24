@@ -439,9 +439,10 @@ export const readInline = (syntax: CompiledSyntax, block: BlockInfo, source: str
         // The text between is an attribute too (an autolink: its URL), where it matches the pattern of the attribute.
         const textValues: Record<string, string> = {};
         if (rule.textAttr) {
+          // A URL that is too long is no link: known before its pattern runs over it.
+          if (rule.textUrl && rule.textPrefix.length + inner.length > MAX_URL_LENGTH) continue;
           if (rule.textPattern && !rule.textPattern.test(inner)) continue;
           textValues[rule.textAttr] = rule.textPrefix + inner;
-          if (rule.textUrl && textValues[rule.textAttr].length > MAX_URL_LENGTH) continue;
         }
         const mark = markOf(rule, { ...match.values, ...close.values, ...textValues });
         if (!mark) continue;
