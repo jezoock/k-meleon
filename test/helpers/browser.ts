@@ -43,23 +43,8 @@ export const clipboardEvent = (type: 'copy' | 'cut' | 'paste', clipboardData: Da
 /** The mouse, step by step: moved to a point of the viewport (in 4 steps), pressed, released (a drag with a pointer). */
 export const mouse = {
   move: (x: number, y: number) => commands.mouse('move', x, y),
-  down: () => {
-    // Added before the listeners that a press adds, so it hears the events before them.
-    window.addEventListener('pointermove', dropStrayMove, true);
-    return commands.mouse('down');
-  },
-  up: async () => {
-    await commands.mouse('up');
-    window.removeEventListener('pointermove', dropStrayMove, true);
-  },
-};
-
-/**
- * With the button held, Firefox under Playwright may send, after the page has moved what is under the pointer, a move with no
- * button at a place the mouse never was. A drag would take it for a release it did not hear of, and be cancelled.
- */
-const dropStrayMove = (event: PointerEvent) => {
-  if (event.buttons === 0) event.stopImmediatePropagation();
+  down: () => commands.mouse('down'),
+  up: () => commands.mouse('up'),
 };
 
 /** A component element: the method the Stencil runtime adds to it. */

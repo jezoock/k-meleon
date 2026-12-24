@@ -147,6 +147,9 @@ export default defineVitestConfig({
           name: 'browser',
           include: ['src/**/*.browser.ts'],
           setupFiles: ['./test/setup/browser.ts'],
+          // In Firefox, one test file at a time. Its pages share one process, and there the capture of the mouse (a drag) is
+          // shared too: a click of another file's page lands on the one that drags, which ends the drag and loses the click.
+          fileParallelism: !browsers.includes('firefox'),
           browser: {
             enabled: true,
             headless: true,
