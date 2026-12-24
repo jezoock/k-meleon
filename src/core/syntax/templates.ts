@@ -304,11 +304,13 @@ interface SourceState {
   budget: number;
   /** Where the value of a pattern ends, by pattern and by where it starts; -1 when there is none. */
   ends: Map<string, Map<number, number>>;
-  /** The last URL read: where it is, and its text (`null` when it is longer than `MAX_URL_LENGTH`). */
-  last?: { start: number; end: number; text: string | null };
+  /** The last URL read: where it starts (-1 for none) and ends, and its text (`null` when it is longer than `MAX_URL_LENGTH`). */
+  lastStart: number;
+  lastEnd: number;
+  lastText: string | null;
 }
 
-const sourceState = (source: string): SourceState => ({ budget: WIDE_BUDGET * source.length, ends: new Map() });
+const sourceState = (source: string): SourceState => ({ budget: WIDE_BUDGET * source.length, ends: new Map(), lastStart: -1, lastEnd: -1, lastText: null });
 
 /** The states of the sources of the read that runs, if one does. */
 let scope: BySource<SourceState> | undefined;
@@ -358,13 +360,6 @@ const newlines = new Occurrences(positionsOf('\n'));
 
 /** The whitespace of a source. */
 const spaces = new Occurrences(source => Array.from(source.matchAll(/\s/gu), match => match.index));
-
-/** An attempt to match a template: the state of its source, and whether all it reads is charged to the budget. */
-interface Attempt {
-  state: SourceState;
-  /** Its literals lie past the ordinary bounds: all it reads is charged. */
-  wide: boolean;
-}
 
 /** A template compiled to match a source and to be filled. */
 export class CompiledTemplate {
@@ -460,8 +455,8 @@ export class CompiledTemplate {
    * occurrence of the literal that follows it that is not escaped, on one line. A value spans at most `TEMPLATE_WINDOW`
    * characters of the source, a URL at most `MAX_URL_LENGTH` once read, and as many times as writing a character can take
    * in the source; a longer value is no match, never a shorter one. A pattern runs from where its value starts, within
-   * `TEMPLATE_WINDOW` characters and one, and sees nothing else of the source; a URL's runs again within its bound when its
-   * match fills them.
+   * `TEMPLATE_WINDOW` characters and one, and sees nothing else of the source; a URL's runs again within its bound when that
+   * match does not end before the literal that follows the value.
    *
    * Reading a source is linear in its length, but for the patterns, which run in the ordinary bounds. The literals and line
    * ends are found once per source, and the values after another value once per place; values are read once the whole
@@ -471,6 +466,8 @@ export class CompiledTemplate {
    */
   match(source: string, position: number): { end: number; values: Record<string, string> } | null {
     if (this.head && !source.startsWith(this.head, position)) return null;
+    // Literal text only (`[/url]`): nothing else to look for.
+    if (this.steps.length === 1) return { end: position + this.head.length, values: {} };
     const limit = position + this.span;
     const wideLimit = position + this.wideSpan;
     let wide = false;
@@ -487,8 +484,8 @@ export class CompiledTemplate {
     }
     const state = (scope ?? new BySource(sourceState)).get(source);
     if (wide && state.budget <= 0) return null;
-    const attempt: Attempt = { state, wide };
-    const found: { step: ValueStep; start: number; end: number }[] = [];
+    // Where each value starts and ends, in turn.
+    const found: number[] = [];
     let at = position;
     for (const step of this.steps) {
       if (step.kind === 'literal') {
@@ -496,15 +493,19 @@ export class CompiledTemplate {
         at += step.text.length;
         continue;
       }
-      const end = this.find(step, source, at, attempt);
+      const end = this.find(step, source, at, state, wide);
       if (end === -1) return null;
-      found.push({ step, start: at, end });
+      found.push(at, end);
       at = end;
     }
     // The values are read once the whole template matches: an opening that does not match reads nothing.
     const values: Record<string, string> = {};
-    for (const { step, start, end } of found) {
-      const text = step.url ? this.readUrl(source, start, end, attempt) : this.readValue(source, start, end, attempt);
+    let index = 0;
+    for (const step of this.steps) {
+      if (step.kind === 'literal') continue;
+      const start = found[index++];
+      const end = found[index++];
+      const text = step.url ? this.readUrl(source, start, end, state, wide) : this.readValue(source, start, end, state, wide);
       if (text === null) return null;
       values[step.name] = text;
     }
@@ -512,15 +513,14 @@ export class CompiledTemplate {
   }
 
   /** Where the value of a placeholder that starts at a position ends; -1 when there is none. */
-  private find(step: Exclude<MatchStep, { kind: 'literal' }>, source: string, at: number, attempt: Attempt): number {
+  private find(step: Exclude<MatchStep, { kind: 'literal' }>, source: string, at: number, state: SourceState, wide: boolean): number {
     switch (step.kind) {
       case 'pattern': {
-        const { state } = attempt;
-        let known = state.ends.get(step.key);
+        let known = step.later || (step.url && state.ends.size) ? state.ends.get(step.key) : undefined;
         const end = known?.get(at);
         if (end !== undefined) return end;
         const ordinary = TEMPLATE_WINDOW + 1;
-        let length = this.run(step.regex, source, at, ordinary, attempt.wide ? state : undefined);
+        let length = this.run(step.regex, source, at, ordinary, wide ? state : undefined);
         let wider = false;
         // A URL may go on past the ordinary window, unless the match there is final: there is none, it covers the rest of the
         // source, or it ends in the window before the literal that follows the value. Else the pattern runs again within the
@@ -566,8 +566,8 @@ export class CompiledTemplate {
   }
 
   /** A value that is not a URL, read. */
-  private readValue(source: string, start: number, end: number, attempt: Attempt): string {
-    if (attempt.wide) attempt.state.budget -= end - start;
+  private readValue(source: string, start: number, end: number, state: SourceState, wide: boolean): string {
+    if (wide) state.budget -= end - start;
     return this.escapes.read(source.slice(start, end));
   }
 
@@ -575,17 +575,17 @@ export class CompiledTemplate {
    * A URL, read: `null` when it is longer than `MAX_URL_LENGTH`, or longer than `TEMPLATE_WINDOW` in the source once the
    * budget is spent. The last one read is kept: openings that share it read it once.
    */
-  private readUrl(source: string, start: number, end: number, attempt: Attempt): string | null {
-    const { state } = attempt;
-    const last = state.last;
-    if (last && last.start === start && last.end === end) return last.text;
-    if (end - start > TEMPLATE_WINDOW || attempt.wide) {
+  private readUrl(source: string, start: number, end: number, state: SourceState, wide: boolean): string | null {
+    if (state.lastStart === start && state.lastEnd === end) return state.lastText;
+    if (end - start > TEMPLATE_WINDOW || wide) {
       if (state.budget <= 0) return null;
       state.budget -= end - start;
     }
     const text = this.escapes.read(source.slice(start, end));
-    state.last = { start, end, text: text.length > MAX_URL_LENGTH ? null : text };
-    return state.last.text;
+    state.lastStart = start;
+    state.lastEnd = end;
+    state.lastText = text.length > MAX_URL_LENGTH ? null : text;
+    return state.lastText;
   }
 
   /**
