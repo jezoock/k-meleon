@@ -89,6 +89,40 @@ describe('Enter at the end of a block', () => {
   });
 });
 
+describe('Enter in the empty last block of a container', () => {
+  const registry = createBlockTypeRegistry([
+    defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } }),
+    defineBlockType({ name: 'acme/box', label: 'Box', container: { types: ['paragraph'] } }),
+    defineBlockType({ name: 'acme/pair', label: 'Pair', container: { types: ['paragraph'], min: 2 } }),
+    defineBlockType({ name: 'acme/sealed', label: 'Sealed', container: { types: ['acme/box'] } }),
+  ]);
+  const model = createBlockModel({ registry });
+  const box = (name: string, ...content: string[]) => `<!-- km:${name} -->\n${content.join('\n')}\n<!-- /km:${name} -->`;
+  const empty = p('');
+  const on = (value: string, path: number[]) => {
+    const { tree } = read(value, model);
+    return { tree, plan: enter(model, tree, idOf(tree, path), caret({ atFreeEnd: true, empty: true })) };
+  };
+
+  it('leaves a container of the page: a paragraph after it', () => {
+    const { tree, plan } = on(box('acme/box', p('a'), empty), [0, 1]);
+    expect(plan?.operation).toMatchObject([
+      { op: 'remove', id: idOf(tree, [0, 1]) },
+      { op: 'insert', parent: null, index: 1 },
+    ]);
+  });
+
+  it.each([
+    ['its only block, which the container stays around', box('acme/box', empty), [0, 0]],
+    ['a block that is not the last', box('acme/box', empty, p('a')), [0, 0]],
+    ['a container that would go under its min', box('acme/pair', p('a'), empty), [0, 1]],
+    ['one that nothing may follow where it is', box('acme/sealed', box('acme/box', p('a'), empty)), [0, 0, 1]],
+  ])('adds a block as anywhere else for %s', (_what, value, path) => {
+    const { tree, plan } = on(value, path);
+    expect(plan?.operation).toMatchObject({ op: 'insert', parent: idOf(tree, path.slice(0, -1)), index: path[path.length - 1] + 1 });
+  });
+});
+
 describe('Backspace at the start of a block', () => {
   const start = (value: string, path: number[], context: Partial<CaretContext> = {}) => {
     const { model, tree } = read(value);

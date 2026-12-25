@@ -81,11 +81,12 @@ interface MenuEntry {
   run?: () => void;
 }
 
-/** The menu that is open: the control it belongs to (`owner`), its name and its entries. */
+/** The menu that is open: the control it belongs to (`owner`), its name and its entries, and what makes them. */
 interface OpenMenu {
   owner: string;
   label: string;
   entries: MenuEntry[];
+  make(): MenuEntry[];
 }
 
 /** The confirmation of a transform that loses content, shown by the builder. */
@@ -404,8 +405,8 @@ export class KmBlockBuilder {
   }
 
   /**
-   * A type was registered (`registerBlockType()`): the menus read the registry as they open; the blocks of it the value has
-   * are read again while the user has not changed anything, and the builder is drawn again.
+   * A type was registered (`registerBlockType()`): the blocks of it the value has are read again while the user has not
+   * changed anything, the menu that is open offers it, and the builder is drawn again.
    */
   private blockTypesChanged() {
     const losses = this.doc.revive();
@@ -414,6 +415,8 @@ export class KmBlockBuilder {
       this.updateFormState();
       this.reportLosses(losses);
     }
+    if (this.menu) this.menu = { ...this.menu, entries: this.menu.make() };
+    if (this.slash) this.slash = { ...this.slash, entries: this.slashEntries(this.slash.id), active: 0 };
     this.revision++;
   }
 
@@ -1479,10 +1482,13 @@ export class KmBlockBuilder {
     );
   }
 
-  /** Where the focus goes on a new block: its editor, the first text in it for a list or a quote, else the block. */
+  /**
+   * Where the focus goes on a new block: its editor, the first text in it for a list, a quote or a container of the page,
+   * else the block (what is typed there would be lost).
+   */
   private focusOfNew(block: Block): FocusTarget {
     let text: Block | undefined = block;
-    while (text?.kind === 'container' && behaviorOf(this.typeOf(text)).focusInside) text = text.children[0];
+    while (text?.kind === 'container' && (behaviorOf(this.typeOf(text)).focusInside || !isBaseBlockType(this.typeOf(text)))) text = text.children[0];
     return text?.kind === 'text' ? { kind: 'editor', id: text.id, at: 'start' } : { kind: 'block', id: block.id };
   }
 
@@ -1585,12 +1591,12 @@ export class KmBlockBuilder {
 
   //#region MENUS
 
-  private openMenu(owner: string, label: string, entries: MenuEntry[]) {
+  private openMenu(owner: string, label: string, make: () => MenuEntry[]) {
     if (this.menu?.owner === owner) {
       this.closeMenu(true);
       return;
     }
-    this.menu = { owner, label, entries };
+    this.menu = { owner, label, entries: make(), make };
     this.menuToPlace = true;
     document.addEventListener('pointerdown', this.outsidePointerDown, true);
   }
@@ -1775,12 +1781,15 @@ export class KmBlockBuilder {
       if (!block || behaviorOf(this.typeOf(block)).keepsEnter) return;
       // Only "/" itself, typed: not a text that is left starting with "/" once something is deleted.
       if (query !== '' || !grew || this.slashDismissed === id) return;
-      const entries = slashTypes(this.doc.model, this.doc.tree, id, this.offered()).map(entry => ({ ...entry, label: this.typeName(entry.type) }));
-      menu = { id, query, active: 0, entries };
+      menu = { id, query, active: 0, entries: this.slashEntries(id) };
     }
     this.slash = { ...menu, query, active: 0 };
     const count = this.slashOptions().length;
     if (count) this.announce(this.text('blockSlashCount', { count }));
+  }
+
+  private slashEntries(id: string): SlashMenu['entries'] {
+    return slashTypes(this.doc.model, this.doc.tree, id, this.offered()).map(entry => ({ ...entry, label: this.typeName(entry.type) }));
   }
 
   private closeSlash() {
@@ -2455,7 +2464,7 @@ export class KmBlockBuilder {
           aria-expanded={this.menu?.owner === owner ? 'true' : 'false'}
           aria-disabled={full ? 'true' : undefined}
           onClick={() => {
-            if (!full) this.openMenu(owner, label, this.insertEntries(parent?.id ?? null, count));
+            if (!full) this.openMenu(owner, label, () => this.insertEntries(parent?.id ?? null, count));
           }}
         >
           {this.renderIcon('plus')}
@@ -2539,7 +2548,7 @@ export class KmBlockBuilder {
       const label = this.text(labelKey);
       return (
         <div class="km-block-builder__menu-wrapper" key={`${action}-wrapper`}>
-          {this.renderButton(action, label, icon, disabled, () => this.openMenu(owner, label, entries()), { menuOwner: owner, chevron })}
+          {this.renderButton(action, label, icon, disabled, () => this.openMenu(owner, label, entries), { menuOwner: owner, chevron })}
           {this.renderMenu(owner)}
         </div>
       );
@@ -2681,7 +2690,7 @@ export class KmBlockBuilder {
               title={insertLabel}
               aria-haspopup="menu"
               aria-expanded={this.menu?.owner === insertOwner ? 'true' : 'false'}
-              onClick={() => this.openMenu(insertOwner, insertLabel, this.insertEntries(parent?.id ?? null, index))}
+              onClick={() => this.openMenu(insertOwner, insertLabel, () => this.insertEntries(parent?.id ?? null, index))}
             >
               {this.renderIcon('plus')}
             </button>

@@ -42,10 +42,10 @@ describe('the callout example', () => {
   it('is written as an aside with its tone and its title, escaped', async () => {
     const value = block('acme/callout', text, '{"tone":"warning","title":"\\u003cb\\u003e & co"}');
     expect(await renderBlocksToHtml(value)).toEqual({
-      html: '<aside class="km-callout km-callout--warning"><p class="km-callout__title">&lt;b&gt; &amp; co</p><p class="km-text-plain">Take care.</p></aside>',
+      html: '<aside class="acme-callout acme-callout--warning"><p class="acme-callout__title">&lt;b&gt; &amp; co</p><p class="km-text-plain">Take care.</p></aside>',
       losses: [],
     });
-    expect((await renderBlocksToHtml(block('acme/callout', text))).html).toBe('<aside class="km-callout km-callout--info"><p class="km-text-plain">Take care.</p></aside>');
+    expect((await renderBlocksToHtml(block('acme/callout', text))).html).toBe('<aside class="acme-callout acme-callout--info"><p class="km-text-plain">Take care.</p></aside>');
   });
 
   it('has French texts for its label and its attributes', () => {

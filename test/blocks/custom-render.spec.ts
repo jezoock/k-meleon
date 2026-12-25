@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createBlockModel, createBlockTypeRegistry, defineBlockType, renderBlocksToHtml } from '../../src/core/blocks';
+import { createBlockModel, createBlockTypeRegistry, defineBlockType, registerBaseBlockTypes, renderBlocksToHtml } from '../../src/core/blocks';
 import type { BlockHtml, BlockHtmlInput, BlockTree, BlockTypeSpec } from '../../src/core/blocks';
+import { markdown } from '../../src/types/markdown';
 import { MAX_RENDERED_DEPTH, MAX_RENDERED_NODES, MAX_RENDERED_TEXT } from '../../src/core/blocks/html/custom';
-import { expectLinearTime } from '../helpers/timing';
+import { expectLinearTimeAsync } from '../helpers/timing';
 
 // `render.html` of a type of a page (docs/adr/0010-custom-block-types.md): whatever a renderer returns goes through the one
 // writer, and one that fails does not fail the rendering.
@@ -109,6 +110,14 @@ describe('the render.html of a type', () => {
     ['returns an object without a tag', () => ({ html: '<p>' }) as unknown as BlockHtml],
     ['nests too deep', () => deep(MAX_RENDERED_DEPTH + 1)],
     ['nests far too deep', () => deep(100_000)],
+    [
+      'nests too deep with children given alone',
+      () => {
+        let node: BlockHtml = 'x';
+        for (let i = 0; i <= MAX_RENDERED_DEPTH; i++) node = { tag: 'i', children: node as unknown as BlockHtml[] };
+        return node;
+      },
+    ],
     ['holds itself', () => cycle],
     ['returns too many nodes', () => Array.from({ length: MAX_RENDERED_NODES + 1 }, () => 'x')],
     ['returns a huge sparse list', () => new Array<BlockHtml>(1e9)],
@@ -134,16 +143,54 @@ describe('the render.html of a type', () => {
     expect(await renderBlocksToHtml('<!-- km:acme/box /-->', { registry })).toEqual({ html: '', losses: [] });
   });
 
-  it('renders a value in linear time, blocks side by side and nested', () => {
-    const registry = registryOf('container', ({ content }) => ({ tag: 'aside', children: [{ tag: 'p', children: ['t'] }, content] }));
+  const paragraphs = (count: number) => '<!-- km:paragraph -->\nx\n<!-- /km:paragraph -->\n'.repeat(count);
+  const chain = (depth: number, inside: string) => `${'<!-- km:acme/box -->\n'.repeat(depth)}${inside}${'\n<!-- /km:acme/box -->'.repeat(depth)}`;
+
+  // The size of the input grows with `size`: in width, in chains of the full depth, and in depth and width at once, where
+  // what a block holds copied again at each level would take the product of the two.
+  it.each<[string, Render, (size: number) => string, number]>([
+    ['side by side', ({ content }) => ({ tag: 'aside', children: [{ tag: 'p', children: ['t'] }, content] }), size => VALUES.container.repeat(size), 20_000],
+    ['nested', ({ content }) => ({ tag: 'aside', children: [content] }), size => chain(1000, paragraphs(1)).repeat(size / 1000), 80_000],
+    ['deep around wide, unwrapped', ({ content }) => content, size => chain(size / 100, paragraphs(size)), 80_000],
+  ])('renders a value in linear time: %s', { timeout: 60_000 }, async (label, html, value, size) => {
+    let calls = 0;
+    const registry = registryOf('container', block => (calls++, html(block)));
+    // The paragraphs inside must be read as such, not kept as source.
+    registerBaseBlockTypes(registry);
     const model = createBlockModel({ registry });
-    // renderBlocksToHtml() is asynchronous for the lazy types only: there are none here, and the walk runs when it is called.
-    const side = (count: number) => model.parse(VALUES.container.repeat(count)).tree;
-    const nested = (count: number) => model.parse(`${'<!-- km:acme/box -->\n'.repeat(Math.min(count, 1000))}x\n`.repeat(count / 1000)).tree;
-    for (const [label, input, size] of [
-      ['side by side', side, 20_000],
-      ['nested', nested, 40_000],
-    ] as const)
-      expectLinearTime(input, tree => void renderBlocksToHtml(tree, { registry }), size, label);
+    let written = '';
+    await expectLinearTimeAsync(
+      count => model.parse(value(count)).tree,
+      async tree => (written = (await renderBlocksToHtml(tree, { registry })).html),
+      size,
+      label,
+    );
+    expect(calls).toBeGreaterThan(0);
+    expect(written).toContain('<p class="km-text-plain">');
+  });
+
+  it('writes what a block holds once it has gone up many levels, nothing of it lost', async () => {
+    const registry = registryOf('container', ({ content }) => content);
+    const { html, losses } = await renderBlocksToHtml(chain(50, paragraphs(3)), { registry });
+    expect(html).toBe('<p class="km-text-plain">x</p>'.repeat(3));
+    expect(losses).toEqual([]);
+  });
+
+  it('writes no class of k-meleon that a renderer gives, and keeps those of what the block holds', async () => {
+    const { html } = await render('container', ({ content }) => ({ tag: 'div', attrs: { class: 'km-prompt a --docked ds-x km-block-builder__bar' }, children: [content] }));
+    expect(html).toBe('<div class="a"><p class="km-text-plain">kept</p></div>');
+  });
+
+  it('tells a loss of the text once when the renderer fails after it placed it', async () => {
+    const long = `[${'a`b`'.repeat(1000)}](https://example.com/${'q'.repeat(3000)})`;
+    const value = `<!-- km:acme/box {"textType":"markdown"} -->\n${long}\n<!-- /km:acme/box -->`;
+    const losses = async (html: Render | undefined) => {
+      const registry = createBlockTypeRegistry([defineBlockType({ name: 'acme/box', label: 'Box', text: { defaultType: 'plain' }, ...(html ? { render: { html } } : {}) })]);
+      return (await renderBlocksToHtml(value, { registry, textTypes: [markdown] })).losses.filter(loss => loss.kind === 'mark');
+    };
+    const plain = await losses(undefined);
+    expect(plain).toHaveLength(1);
+    expect(await losses(({ content }) => [content, 'x'.repeat(MAX_RENDERED_TEXT + 1)])).toEqual(plain);
+    expect(await losses(({ inline }) => [inline, 'x'.repeat(MAX_RENDERED_TEXT + 1)])).toEqual(plain);
   });
 });

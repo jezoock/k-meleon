@@ -193,6 +193,12 @@ const notDrawn = (rendering: Rendering, block: Block, source: () => string): Htm
   return asText ? [element('pre', { class: 'km-block-unknown' }, [element('code', undefined, [source()])])] : [];
 };
 
+/** A function run once, and its result kept. */
+const once = <T>(run: () => T): (() => T) => {
+  let result: { value: T } | undefined;
+  return () => (result ??= { value: run() }).value;
+};
+
 const readText = (rendering: Rendering, block: TextBlock): StaticText | undefined => {
   const value = typeof block.value === 'string' ? block.value : '';
   // The value of the plain type is its text: nothing to read.
@@ -215,15 +221,21 @@ const readText = (rendering: Rendering, block: TextBlock): StaticText | undefine
     // A source the syntax cannot take (nested past what it reads): the block is not drawn.
     return undefined;
   }
-  // One budget for each way the text is asked for.
-  const budget = () => markBudget(value.length, mark => rendering.report('mark', mark));
+  // One budget for each way the text is asked for. Its losses are told once: a text asked for again (a renderer that fails
+  // after it placed it, then the drawing without it) is the same text.
+  let counted = false;
+  const budget = () => {
+    const first = !counted;
+    counted = true;
+    return markBudget(value.length, mark => first && rendering.report('mark', mark));
+  };
   return {
-    blocks: () => {
+    blocks: once(() => {
       const blocks = documentBlocks(type, document, budget());
       // An empty text: one empty paragraph.
       return blocks.every(node => isElement(node, 'p') && !node.children?.length) ? [] : blocks;
-    },
-    inline: () => documentInline(type, document, budget()),
+    }),
+    inline: once(() => documentInline(type, document, budget())),
   };
 };
 

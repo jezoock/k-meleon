@@ -10,10 +10,10 @@
 import { defineBlockType } from 'k-meleon/blocks';
 
 /** The class of the box, the same in the static HTML and on the block in the builder: one stylesheet for both. */
-const classes = (tone: unknown): string[] => ['km-callout', `km-callout--${tone}`];
+const classes = (tone: unknown): string[] => ['acme-callout', `acme-callout--${tone}`];
 
 /** The title, when there is one: a text, whatever it holds. */
-const heading = (title: unknown) => Boolean(title) && { tag: 'p', attrs: { class: 'km-callout__title' }, children: [String(title)] };
+const heading = (title: unknown) => Boolean(title) && { tag: 'p', attrs: { class: 'acme-callout__title' }, children: [String(title)] };
 
 export const callout = defineBlockType({
   name: 'acme/callout',

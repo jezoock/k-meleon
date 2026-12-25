@@ -41,7 +41,7 @@ _Rejected:_
 - _Functions returning Stencil vnodes_ (the internal renderers): they tie a type to Stencil and to the structure of the builder, and do nothing on a server.
 - _A custom element per block type_, and _slots filled by the page_: as in 0008.
 - _A `toHTML()` string_: each type would be an injection to audit (ADR 0009).
-- _Behaviours of keys_ (Enter leaving a container) for types of a page: kept internal until a type needs them.
+- _Settings of the keys_ on the type: the one behaviour a container needs, being left, holds for all of them (below).
 
 ### What a renderer returns is checked
 
@@ -52,7 +52,11 @@ The function is the page's code, trusted; what it renders is made of untrusted v
 - The copy goes to the one writer of the static HTML (0009): allow-listed elements and attributes, checked URLs, everything escaped. The builder makes elements of the same structure through the same filter, never through `innerHTML`; there a link, a `<details>` and a `<summary>` are plain elements, so a preview does nothing.
 - What a block holds is written once, however many times its placeholder is there: else each level of nesting would double the output.
 - **A renderer that fails** (throws, returns something else, passes a bound, or gives no place to what the block holds) is set aside for that block: the block is written as one of a type without renderers, and listed in `losses` (`fallback: 'generic'`; a leaf as any leaf left out). The builder shows the label of the type, and warns once. No content is lost by a renderer.
-- Classes on the element of a block in the builder are plain tokens, none of those the builder reads (`--…`, `km-block-builder…`, `ds-…`).
+- Classes are plain tokens outside the namespaces of k-meleon and dot-stash (`km-`, `ds-`, `--`): on the element of a block, in the preview and in the static HTML, where the page loads the same stylesheet. An untrusted value put in a class could otherwise lay the block over the page or pass for a part of the builder. `classes()` returns a list.
+
+### Keys and focus
+
+A container of a page behaves as a quote where that loses nothing. A new one takes the focus in its first text, else on itself. Enter in its empty last block leaves it (a paragraph, else the first text type offered, after the container) when it keeps another block: with one, the container would be replaced, and its attributes with it unseen. Where it cannot be left (its `min`, or nothing may follow it), Enter adds a block, and so it now does in a list or a quote that cannot be left. Backspace does not unwrap a container of a page.
 
 The base blocks keep their internal renderers: theirs need the upload of an image, keys and columns, which the public shape does not have.
 
@@ -65,5 +69,4 @@ The base blocks keep their internal renderers: theirs need the upload of an imag
 
 ## Open questions
 
-1. **Keys of a container of a page**: Enter on an empty last block does not leave it (a `quote` does). Recommendation: a data flag (`exits`) on the type when asked for.
-2. **Translated enumeration values and previews.** Recommendation: wait for a need.
+1. **Translated enumeration values and previews.** Recommendation: wait for a need.

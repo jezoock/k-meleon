@@ -41,7 +41,7 @@ Changing the number of columns loses no block: a new column is empty, and the bl
 
 ## Block types of your own
 
-`registerBlockType()` of `k-meleon/blocks` adds one, with a namespaced name. Its `render` gives it an inert `preview`, `classes` on the element of its block and the `orientation` of its blocks, as data; its attributes are edited in the settings, and its label and theirs translated by `labels` ([Writing a block type](../../../docs/guides/block-types.md)).
+`registerBlockType()` of `k-meleon/blocks` adds one, with a namespaced name. Its `render` gives it an inert `preview`, `classes` on the element of its block and the `orientation` of its blocks, as data; its attributes are edited in the settings, and its label and theirs translated by `labels` ([Writing a block type](../../../docs/guides/block-types.md)). A new container takes the focus in its first text, and Enter in its empty last block leaves it when it keeps another block.
 
 ## Images and uploads
 

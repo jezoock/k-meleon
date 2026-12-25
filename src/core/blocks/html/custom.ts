@@ -22,6 +22,22 @@ const CONTENT: BlockHtml = Object.freeze({ tag: '#content' });
 const INLINE: BlockHtml = Object.freeze({ tag: '#inline' });
 
 /**
+ * The classes a renderer may not write: the namespace of k-meleon (and of dot-stash), which its stylesheets and the builder
+ * read. A renderer writes values that are untrusted: with them, one could lay a block over the page, or pass for a menu of
+ * the builder. In the static HTML and in the builder.
+ */
+export const RESERVED_CLASS = /^(?:--|km-|ds-)/;
+
+const classTokens = (value: string): string =>
+  value
+    .split(/\s+/)
+    .filter(token => !RESERVED_CLASS.test(token))
+    .join(' ');
+
+/** What a block holds as one node, which goes up the levels as it is: each node of it is copied once, however deep. */
+const group = (nodes: HtmlNode[]): HtmlNode[] => (nodes.length > 1 ? [{ tag: '#held', children: nodes }] : nodes);
+
+/**
  * The attributes a renderer gets: those of the type, each value checked (a tree made by hand holds anything). `undefined`
  * when a required one is missing.
  */
@@ -61,7 +77,7 @@ export const drawn = <I extends BlockRenderingInput>(render: (input: I) => Block
       // Once: a block held twice would double at each level of nesting.
       if (placed || !held) return;
       placed = true;
-      for (const child of (node === INLINE && held.inline ? held.inline : held.content)()) into.push(child);
+      for (const child of group((node === INLINE && held.inline ? held.inline : held.content)())) into.push(child);
     } else if (Array.isArray(node)) {
       if (node.length > MAX_RENDERED_NODES) fail();
       for (let i = 0; i < node.length; i++) copy(node[i], depth + 1, into);
@@ -72,13 +88,14 @@ export const drawn = <I extends BlockRenderingInput>(render: (input: I) => Block
       const written: Record<string, string | number> = {};
       if (typeof attrs === 'object' && attrs !== null) {
         for (const [name, value] of Object.entries(attrs)) {
-          if (typeof value === 'string') written[name] = count(value);
+          if (typeof value === 'string') written[name] = name === 'class' ? classTokens(count(value)) : count(value);
           else if (typeof value === 'number') written[name] = value;
         }
       }
       const inside: HtmlNode[] = [];
       // A void element has no content: what a renderer puts in one is left out, and a block placed there is not placed.
-      if (children !== undefined && !VOID.has(tag as string)) copy(children, depth, inside);
+      // A list counts its level as it is walked; a child given alone is a level as much.
+      if (children !== undefined && !VOID.has(tag as string)) copy(children, Array.isArray(children) ? depth : depth + 1, inside);
       into.push({ tag: tag as string, attrs: written, children: inside });
     }
   };

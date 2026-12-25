@@ -3,6 +3,7 @@
 
 import { jsonEqual } from '../../core/blocks/attrs';
 import type { Block, BlockModel, BlockOperation, BlockTree, TextBlock } from '../../core/blocks';
+import { isBaseBlockType } from '../../core/blocks/define';
 import type { JsonValue } from '../../core/document';
 import type { CaretContext } from '../../engine';
 import { behaviorOf } from './behaviors';
@@ -57,12 +58,19 @@ const textBlockFor = (
   return undefined;
 };
 
-/** Whether Enter in an empty block leaves its container: it is the last one of a list or a quote. */
-const isExit = (model: BlockModel, { parent, index }: BlockPlace): boolean =>
-  !!parent && !!behaviorOf(model.registry.get(parent.type)).exits && index === parent.children.length - 1;
+/**
+ * Whether Enter in an empty block leaves its container: it is the last one of a list, of a quote, or of a container of the
+ * page that keeps another block. A container of the page is never replaced by the paragraph: its attributes (a title, a
+ * tone) would go with it unseen.
+ */
+const isExit = (model: BlockModel, { parent, index }: BlockPlace): boolean => {
+  if (!parent || index !== parent.children.length - 1) return false;
+  const type = model.registry.get(parent.type);
+  return isBaseBlockType(type) ? !!behaviorOf(type).exits : parent.children.length > 1;
+};
 
 /**
- * Enter in the last block of a list or a quote, empty: a paragraph after the container, in the place of the block (of the
+ * Enter in the last block of such a container, empty: a paragraph after the container, in the place of the block (of the
  * container, when the block was all of it).
  */
 const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { block: TextBlock }, offered: Offered): EnterPlan | undefined => {
@@ -81,8 +89,8 @@ const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { bloc
 
 /**
  * `undefined`: Enter is the editor's (the caret is not at the free end of the content, the type keeps Enter, or no block may
- * go there). `'nothing'`: Enter does nothing, not even a line end (a heading; the empty last block of a list or a quote that
- * cannot be left). `offered`: the types the builder offers, which bound the block Enter makes.
+ * go there). `'nothing'`: Enter does nothing, not even a line end (a heading). A container that cannot be left (nothing
+ * may follow it) takes another block as anywhere else. `offered`: the types the builder offers, which bound the block Enter makes.
  */
 export const enterPlan = (model: BlockModel, tree: BlockTree, id: string, caret: CaretContext, offered: Offered = () => true): EnterPlan | 'nothing' | undefined => {
   const place = indexTree(tree).places.get(id);
@@ -92,7 +100,10 @@ export const enterPlan = (model: BlockModel, tree: BlockTree, id: string, caret:
   if (behavior.keepsEnter) return undefined;
   const otherwise = behavior.singleLine ? 'nothing' : undefined;
   if (!caret.atFreeEnd) return otherwise;
-  if (caret.empty && !block.value.trim() && isExit(model, place)) return exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered) ?? 'nothing';
+  if (caret.empty && !block.value.trim() && isExit(model, place)) {
+    const exit = exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered);
+    if (exit) return exit;
+  }
   const after = (next: Block): BlockOperation => ({ op: 'insert', parent: parent?.id ?? null, index: place.index + 1, block: next });
   // Another item of a list is more of what is there; a paragraph is a new block.
   if (behavior.repeatsOnEnter) {

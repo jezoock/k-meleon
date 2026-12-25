@@ -178,8 +178,8 @@ describe('website', () => {
     assert.match(await page.locator('#log li').first().textContent(), /^kmInput/);
     await page.waitForFunction(() => document.querySelector('#html').textContent.startsWith('<p'));
     // The callout, a block type of the page: its preview, its classes, its static HTML.
-    assert.equal(await page.locator('#builder .km-block-builder__block.km-callout--warning .km-callout__title').textContent(), 'A block of this page');
-    assert.equal(await page.locator('#rendered aside.km-callout--warning > .km-callout__title + p').count(), 1);
+    assert.equal(await page.locator('#builder .km-block-builder__block.acme-callout--warning .acme-callout__title').textContent(), 'A block of this page');
+    assert.equal(await page.locator('#rendered aside.acme-callout--warning > .acme-callout__title + p').count(), 1);
     // The French texts.
     await page.check('#french');
     await page.waitForFunction(() => document.querySelector('#builder [data-action="moveDown"]')?.getAttribute('aria-label') === 'Descendre');

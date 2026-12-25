@@ -6,7 +6,7 @@
 import { h } from '@stencil/core';
 import type { VNode } from '@stencil/core';
 import type { BlockHtml, BlockRenderingInput, BlockType } from '../../core/blocks';
-import { drawn, renderingAttrs } from '../../core/blocks/html/custom';
+import { RESERVED_CLASS, drawn, renderingAttrs } from '../../core/blocks/html/custom';
 import { CLASS, safeAttributes } from '../../core/blocks/html/nodes';
 import type { HtmlNode } from '../../core/blocks/html/nodes';
 import type { BlockRenderContext, BlockRenderer } from './renderers';
@@ -25,9 +25,6 @@ const elements = (nodes: readonly HtmlNode[]): (VNode | string)[] =>
     const kept = Tag === node.tag ? attrs : attrs.filter(([name]) => name === 'class');
     return [h(Tag, Object.fromEntries(kept), ...elements(node.children ?? []))];
   });
-
-/** The classes a type may not put on a block: those the builder and its lists read. */
-const RESERVED = /^(?:--|km-block-builder|ds-)/;
 
 const warned = new WeakSet<BlockType>();
 const warn = (type: BlockType, what: string) => {
@@ -55,9 +52,14 @@ const classes = (type: BlockType, context: BlockRenderContext): string[] => {
   const input = inputOf(type, context);
   if (!input) return [];
   try {
-    return Array.from(type.render!.classes!(input))
+    const names = type.render!.classes!(input);
+    // A string would be read letter by letter.
+    if (!Array.isArray(names)) throw new TypeError('render.classes() returns a list.');
+    return names
       .slice(0, 32)
-      .filter(name => typeof name === 'string' && CLASS.test(name) && !RESERVED.test(name));
+      .flatMap(name => (typeof name === 'string' ? name.split(/\s+/) : []))
+      .filter(name => CLASS.test(name) && !RESERVED_CLASS.test(name))
+      .slice(0, 32);
   } catch {
     warn(type, 'classes');
     return [];

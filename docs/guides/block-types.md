@@ -8,6 +8,8 @@ The example is [a callout](../../examples/blocks/callout.ts), an "encadré" with
 - [Registering it](#registering-it)
 - [Drawing it](#drawing-it)
 - [What your server must check](#what-your-server-must-check)
+- [In the builder, with a type of your own](#in-the-builder-with-a-type-of-your-own)
+- [A page with script tags](#a-page-with-script-tags)
 - [The callout, whole](#the-callout-whole)
 
 ## Defining a type
@@ -96,13 +98,32 @@ render: {
 **In the builder:**
 
 - `preview` is inert: the body of a leaf, or what a container shows above its blocks. When it returns nothing, the label of the type shows. A text block has its editor, and no preview.
-- `classes` go on the element of the block, so your stylesheet can reach it: `.km-block-builder__block.stat > .km-block-builder__body`. Those of the builder are refused.
+- `classes` (a list) go on the element of the block, so your stylesheet can reach it: `.km-block-builder__block.stat > .km-block-builder__body`. Classes that start with `km-`, `ds-` or `--` are those of k-meleon and dot-stash: they are dropped, here, in the preview and in the static HTML. Use your own prefix.
 - `orientation: 'horizontal'` puts a container's blocks side by side.
 - The attributes are edited in the settings panel, one change of the history each. Undo and redo need nothing from you.
 
 **What is written.** The same allow-list for both: structural and inline elements (`div`, `p`, `aside`, `section`, `figure`, lists, tables, `a`, `img`…), with `class`, and `href` and `title` on a link, `src`, `alt`, `title`, `width` and `height` on an image, `start` on an ordered list. URLs are checked, texts and attributes escaped. There is no `style`, no `id`, no `data-*`, no event handler, no `script` or `svg`: an element that is not allowed leaves what it holds.
 
-**When a renderer fails** (it throws, returns something else, more than 1,000 nodes, 32 levels or a million characters, or loses what the block holds), that block is drawn without it: the rest of the page is written, and `losses` lists it (`{ kind: 'block', name, fallback: 'generic' }`). Keep the functions pure and quick: they run for each block, at each drawing.
+**When a renderer fails** (it throws, returns something else, more than 1,000 nodes, 32 levels or a million characters, or loses what the block holds), that block is drawn without it, and the rest of the page is written. `losses` lists it: `{ kind: 'block', name, count, fallback: 'generic' }` for a text or container block, written in its `<div>`; a leaf is left out as any leaf without `html` (no `fallback`, or `'text'` with `unknown: 'text'`). Keep the functions pure and quick: they run for each block, at each drawing.
+
+## In the builder, with a type of your own
+
+- **A new block takes the focus** in its first text, when its first block is one (a new callout: its paragraph).
+- **Enter** in the empty last block of your container leaves it: a paragraph after the container. Not when it is its only block (the container, its title and its tone would go), nor when the container would go under its `min` or nothing may follow it: Enter then adds a block, as anywhere.
+- **Registered late.** A builder whose value was not changed reads the unknown blocks at once. One with a history does not, and assigning the same `value` again does nothing: `await builder.setDocument(await builder.getDocument())` reads them (it starts a new history). Menus that are open are refreshed.
+
+## A page with script tags
+
+Without a bundler, import `registerBlockType` from the module of the block model, in a module script; it shares the registry of the page with the components:
+
+```html
+<script type="module" src="https://your.host/k-meleon/dist/k-meleon/k-meleon.esm.js"></script>
+<script type="module">
+  import { registerBlockType } from 'https://your.host/k-meleon/dist/blocks/index.js';
+
+  registerBlockType({ name: 'acme/note', label: 'Note', text: { defaultType: 'plain' } });
+</script>
+```
 
 ## What your server must check
 
@@ -127,13 +148,13 @@ const { html } = await renderBlocksToHtml(posted, { registry, textTypes });
 
 ## The callout, whole
 
-A container of texts with a `tone` (`info`, `warning`, `danger`) and a `title`, written `<aside class="km-callout km-callout--danger">`. This is [examples/blocks/callout.ts](../../examples/blocks/callout.ts):
+A container of texts with a `tone` (`info`, `warning`, `danger`) and a `title`, written `<aside class="acme-callout acme-callout--danger">`. This is [examples/blocks/callout.ts](../../examples/blocks/callout.ts):
 
 ```ts
 import { defineBlockType } from 'k-meleon/blocks';
 
-const classes = (tone: unknown): string[] => ['km-callout', `km-callout--${tone}`];
-const heading = (title: unknown) => Boolean(title) && { tag: 'p', attrs: { class: 'km-callout__title' }, children: [String(title)] };
+const classes = (tone: unknown): string[] => ['acme-callout', `acme-callout--${tone}`];
+const heading = (title: unknown) => Boolean(title) && { tag: 'p', attrs: { class: 'acme-callout__title' }, children: [String(title)] };
 
 export const callout = defineBlockType({
   name: 'acme/callout',
@@ -173,21 +194,21 @@ registerBlockType(callout);
 The stylesheet serves both the builder, where the classes are on the element of the block, and the page:
 
 ```css
-aside.km-callout,
-.km-block-builder__block.km-callout > .km-block-builder__body {
-  border-inline-start: 0.25rem solid var(--km-callout-color, #2563eb);
+aside.acme-callout,
+.km-block-builder__block.acme-callout > .km-block-builder__body {
+  border-inline-start: 0.25rem solid var(--acme-callout-color, #2563eb);
   padding-inline-start: 0.75rem;
 }
 
-.km-callout--warning {
-  --km-callout-color: #b45309;
+.acme-callout--warning {
+  --acme-callout-color: #b45309;
 }
 
-.km-callout--danger {
-  --km-callout-color: #b91c1c;
+.acme-callout--danger {
+  --acme-callout-color: #b91c1c;
 }
 
-.km-callout__title {
+.acme-callout__title {
   font-weight: 600;
 }
 ```
