@@ -124,6 +124,30 @@ The value is the `value` property (also an attribute, for strings). Each change 
 | Vue 3      | `:value="text"`       | `@kmInput="text = $event.detail.value"`                   | `isCustomElement` for `km-` tags; no `v-model`       |
 | Angular    | `[value]="text()"`    | `(kmInput)="onInput($event)"`                             | `CUSTOM_ELEMENTS_SCHEMA`; the event is typed `Event` |
 
+### The selected text
+
+`getSelectedValue()` gives what is selected in the syntax of the text type, and `replaceSelection()` puts a value in its place, as one undo step. Between the two the application can take its time, to translate or correct the text: the user may type, click elsewhere, or move the caret.
+
+```js
+button.addEventListener('click', async () => {
+  const selection = await editor.getSelectedValue(); // { value: '**bold** text', empty: false, id: '…' }
+  if (selection.empty) return;
+  const proposal = await translate(selection.value); // takes a while
+  if (!(await confirm(proposal))) return;
+  // The same text, wherever the edits around it took it.
+  const done = await editor.replaceSelection(proposal, { selection, select: true });
+  if (!done) notify('The text has changed: select it again.');
+});
+```
+
+- **What is read**: a part of a paragraph, a heading or a list item is its text without `# ` or `- `; several blocks are blocks. In a code block and in the source view, it is the raw text. Spaces at the ends of the selection that the syntax cannot hold are left out, and stay in the document.
+- **`false`** means that nothing changed: the text is no longer there as it was read (edited, deleted, already replaced, a new `value` or type), the editor shows its other view, or the value cannot go there. The editor never replaces another text. Without `selection`, it replaces the current selection.
+- **`select: true`** selects what was put in, for a look at before and after (`undo()` goes back). Otherwise the caret goes after it if that text was still selected, else the selection of the user stays.
+- It emits `kmInput` as a command does, does not take the focus, and works from code in a `readonly` or `disabled` editor: check them if the user should not edit. An empty string deletes.
+- `selection` is plain data: it can be stored in a state or sent, and only its `id` is needed.
+
+To change the whole text and leave the caret where it is (a formatter), use `setValue(value, { keepSelection: true, addToHistory: true, emit: true })`.
+
 ### React 19
 
 React 19 supports custom elements: a prop is set as a **property** when the element has it (`value`, `required`, `labels`…) and as an attribute otherwise, and a prop named `on<EventName>` adds a listener for `<EventName>`. The name is **case-sensitive**: `onkmInput` and `onkmChange` listen to `kmInput` and `kmChange`; `onKmInput` would listen to `KmInput`, which nobody emits. No ref is needed. Notes:

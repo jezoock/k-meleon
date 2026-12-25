@@ -79,6 +79,36 @@ export interface SetContentOptions {
   emit?: boolean;
   /** Keep the undo history (the change is one undo step). Default `false`: the history starts again. */
   addToHistory?: boolean;
+  /**
+   * Keep the caret, or the selection, at the same place of the text, as well as it can be found in the new content. The editor
+   * neither takes the focus nor scrolls. Default `false`: the caret goes to the start (to the end with `addToHistory`).
+   */
+  keepSelection?: boolean;
+}
+
+/** The selection, as `getSelectedValue()` gives it: plain data, which can be stored or sent and given back. */
+export interface SelectedValue {
+  /**
+   * What is selected, in the syntax of the active type (in the source view, the source that is selected). A part of a line (a
+   * paragraph, a heading, a list item) is its text, without the mark of its block; several blocks are blocks. The spaces at its
+   * ends that the syntax cannot hold are left out, and stay in the document. `''` for a caret.
+   */
+  readonly value: string;
+  /** Whether nothing is selected: the selection is a caret. */
+  readonly empty: boolean;
+  /** What `replaceSelection()` finds the same text by, later. */
+  readonly id: string;
+}
+
+/** Options of `replaceSelection()`. */
+export interface ReplaceSelectionOptions {
+  /**
+   * The selection to replace, as `getSelectedValue()` gave it, whatever was selected or edited since: the same text is replaced
+   * where it is now, or nothing is. Without this option, the current selection.
+   */
+  selection?: Pick<SelectedValue, 'id'>;
+  /** Select what was put in. Default `false`: the caret goes after it where it was selected, else the selection stays. */
+  select?: boolean;
 }
 
 /** Content that a conversion or a parse could not keep. */
@@ -154,6 +184,13 @@ export interface EditorMethods {
   getDocument(): Promise<KmDocument>;
   /** Replaces the content with a document; nodes that the schema of the type does not allow are dropped (a `kmError`). */
   setDocument(document: KmDocument, options?: SetContentOptions): Promise<void>;
+  /** What is selected, in the syntax of the active type, and an id to replace it later. */
+  getSelectedValue(): Promise<SelectedValue>;
+  /**
+   * Replaces the selection, or one that was read before (`{ selection }`), with a value in the syntax of the active type, as one undo
+   * step. `false`, changing nothing, when the text that was read is no longer there, or the value cannot go there.
+   */
+  replaceSelection(value: string, options?: ReplaceSelectionOptions): Promise<boolean>;
   /** Runs a command; `false` when it cannot run. */
   exec(command: CommandId, args?: CommandArgs): Promise<boolean>;
   /**

@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- `getSelectedValue()` and `replaceSelection(value, { selection, select })` on `<km-editor>`: the selected text in the syntax of the text type, and a value in its place, as one undo step, at once or later: the text that was read is found where the edits took it, or the answer is `false` and nothing changes ([Integrating k-meleon](docs/integration.md#the-selected-text), [ADR 0002](docs/adr/0002-document-model-and-value.md)).
+- `keepSelection` in the options of `setValue()` and `setDocument()`: the caret stays at the same place of the text.
 - `infoRest` on `fence` rules of the declarative syntax: the info string split in two attributes, its first word (`info`) and the rest (KM-37, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - `format: 'line'` on attributes: one line of at most 1,024 characters, without control characters (KM-37, [ADR 0003](docs/adr/0003-text-type-contract.md) amendments).
 

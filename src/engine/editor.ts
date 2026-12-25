@@ -2,12 +2,12 @@
 // the value read and written in the type's format; commands; and, while mounted, a ProseMirror view. The components use
 // it without seeing ProseMirror (docs/adr/0001-engine-encapsulation.md). It works without a view too (in Node, for tests).
 
-import type { Node, NodeType, Schema } from 'prosemirror-model';
+import type { Node, NodeType, Schema, Slice } from 'prosemirror-model';
 import { baseKeymap, chainCommands } from 'prosemirror-commands';
 import { undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { AllSelection, EditorState, Plugin, Selection, TextSelection } from 'prosemirror-state';
+import { AllSelection, EditorState, NodeSelection, Plugin, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import type {
@@ -23,13 +23,15 @@ import type {
   KmDocument,
   PromptField,
   Position,
+  ReplaceSelectionOptions,
+  SelectedValue,
   SelectionInfo,
   SetContentOptions,
   TextType,
 } from '../core';
 import { inputRulesOf } from '../core/input-rules';
 import { SyntaxWriteCache, defaultBlockOf, readValue, writeValue, writeValueCached } from '../core/format';
-import { positionsAt, sourceOffsetsAt } from './caret';
+import { positionsAt, samePlace, sourceOffsetsAt, textIndex } from './caret';
 import type { SourceAccess } from './caret';
 import { BY_COMMAND, FROM_CODE, blockFlowPlugin, capitalsPlugin, usesTab } from './behaviors';
 import { clipboardPlugin } from './clipboard';
@@ -43,6 +45,8 @@ import { isEmptyDocument, placeholderPlugin } from './placeholder';
 import { activeQuery, attrTargets, markAtSelection, matchesQuery } from './queries';
 import type { QueryState } from './queries';
 import { compileSchema } from './schema';
+import { partValue, placeValue } from './selected-value';
+import type { DocumentRange, PartValue, ValuePlace } from './selected-value';
 
 /** A change of the content. */
 export interface ContentChange {
@@ -82,7 +86,27 @@ interface TrackedRange {
   from: number;
   to: number;
   valid: boolean;
+  /** A caret is gone with the text around it (a prompt still opens at the place left). */
+  exact?: boolean;
 }
+
+/** A selection that was read (`selectedValue()`): where it is now, what it held, and how much of its ends its value leaves out. */
+interface ReadSelection {
+  range: TrackedRange;
+  content: Slice;
+  value: string;
+  blank: boolean;
+  lead: number;
+  trail: number;
+}
+
+/** How many of the selections that were read an editor knows: enough for a host that reads each one while the user drags. */
+const MAX_READ_SELECTIONS = 1000;
+
+/** The start of the ids of the selections: of this load of the module, so that an id kept from another page names nothing here. */
+const SELECTION_IDS = `km-selection-${Math.random().toString(36).slice(2)}-`;
+
+let selectionCount = 0;
 
 export interface EditorEngineOptions {
   textType: TextType;
@@ -189,42 +213,6 @@ const compile = (type: TextType): CompiledType => {
 /** The ProseMirror schema of a text type, compiled once per type object (the schema of every engine of the type). */
 export const schemaOf = (type: TextType): Schema => compile(type).schema;
 
-/**
- * The text of a document and, for each character, the position right after it, with the line end that separates two
- * textblocks (the caret at the start of a block is after it): the text the rich view shows, as `Node.textBetween()` gives it.
- */
-const textIndex = (doc: Node): { text: string; positions: number[] } => {
-  let text = '';
-  const positions: number[] = [];
-  let first = true;
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return !node.isLeaf;
-    if (!first) {
-      text += '\n';
-      positions.push(pos + 1);
-    }
-    first = false;
-    node.forEach((child, offset) => {
-      const start = pos + 1 + offset;
-      if (child.isText) {
-        const value = child.text as string;
-        for (let index = 0; index < value.length; index++) {
-          text += value[index];
-          positions.push(start + index + 1);
-        }
-      } else {
-        const leaf = (child.type.spec.leafText as ((node: Node) => string) | undefined)?.(child) ?? '';
-        for (const character of leaf) {
-          text += character;
-          positions.push(start + child.nodeSize);
-        }
-      }
-    });
-    return false;
-  });
-  return { text, positions };
-};
-
 /** How many commands a command function may run inside one another (a command running itself ends there: `false`). */
 const MAX_COMMAND_DEPTH = 32;
 
@@ -315,6 +303,9 @@ export class EditorEngine {
   private placeholder: string | undefined;
   /** The selections taken for prompts the host answers later: mapped through each edit. */
   private readonly trackers = new Set<TrackedRange>();
+  /** The selections that were read, by id, oldest first: their ranges are tracked. */
+  private readonly readSelections = new Map<string, ReadSelection>();
+  private lastRead = '';
 
   constructor(options: EditorEngineOptions) {
     this.textType = options.textType;
@@ -426,13 +417,21 @@ export class EditorEngine {
    * that it never merges with the user's edits), else a new state (the history starts again). `value` is the string the
    * document was read from, given back until the next change; it is recorded before the listeners hear of the change.
    */
-  private replaceDocument(doc: Node, { emit = false, addToHistory = false }: SetContentOptions, value?: string) {
+  private replaceDocument(doc: Node, { emit = false, addToHistory = false, keepSelection = false }: SetContentOptions, value?: string) {
+    const { doc: before, selection } = this.state;
+    const kept = (after: Node): Selection =>
+      selection instanceof AllSelection
+        ? new AllSelection(after)
+        : TextSelection.between(after.resolve(samePlace(before, after, selection.anchor)), after.resolve(samePlace(before, after, selection.head)));
     let state: EditorState;
     if (addToHistory) {
-      state = this.state.apply(closeHistory(this.state.tr.replaceWith(0, this.state.doc.content.size, doc.content)).setMeta(FROM_CODE, true));
+      const tr = this.state.tr.replaceWith(0, before.content.size, doc.content);
+      if (keepSelection) tr.setSelection(kept(tr.doc));
+      this.mapTrackers(tr);
+      state = this.state.apply(closeHistory(tr).setMeta(FROM_CODE, true));
       state = state.apply(closeHistory(state.tr));
     } else {
-      state = this.createState(doc);
+      state = this.createState(doc, keepSelection ? kept(doc) : undefined);
     }
     this.state = state;
     this.source = value === undefined ? undefined : { doc: state.doc, value };
@@ -458,11 +457,17 @@ export class EditorEngine {
     return { anchor, head };
   }
 
+  /**
+   * Reads the selection of the page: one that just moved may not have been read yet, as ProseMirror reads it on `selectionchange`,
+   * and on its own keys, which a host that asks about a key hears first. No public method does it (`domObserver` of prosemirror-view).
+   */
+  private flushSelection() {
+    (this.view as unknown as { domObserver?: { flush?(): void } } | undefined)?.domObserver?.flush?.();
+  }
+
   /** Where the caret is, and what Enter and Backspace would do there (see `CaretContext`). */
   caretContext(): CaretContext {
-    // A selection that just moved on the page may not have been read yet: ProseMirror reads it on `selectionchange`, and on its
-    // own keys, which a host that asks about a key hears first. No public method does it (`domObserver` of prosemirror-view).
-    (this.view as unknown as { domObserver?: { flush?(): void } } | undefined)?.domObserver?.flush?.();
+    this.flushSelection();
     const { doc, selection } = this.state;
     const behaviors = this.textType.behaviors;
     const caret = selection instanceof TextSelection && selection.empty ? selection.$from : undefined;
@@ -547,25 +552,138 @@ export class EditorEngine {
     this.dispatch(this.state.tr.setSelection(TextSelection.between(doc.resolve(clamp(selection.anchor)), doc.resolve(clamp(selection.head)))).scrollIntoView());
   }
 
+  // The selected text
+
+  /**
+   * The selection as a value of the type (src/engine/selected-value.ts), with an id for `replaceSelection()`: the range is
+   * tracked through the edits, and what it holds is kept, to be compared.
+   */
+  selectedValue(): SelectedValue {
+    this.flushSelection();
+    const { doc, selection } = this.state;
+    const { from, to } = selection;
+    const empty = from === to || this.isEmpty;
+    const last = this.readSelections.get(this.lastRead);
+    // Read again as it was: the same selection.
+    if (last?.range.valid && last.range.from === from && last.range.to === to && last.content.eq(doc.slice(from, to))) return { value: last.value, empty, id: this.lastRead };
+    const part = this.partOf({ from, to });
+    const range: TrackedRange = { from, to, valid: true, exact: true };
+    const id = `${SELECTION_IDS}${++selectionCount}`;
+    this.lastRead = id;
+    this.trackers.add(range);
+    this.readSelections.set(id, { range, content: doc.slice(from, to), value: part.value, blank: part.blank, lead: part.from - from, trail: to - part.to });
+    if (this.readSelections.size > MAX_READ_SELECTIONS) this.forgetSelection(this.readSelections.keys().next().value as string);
+    return { value: part.value, empty, id };
+  }
+
+  /** The value of a range, and the part of it that it stands for. */
+  private partOf(range: DocumentRange): PartValue {
+    const { doc } = this.state;
+    if (range.from === range.to || this.isEmpty) return { ...range, value: '', blank: true };
+    // The whole document: its value, the string it was set to until the first edit.
+    if (range.from === 0 && range.to === doc.content.size) return { ...range, value: this.getValue(), blank: false };
+    return partValue(doc, range, { read: (value, into) => this.readInto(value, into).node, write: node => this.write(node) }, this.line);
+  }
+
+  /** The default block of the type: a line of text. */
+  private get line(): NodeType {
+    return this.schema.nodes[defaultBlockOf(this.textType)];
+  }
+
+  /**
+   * Reads a value that goes in a line, as a paste does: a type may read it by the block it goes in (`pasteIntoEmpty`). Where the
+   * value goes over the end of the line, that is for its first block only: the others are what they say.
+   */
+  private readInto(value: string, into?: ValuePlace) {
+    const document = readValue(this.textType, value, { resolveType: this.resolveType });
+    const hook = into && this.textType.clipboard?.pasteIntoEmpty;
+    if (!hook) return toEngineDocument(this.schema, document);
+    const place = { block: into.line.type.name, attrs: into.line.attrs, text: value };
+    const [first, ...others] = document.content;
+    const read = into.within ? hook(document, place) : hook({ type: 'doc', content: [first] }, { ...place, text: value.trim().split(/\n[^\S\n]*\n/)[0] });
+    return toEngineDocument(this.schema, into.within ? read : { type: 'doc', content: [...read.content, ...others] });
+  }
+
+  private forgetSelection(id: string) {
+    const read = this.readSelections.get(id);
+    if (read) this.trackers.delete(read.range);
+    this.readSelections.delete(id);
+  }
+
+  /**
+   * Puts a value in the place of the selection, or of one that was read, as one undo step, as the user (but as code for the
+   * automatic capitals). `false`, changing nothing, when the text that was read is no longer there as it was, or the document cannot
+   * hold the value there. The selection moves only with the text it held, or with `select`; the view then scrolls to it, where it has the focus.
+   */
+  replaceSelection(value: string, options: ReplaceSelectionOptions = {}): boolean {
+    this.flushSelection();
+    const { doc, selection } = this.state;
+    let whole: DocumentRange = { from: selection.from, to: selection.to };
+    let part: PartValue;
+    const id = options.selection?.id;
+    if ('selection' in options) {
+      // What was given names a selection, or nothing is replaced: never the current selection instead.
+      const read = id === undefined ? undefined : this.readSelections.get(id);
+      if (!read?.range.valid || !doc.slice(read.range.from, read.range.to).eq(read.content)) return false;
+      whole = { from: read.range.from, to: read.range.to };
+      part = { from: whole.from + read.lead, to: whole.to - read.trail, value: read.value, blank: read.blank };
+    } else {
+      part = this.partOf(whole);
+    }
+    const tr = this.state.tr;
+    // Spaces alone are no value of a syntax: put back, they are what is there.
+    const same = part.blank && value === part.value;
+    const losses: ContentLoss[] = [];
+    const read = (source: string, into?: ValuePlace) => {
+      const result = this.readInto(source, into);
+      losses.push(...result.losses);
+      return result.node;
+    };
+    // Nothing in its place: the whole selection goes, with the spaces its value leaves out.
+    const placed = same ? part : placeValue(tr, value ? part : whole, value, read, this.line);
+    if (!placed) return false;
+    if (losses.length) this.onContentDropped?.(losses);
+    const changed = !tr.doc.eq(doc);
+    const held = selection.from === whole.from && selection.to === whole.to;
+    // The same text: nothing to undo, nothing to tell.
+    const done = changed ? tr : this.state.tr;
+    if (options.select) done.setSelection(this.selectionOver(done.doc, placed));
+    else if (changed && held) done.setSelection(Selection.near(done.doc.resolve(placed.to), -1));
+    if (id !== undefined && changed) this.forgetSelection(id);
+    if (changed || options.select) this.dispatchStep(done.setMeta(FROM_CODE, true), held || !!options.select);
+    return true;
+  }
+
+  /** The selection of what is between two positions: a thing that is no text (an image, a rule) as itself. */
+  private selectionOver(doc: Node, { from, to }: DocumentRange): Selection {
+    const $from = doc.resolve(from);
+    const node = $from.nodeAfter;
+    if (node && !node.isText && node.isLeaf && !node.isTextblock && from + node.nodeSize === to && NodeSelection.isSelectable(node)) return new NodeSelection($from);
+    return TextSelection.between($from, doc.resolve(to));
+  }
+
   // State and transactions
 
   /** Carries the tracked ranges through an edit; one whose text was deleted is no longer there. */
   private mapTrackers(tr: Transaction) {
     for (const range of this.trackers) {
+      if (!range.valid) continue;
       const from = tr.mapping.mapResult(range.from, 1);
       const to = tr.mapping.mapResult(range.to, -1);
       const wasRange = range.from < range.to;
       range.from = from.pos;
       range.to = Math.max(from.pos, to.pos);
       if (wasRange && (range.from >= range.to || (from.deleted && to.deleted))) range.valid = false;
+      // A caret in text that was deleted.
+      if (range.exact && !wasRange && from.deletedAcross) range.valid = false;
     }
   }
 
-  private createState(doc: Node): EditorState {
+  private createState(doc: Node, selection: Selection = Selection.atStart(doc)): EditorState {
     // A new state (a value, a type): the positions the trackers hold mean nothing in it.
     this.trackers.forEach(range => (range.valid = false));
     this.plugins ??= this.createPlugins();
-    return EditorState.create({ doc, selection: Selection.atStart(doc), plugins: this.plugins });
+    return EditorState.create({ doc, selection, plugins: this.plugins });
   }
 
   private createPlugins(): Plugin[] {

@@ -16,11 +16,47 @@ export interface SourceAccess {
   write(doc: Node): string;
 }
 
+/**
+ * The text of a document and, for each character, the position right after it, with the line end that separates two
+ * textblocks (the caret at the start of a block is after it): the text the rich view shows, as `Node.textBetween()` gives it.
+ */
+export const textIndex = (doc: Node): { text: string; positions: number[] } => {
+  let text = '';
+  const positions: number[] = [];
+  let first = true;
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return !node.isLeaf;
+    if (!first) {
+      text += '\n';
+      positions.push(pos + 1);
+    }
+    first = false;
+    node.forEach((child, offset) => {
+      const start = pos + 1 + offset;
+      if (child.isText) {
+        const value = child.text as string;
+        for (let index = 0; index < value.length; index++) {
+          text += value[index];
+          positions.push(start + index + 1);
+        }
+      } else {
+        const leaf = (child.type.spec.leafText as ((node: Node) => string) | undefined)?.(child) ?? '';
+        for (const character of leaf) {
+          text += character;
+          positions.push(start + child.nodeSize);
+        }
+      }
+    });
+    return false;
+  });
+  return { text, positions };
+};
+
 /** The offsets tried around one where the sentinel would change the reading, nearest first: past a delimiter or a line prefix. */
 const NEARBY = [0, 1, -1, 2, -2, 3, 4];
 
 /** A private-use character that is in neither string: the sentinel. */
-const sentinelFor = (source: string, doc: Node): string | undefined => {
+export const sentinelFor = (source: string, doc: Node): string | undefined => {
   const text = doc.textContent;
   for (let code = 0xe000; code < 0xe010; code++) {
     const character = String.fromCharCode(code);
@@ -119,4 +155,24 @@ export const positionsAt = (
   };
   const anchor = at(offsets.anchor);
   return { anchor, head: offsets.head === offsets.anchor ? anchor : at(offsets.head) };
+};
+
+/**
+ * The place of a position in the document that takes the place of another (`setValue()` with `keepSelection`): the same place
+ * before the first difference and after the last one; between them, where the text around it is found, else the end of what changed.
+ */
+export const samePlace = (before: Node, after: Node, position: number): number => {
+  const start = before.content.findDiffStart(after.content);
+  const end = before.content.findDiffEnd(after.content);
+  if (start === null || !end || position <= start) return Math.min(position, after.content.size);
+  // Repeated text can be counted from both ends.
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  const [changed, written] = [end.a + overlap, end.b + overlap];
+  if (position >= changed) return position + written - changed;
+  const old = textIndex(before);
+  const offset = old.positions.filter(place => place <= position).length;
+  const next = textIndex(after);
+  // `offsetByContext()` takes the text with one more character at the offset.
+  const found = offsetByContext(next.text, `${old.text.slice(0, offset)}\ue000${old.text.slice(offset)}`, offset);
+  return found === undefined ? written : Math.min(Math.max(start, found ? next.positions[found - 1] : 0), written);
 };

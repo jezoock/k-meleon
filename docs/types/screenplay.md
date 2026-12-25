@@ -164,6 +164,13 @@ Copy writes `text/plain` as Fountain, and `text/html` for other applications. A 
 - **Several lines** (of the plain text, else of the blocks of the HTML) are read as Fountain. Up to the first character cue, scene heading or other element that ends a speech, what reads as action is what the character says: a line in parentheses is a parenthetical, the others are dialogue. So the cue stays, and the speech does not turn into action. From that element on, everything keeps its element.
 - In an empty **character cue**, the first line is the cue and the lines after it are what it says; text that starts with another element takes the place of the block, as elsewhere.
 
+## The selected text as a value
+
+`getSelectedValue()` gives Fountain, or, for a part of one element, its text alone (`ROOM` of a scene heading); `replaceSelection()` reads the start of a value by the element it goes in, as a paste does: in dialogue, a line of text is what the character says, whatever it would read as elsewhere. A selection replaced with its own value changes nothing, but for two that Fountain cannot write, when they span several elements:
+
+- one that starts or ends **within a parenthetical**: it is written closed, `(low)`, so the parenthesis is doubled where the text goes back;
+- one that starts **after the cue of a speech and ends after the speech**: without its cue, dialogue that follows a parenthetical, a line that is only a note, or lyrics are read as elements of their own.
+
 ## Printing
 
 ```ts
