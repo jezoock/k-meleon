@@ -314,7 +314,8 @@ describe('the structure of a tree', () => {
     const [plain, html, separator, opaque] = tree.blocks.map(block => block.id);
     expect(transformOptions(model, tree, plain).map(option => [option.type, option.losses])).toEqual([['heading', []]]);
     expect(transformOptions(model, tree, html).map(option => [option.type, option.losses.map(loss => loss.name)])).toEqual([['heading', ['paragraph.textType']]]);
-    expect(transformOptions(model, tree, separator).map(option => option.type)).toEqual(['image']);
+    // An image has nothing in common with a separator: all of one would go in the other.
+    expect(transformOptions(model, tree, separator)).toEqual([]);
     expect(transformOptions(model, tree, opaque)).toEqual([]);
     const option = transformOptions(model, tree, plain)[0];
     expect(model.apply(tree, option.operation).ok).toBe(true);

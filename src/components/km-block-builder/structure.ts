@@ -114,11 +114,14 @@ export type Offered = (name: string) => boolean;
 
 const all: Offered = () => true;
 
-/** The names of a list given as an array, as JSON, or separated by spaces or commas; `undefined` when none is given. */
+/**
+ * The names of a list given as an array, as JSON, or separated by spaces or commas; `undefined` when no list is given at all
+ * (no attribute), which is not the empty list (`""`, `[]`).
+ */
 export const parseNames = (value: readonly string[] | string | null | undefined): readonly string[] | undefined => {
+  if (value === undefined || value === null) return undefined;
   if (Array.isArray(value)) return value.map(String);
-  const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) return undefined;
+  const text = String(value).trim();
   if (text.startsWith('[')) {
     try {
       const parsed: unknown = JSON.parse(text);
@@ -168,6 +171,16 @@ export interface TransformOption {
   losses: readonly ContentLoss[];
 }
 
+/**
+ * Whether two leaves have nothing to do with each other: attributes, and none of the same name. One "transformed" into the
+ * other would lose all it is (an image into a separator).
+ */
+const unrelated = (from: Block, to: Block): boolean => {
+  if (from.kind !== 'leaf' || to.kind !== 'leaf') return false;
+  const names = Object.keys(to.attrs);
+  return (!!names.length || !!Object.keys(from.attrs).length) && !Object.keys(from.attrs).some(name => names.includes(name));
+};
+
 /** The types of the same kind a block can become where it is (`model.convert()`, then a `replace` that the rules accept). */
 export const transformOptions = (model: BlockModel, tree: BlockTree, id: string, offered: Offered = all): TransformOption[] => {
   const block = indexTree(tree).places.get(id)?.block;
@@ -175,7 +188,7 @@ export const transformOptions = (model: BlockModel, tree: BlockTree, id: string,
   return model.registry.names().flatMap(name => {
     if (name === block.type || !offered(name)) return [];
     const converted = model.convert(block, name);
-    if (!converted.ok) return [];
+    if (!converted.ok || unrelated(block, converted.block)) return [];
     const operation: BlockOperation = { op: 'replace', id, block: converted.block };
     return model.apply(tree, operation).ok ? [{ type: name, operation, losses: converted.losses }] : [];
   });

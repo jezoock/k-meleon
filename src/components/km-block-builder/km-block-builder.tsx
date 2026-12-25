@@ -631,6 +631,7 @@ export class KmBlockBuilder {
     const id = target && target.kind !== 'inserter' && places.has(target.id) ? target.id : undefined;
     // The name of the block concerned, as it is after the step, or as it was when the step takes it away.
     const block = target && target.kind !== 'inserter' ? (places.get(target.id)?.block ?? indexTree(before).places.get(target.id)?.block) : undefined;
+    const tree = block && places.has(block.id) ? this.doc.tree : before;
     this.pendingSync = { before: this.pendingSync?.before ?? before, focus: target };
     if (id !== undefined) this.selectedId = id;
     else if (this.selectedId !== undefined && !places.has(this.selectedId)) this.selectedId = undefined;
@@ -641,7 +642,7 @@ export class KmBlockBuilder {
     this.drawPending = true;
     this.revision++;
     const key = direction === 'undo' ? 'blockUndone' : 'blockRedone';
-    const told = block ? this.text(key, { label: this.blockName(block) }) : this.text(direction === 'undo' ? 'blockUndoneAll' : 'blockRedoneAll');
+    const told = block ? this.text(key, { label: this.blockName(block, tree) }) : this.text(direction === 'undo' ? 'blockUndoneAll' : 'blockRedoneAll');
     this.announce(aborted ? `${told} ${this.text('blockUploadCancelled')}` : told);
     this.userChanged();
     return true;
@@ -861,10 +862,16 @@ export class KmBlockBuilder {
     };
   }
 
-  /** The name of a block: its type, and the start of its text. */
-  private blockName(block: Block): string {
+  /** The name of a block: its type, and the start of its text; a column, its number among the columns. */
+  private blockName(block: Block, tree: BlockTree = this.doc.tree): string {
     if (block.kind === 'opaque') return this.text('blockUnknown', { type: block.type });
     const type = this.typeName(block.type);
+    const place = block.type === 'column' ? indexTree(tree).places.get(block.id) : undefined;
+    const columns = place && this.columnOf(place);
+    if (columns) {
+      const all = columnsOf(columns);
+      return this.text('blockColumnNumbered', { type, index: all.findIndex(column => column.id === block.id) + 1, count: all.length });
+    }
     const start = block.kind === 'text' ? excerpt(block.value) : '';
     return start ? this.text('blockWithText', { type, text: start }) : type;
   }
@@ -1244,6 +1251,7 @@ export class KmBlockBuilder {
     const here: HistoryFocus = { kind: 'editor', id, selection: caret.selection };
     if (key === 'Enter') {
       const plan = enterPlan(this.doc.model, this.doc.tree, id, caret, this.offered());
+      if (plan === 'nothing') return true;
       if (!plan) return false;
       const target: FocusTarget = { kind: 'editor', id: plan.block.id, at: 'start' };
       return this.act(plan.operation, target, this.text('blockAdded', { label: this.typeName(plan.block.type) }), { undo: here, redo: { kind: 'editor', id: plan.block.id } });
@@ -1380,6 +1388,15 @@ export class KmBlockBuilder {
     return { undo: focus, redo: focus };
   }
 
+  /**
+   * Where a step before or after goes, for a block of `parent`: up or down, or towards a side of the screen in a row (columns
+   * side by side, the other way round from right to left).
+   */
+  private wayOf(parent: ContainerBlock | null, step: -1 | 1): 'Up' | 'Down' | 'Left' | 'Right' {
+    if (!parent || this.narrow || this.rendererFor(parent)?.orientation !== 'horizontal') return step < 0 ? 'Up' : 'Down';
+    return step < 0 === (getComputedStyle(this.hostContainer).direction !== 'rtl') ? 'Left' : 'Right';
+  }
+
   private moveBy(id: string, step: -1 | 1) {
     const place = this.placeOf(id);
     if (!place) return;
@@ -1389,7 +1406,7 @@ export class KmBlockBuilder {
     this.act(
       { op: 'move', id, parent: place.parent?.id ?? null, index },
       { kind: 'button', id, action: step < 0 ? 'moveUp' : 'moveDown' },
-      this.text(step < 0 ? 'blockMovedUp' : 'blockMovedDown', { label: this.blockName(place.block), index: index + 1, count: siblings.length }),
+      this.text(`blockMoved${this.wayOf(place.parent, step)}`, { label: this.blockName(place.block), index: index + 1, count: siblings.length }),
     );
   }
 
@@ -1417,19 +1434,24 @@ export class KmBlockBuilder {
     return block.type === 'column' && parent?.type === 'columns' && this.isBase('column') && this.isBase('columns') ? parent : undefined;
   }
 
+  /**
+   * What "Delete" does to a block: the operations, and the column its content moves to when it is a column (which goes, its
+   * blocks stay). `undefined` when there is nothing it can do.
+   */
+  private removalOf(id: string): { operations: BlockOperation[]; into?: string } | undefined {
+    const place = this.placeOf(id);
+    if (!place) return undefined;
+    const columns = this.columnOf(place);
+    return columns ? removeColumnOperations(columns, id) : { operations: [{ op: 'remove', id }] };
+  }
+
   private remove(id: string) {
     const place = this.placeOf(id);
-    if (!place) return;
-    // A column goes, its blocks stay: they move into the column beside it.
-    const column = this.columnOf(place);
-    if (column) {
-      const plan = removeColumnOperations(column, id);
-      if (plan) this.act(plan.operations, { kind: 'block', id: plan.into }, this.text('blockDeleted', { label: this.blockName(place.block) }), { undo: { kind: 'block', id } });
-      return;
-    }
-    const neighbour = neighbourOf(this.doc.tree, id);
+    const removal = this.removalOf(id);
+    if (!place || !removal) return;
+    const neighbour = removal.into ?? neighbourOf(this.doc.tree, id);
     this.act(
-      { op: 'remove', id },
+      removal.operations,
       neighbour === undefined ? { kind: 'inserter', parent: place.parent?.id ?? '' } : { kind: 'block', id: neighbour },
       this.text('blockDeleted', { label: this.blockName(place.block) }),
       { undo: { kind: 'block', id } },
@@ -2200,6 +2222,8 @@ export class KmBlockBuilder {
     if (operations.length) this.act(operations, { kind: 'block', id: added[0] }, this.text('blockAdded', { label: this.typeName('image') }));
     const targets = fill === undefined ? added : [fill, ...added];
     targets.forEach((id, i) => this.startUpload(id, files[i]));
+    // A file brought and not taken is not lost without a word.
+    if (targets.length < files.length) this.announce(this.text('blockImageNotAllowed'));
     return targets.length > 0;
   }
 
@@ -2422,7 +2446,14 @@ export class KmBlockBuilder {
   }
 
   /** A button of the block toolbar (a roving tabindex: one of them is in the Tab order). */
-  private renderButton(action: string, label: string, icon: string, disabled: boolean, onClick: () => void, menuOwner?: string, chevron = 'angle-down') {
+  private renderButton(
+    action: string,
+    label: string,
+    icon: string,
+    disabled: boolean,
+    onClick: () => void,
+    { menuOwner, chevron = 'angle-down', refused }: { menuOwner?: string; chevron?: string; refused?: () => void } = {},
+  ) {
     return (
       <button
         type="button"
@@ -2439,6 +2470,7 @@ export class KmBlockBuilder {
         onFocus={() => (this.toolbarStop = action)}
         onClick={() => {
           if (!disabled) onClick();
+          else refused?.();
         }}
       >
         {this.renderIcon(icon)}
@@ -2486,19 +2518,30 @@ export class KmBlockBuilder {
       const label = this.text(labelKey);
       return (
         <div class="km-block-builder__menu-wrapper" key={`${action}-wrapper`}>
-          {this.renderButton(action, label, icon, disabled, () => this.openMenu(owner, label, entries()), owner, chevron)}
+          {this.renderButton(action, label, icon, disabled, () => this.openMenu(owner, label, entries()), { menuOwner: owner, chevron })}
           {this.renderMenu(owner)}
         </div>
       );
     };
+    const moveButton = (action: 'moveUp' | 'moveDown', step: -1 | 1, disabled: boolean) => {
+      const way = this.wayOf(parent, step);
+      const icon = way === 'Up' ? 'angle-up' : way === 'Down' ? 'angle-down' : way === 'Left' ? 'angle-left' : 'angle-right';
+      return this.renderButton(action, this.text(`blockMove${way}`), icon, disabled, () => this.moveBy(id, step));
+    };
+    // What the rules would refuse is unavailable, and says why when it is asked: one operation tried, nothing changed.
+    const name = this.blockName(block);
+    const refusal = (key: BlockBuilderLabelKey) => () => this.announce(this.text(key, { label: name }));
+    const removal = this.removalOf(id);
+    const canDelete = !!removal && this.doc.model.apply(this.doc.tree, removal.operations).ok;
+    const canDuplicate = this.doc.model.apply(this.doc.tree, { op: 'duplicate', id }).ok;
     return (
       <div class="km-block-builder__toolbar" key="toolbar" data-block={id} role="toolbar" aria-label={this.text('blockToolbar')} onKeyDown={this.toolbarKeyDown}>
-        {this.renderButton('moveUp', this.text('blockMoveUp'), 'angle-up', index === 0, () => this.moveBy(id, -1))}
-        {this.renderButton('moveDown', this.text('blockMoveDown'), 'angle-down', index === count - 1, () => this.moveBy(id, 1))}
+        {moveButton('moveUp', -1, index === 0)}
+        {moveButton('moveDown', 1, index === count - 1)}
         {menuButton('moveTo', 'blockMoveTo', 'right-big', !targets.length, () => this.moveEntries(id))}
         {block.kind !== 'opaque' && menuButton('transform', 'blockTransform', 'arrows-cw', !options.length, () => this.transformEntries(id, options))}
-        {this.renderButton('duplicate', this.text('blockDuplicate'), 'docs', false, () => this.duplicate(id))}
-        {this.renderButton('delete', this.text('blockDelete'), 'trash', false, () => this.remove(id))}
+        {this.renderButton('duplicate', this.text('blockDuplicate'), 'docs', !canDuplicate, () => this.duplicate(id), { refused: refusal('blockDuplicateRefused') })}
+        {this.renderButton('delete', this.text('blockDelete'), 'trash', !canDelete, () => this.remove(id), { refused: refusal('blockDeleteRefused') })}
         {menuButton('insertBefore', 'blockInsertPrevious', 'plus', false, () => this.insertEntries(parentId, index), 'angle-up')}
         {menuButton('insertAfter', 'blockInsertAfter', 'plus', false, () => this.insertEntries(parentId, index + 1))}
         <button

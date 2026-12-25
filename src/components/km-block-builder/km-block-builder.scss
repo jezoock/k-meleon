@@ -7,7 +7,7 @@
 @use '../km-editor/prompt';
 
 // The icons of the builder, from the icon set of dot-stash: one class per name, `km-block-builder__icon--<name>`.
-$km-block-builder-icons: (plus, grip, angle-up, angle-down, right-big, arrows-cw, docs, trash, undo, redo, sliders, cancel);
+$km-block-builder-icons: (plus, grip, angle-up, angle-down, angle-left, angle-right, right-big, arrows-cw, docs, trash, undo, redo, sliders, cancel);
 
 km-block-builder {
   // The containing block of the settings panel beside the blocks.
@@ -346,7 +346,11 @@ km-toolbar.km-block-builder__format {
         content: '•';
       }
 
+      // An item is a line of text, not a field to fill: as tall as its text.
       > km-editor {
+        --km-editor-min-height: var(--km-block-builder-item-min-height, 1lh);
+        --km-editor-padding: var(--km-block-builder-item-padding, 0.25rem 0.5rem);
+
         flex: 1 1 0;
         min-inline-size: 0;
       }
@@ -642,6 +646,29 @@ km-block-builder.--touch {
 
   .km-block-builder__inserter {
     scroll-margin-block-end: var(--km-block-builder-dock-height, 0);
+  }
+
+  // A block in a container: a phone has no width for a gutter at each level. A small indent, more for a container (where a
+  // finger selects it), and the handle above the start of the block, on the selected one only: it would cover the block above.
+  .km-block-builder__children .km-block-builder__list > .km-block-builder__block {
+    padding-inline: var(--km-block-builder-nested-indent, 0.25rem) 0.25rem;
+
+    &.--container {
+      padding-inline-start: var(--km-block-builder-nested-container-indent, 0.75rem);
+    }
+
+    > .km-block-builder__handle {
+      display: none;
+    }
+
+    &.--selected > .km-block-builder__handle {
+      display: flex;
+      inset-block: auto calc(100% - 0.25rem);
+      z-index: 2;
+      background: var(--km-block-builder-toolbar-background, Canvas);
+      border: 1px solid var(--km-block-builder-border-color, currentcolor);
+      border-radius: var(--km-block-builder-button-radius, 0.25rem);
+    }
   }
 }
 

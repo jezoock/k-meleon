@@ -37,44 +37,69 @@ export interface EnterPlan {
 }
 
 /**
+ * A new text block where the builder offers one and the rules take it: of the default block (the paragraph), else of the first
+ * text type offered that may go there, in the order of the registry. `placed` says what operation puts it there.
+ */
+const textBlockFor = (
+  model: BlockModel,
+  tree: BlockTree,
+  textType: string,
+  offered: Offered,
+  placed: (block: Block) => BlockOperation | BlockOperation[],
+): EnterPlan | undefined => {
+  for (const type of new Set([model.defaultBlock, ...model.registry.names()])) {
+    if (!offered(type) || !model.registry.get(type)?.text) continue;
+    const block = createFrom(model, type, textType);
+    if (!block) continue;
+    const operation = placed(block);
+    if (model.apply(tree, operation).ok) return { operation, block };
+  }
+  return undefined;
+};
+
+/** Whether Enter in an empty block leaves its container: it is the last one of a list or a quote. */
+const isExit = (model: BlockModel, { parent, index }: BlockPlace): boolean =>
+  !!parent && !!behaviorOf(model.registry.get(parent.type)).exits && index === parent.children.length - 1;
+
+/**
  * Enter in the last block of a list or a quote, empty: a paragraph after the container, in the place of the block (of the
  * container, when the block was all of it).
  */
 const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { block: TextBlock }, offered: Offered): EnterPlan | undefined => {
   const { parent, block } = place;
-  if (!parent || !behaviorOf(model.registry.get(parent.type)).exits || place.index !== parent.children.length - 1 || !offered(model.defaultBlock)) return undefined;
-  const around = indexTree(tree).places.get(parent.id);
-  const next = createFrom(model, model.defaultBlock, block.textType);
-  if (!around || !next) return undefined;
-  const operation: BlockOperation | BlockOperation[] =
+  const around = parent && indexTree(tree).places.get(parent.id);
+  if (!parent || !around) return undefined;
+  return textBlockFor(model, tree, block.textType, offered, next =>
     parent.children.length === 1
       ? { op: 'replace', id: parent.id, block: next }
       : [
           { op: 'remove', id: block.id },
           { op: 'insert', parent: around.parent?.id ?? null, index: around.index + 1, block: next },
-        ];
-  return model.apply(tree, operation).ok ? { operation, block: next } : undefined;
+        ],
+  );
 };
 
 /**
  * `undefined`: Enter is the editor's (the caret is not at the free end of the content, the type keeps Enter, or no block may
- * go there). `offered`: the types the builder offers, which bound the paragraph Enter makes.
+ * go there). `'nothing'`: Enter does nothing, not even a line end (a heading; the empty last block of a list or a quote that
+ * cannot be left). `offered`: the types the builder offers, which bound the block Enter makes.
  */
-export const enterPlan = (model: BlockModel, tree: BlockTree, id: string, caret: CaretContext, offered: Offered = () => true): EnterPlan | undefined => {
+export const enterPlan = (model: BlockModel, tree: BlockTree, id: string, caret: CaretContext, offered: Offered = () => true): EnterPlan | 'nothing' | undefined => {
   const place = indexTree(tree).places.get(id);
-  if (!place || place.block.kind !== 'text' || !caret.atFreeEnd) return undefined;
-  const behavior = behaviorOf(model.registry.get(place.block.type));
+  if (!place || place.block.kind !== 'text') return undefined;
+  const { block, parent } = place;
+  const behavior = behaviorOf(model.registry.get(block.type));
   if (behavior.keepsEnter) return undefined;
-  if (caret.empty && !place.block.value.trim()) {
-    const exit = exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered);
-    if (exit) return exit;
-  }
+  const otherwise = behavior.singleLine ? 'nothing' : undefined;
+  if (!caret.atFreeEnd) return otherwise;
+  if (caret.empty && !block.value.trim() && isExit(model, place)) return exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered) ?? 'nothing';
+  const after = (next: Block): BlockOperation => ({ op: 'insert', parent: parent?.id ?? null, index: place.index + 1, block: next });
   // Another item of a list is more of what is there; a paragraph is a new block.
-  if (!behavior.repeatsOnEnter && !offered(model.defaultBlock)) return undefined;
-  const block = createFrom(model, behavior.repeatsOnEnter ? place.block.type : model.defaultBlock, place.block.textType);
-  if (!block) return undefined;
-  const operation: BlockOperation = { op: 'insert', parent: place.parent?.id ?? null, index: place.index + 1, block };
-  return model.apply(tree, operation).ok ? { operation, block } : undefined;
+  if (behavior.repeatsOnEnter) {
+    const next = createFrom(model, block.type, block.textType);
+    return next && model.apply(tree, after(next)).ok ? { operation: after(next), block: next } : otherwise;
+  }
+  return textBlockFor(model, tree, block.textType, offered, after) ?? otherwise;
 };
 
 /** What Backspace does at the start of a text block. */
@@ -94,10 +119,9 @@ export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, ca
   if (!place || place.block.kind !== 'text' || !caret.atFreeStart) return undefined;
   const empty = caret.empty && !place.block.value.trim();
   const { parent } = place;
-  if (empty && parent && behaviorOf(model.registry.get(parent.type)).exits && parent.children.length === 1 && offered(model.defaultBlock)) {
-    const block = createFrom(model, model.defaultBlock, place.block.textType);
-    const operation: BlockOperation | undefined = block && { op: 'replace', id: parent.id, block };
-    if (block && operation && model.apply(tree, operation).ok) return { kind: 'unwrap', operation, block };
+  if (empty && parent && parent.children.length === 1 && isExit(model, place)) {
+    const unwrapped = textBlockFor(model, tree, place.block.textType, offered, block => ({ op: 'replace', id: parent.id, block }));
+    if (unwrapped) return { kind: 'unwrap', operation: unwrapped.operation as BlockOperation, block: unwrapped.block };
   }
   const previous = previousOf(tree, id);
   if (!previous) return undefined;

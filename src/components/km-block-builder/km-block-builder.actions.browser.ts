@@ -410,9 +410,14 @@ describe('km-block-builder: the toolbar', () => {
     const builder = await mountBuilder(COLUMNS);
     const column = itemsOf(item(builder, 0).querySelector('ds-sortable'))[0];
     await select(builder, column);
-    await click(builder, toolbarButton(builder, 'delete'));
+    expect(toolbarButton(builder, 'delete')?.getAttribute('aria-disabled')).toBe('true');
+    // Unavailable to a click, still reached and pressed with the keyboard: it says why.
+    toolbarButton(builder, 'delete')?.focus();
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
     expect(builder.value).toBe(COLUMNS);
     expect(focused()).toBe(toolbarButton(builder, 'delete'));
+    expect(status(builder)).toMatch(/cannot be deleted here\.$/);
   });
 });
 
@@ -536,9 +541,9 @@ describe('km-block-builder: transform', () => {
     expect(status(builder)).toBe('Paragraph: Text transformed to Heading.');
     expect(editorOf(item(builder, 0)).value).toBe('Text');
 
+    // Not a separator into an image: nothing of one is in the other.
     await select(builder, item(builder, 1));
-    await click(builder, toolbarButton(builder, 'transform'));
-    expect(menuLabels(builder)).toEqual(['Image']);
+    expect(toolbarButton(builder, 'transform')?.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('a transform that loses content asks first, as km-editor asks for a conversion; Cancel keeps the block', async () => {

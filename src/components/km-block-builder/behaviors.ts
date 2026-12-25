@@ -19,11 +19,14 @@ export interface BlockBehavior {
   exits?: boolean;
   /** A new one puts the focus in its first text, not on itself (list, quote). */
   focusInside?: boolean;
+  /** Enter never puts a line end in its text: it makes a block after it, or does nothing (a heading). */
+  singleLine?: boolean;
 }
 
 const NONE: BlockBehavior = Object.freeze({});
 
 const BEHAVIORS: Readonly<Record<string, BlockBehavior>> = {
+  'heading': { singleLine: true },
   'list': { exits: true, focusInside: true },
   'list-item': { repeatsOnEnter: true, joinsOwnType: true },
   'quote': { exits: true, focusInside: true },

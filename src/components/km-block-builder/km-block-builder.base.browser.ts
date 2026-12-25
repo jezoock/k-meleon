@@ -334,7 +334,7 @@ describe('the upload of the host', () => {
     await press(builder, action(item(builder, 0), 'cancel'));
     expect(calls[0].signal.aborted).toBe(true);
     expect(status(builder)).toBe('Upload cancelled.');
-    expect(focused()).toBe(action(item(builder, 0), 'source'));
+    expect(focused()).toBe(action(item(builder, 0), 'upload'));
     calls[0].resolve(PICTURE);
     await settle(builder);
     expect(builder.value).toBe(leaf('image'));

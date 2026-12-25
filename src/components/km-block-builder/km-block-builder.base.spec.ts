@@ -6,12 +6,14 @@ import { BASE_BLOCK_TYPES, createBlockModel, createBlockTypeRegistry, image } fr
 import type { Block, BlockTree, ContainerBlock } from '../../core/blocks';
 import type { CaretContext } from '../../engine';
 import { backspacePlan, enterPlan } from './across';
+import type { EnterPlan } from './across';
 import { columnCountOperations, columnsOf, removeColumnOperations } from './columns';
 import { slashTypes } from './slash';
 import { insertableTypes, offeredTypes, parseNames, transformOptions } from './structure';
 import { Uploads, uploadedAttrs } from './upload';
 
 const model = createBlockModel({ registry: createBlockTypeRegistry(BASE_BLOCK_TYPES) });
+const leaf = (name: string, attrs?: object) => `<!-- km:${name}${attrs ? ` ${JSON.stringify(attrs)}` : ''} /-->`;
 const wrap = (name: string, ...content: string[]) => `<!-- km:${name} -->\n${content.map(item => `${item}\n`).join('')}<!-- /km:${name} -->`;
 const p = (text: string) => wrap('paragraph', text);
 const item = (text: string) => wrap('list-item', text);
@@ -44,10 +46,18 @@ const applied = (tree: BlockTree, operations: Parameters<typeof model.apply>[1])
   return model.serialize(result.tree);
 };
 
+/** `enterPlan()` where it makes a block or leaves Enter to the editor: `'nothing'` is read apart. */
+const enter = (...args: Parameters<typeof enterPlan>) => enterPlan(...args) as EnterPlan | undefined;
+
 describe('allowed blocks', () => {
   it('reads a list, JSON, or names separated by spaces or commas', () => {
     expect(parseNames(undefined)).toBeUndefined();
-    expect(parseNames('  ')).toBeUndefined();
+    // No list at all is not an empty list: every type, against nothing new.
+    expect(parseNames(null)).toBeUndefined();
+    expect(parseNames('')).toEqual([]);
+    expect(parseNames('  ')).toEqual([]);
+    expect(parseNames([])).toEqual([]);
+    expect(parseNames('[]')).toEqual([]);
     expect(parseNames('paragraph heading,image')).toEqual(['paragraph', 'heading', 'image']);
     expect(parseNames('["list"]')).toEqual(['list']);
     expect(parseNames('[list')).toEqual([]);
@@ -63,11 +73,35 @@ describe('allowed blocks', () => {
     expect([offered('list-item'), offered('column'), offered('image')]).toEqual([true, true, false]);
   });
 
-  it('bounds the paragraph Enter makes, not the next item of a list', () => {
+  it('bounds the block Enter makes: the first text type offered without the paragraph, not the next item of a list', () => {
     const offered = offeredTypes(model, ['list', 'heading']);
     const tree = read(`${wrap('heading', 'T')}\n${wrap('list', item('a'))}`);
-    expect(enterPlan(model, tree, at(tree, 0).id, end, offered)).toBeUndefined();
-    expect(enterPlan(model, tree, at(tree, 1, 0).id, end, offered)?.block.type).toBe('list-item');
+    expect(enter(model, tree, at(tree, 0).id, end, offered)?.block.type).toBe('heading');
+    expect(enter(model, tree, at(tree, 1, 0).id, end, offered)?.block.type).toBe('list-item');
+    // Also out of a list: no more empty items.
+    const last = read(wrap('list', item('a'), item('')));
+    expect(applied(last, enter(model, last, at(last, 0, 1).id, emptyEnd, offered)!.operation)).toBe(`${wrap('list', item('a'))}\n${wrap('heading', '')}`);
+  });
+
+  it('with no text type offered, Enter makes nothing: never a line end in a heading, no more items at the end of a list', () => {
+    for (const allowed of [[], ['image']]) {
+      const offered = offeredTypes(model, allowed);
+      const tree = read(`${wrap('heading', 'T')}\n${wrap('list', item('a'), item(''))}\n${p('q')}`);
+      expect(enterPlan(model, tree, at(tree, 0).id, end, offered)).toBe('nothing');
+      expect(enterPlan(model, tree, at(tree, 1, 1).id, emptyEnd, offered)).toBe('nothing');
+      // The text of a paragraph may hold a line end: Enter is the editor's.
+      expect(enterPlan(model, tree, at(tree, 2).id, end, offered)).toBeUndefined();
+    }
+  });
+
+  it('in a heading, away from the end of its text, Enter does nothing', () => {
+    const tree = read(wrap('heading', 'Title'));
+    expect(enterPlan(model, tree, at(tree, 0).id, { ...end, atFreeEnd: false })).toBe('nothing');
+  });
+
+  it('offers no transform between leaves that have nothing in common', () => {
+    const tree = read(`${leaf('image', { src: '/a.png' })}\n${leaf('separator')}`);
+    for (const index of [0, 1]) expect(transformOptions(model, tree, at(tree, index).id).map(option => option.type)).toEqual([]);
   });
 
   it('a list item does not offer its own type to "/"', () => {
@@ -79,35 +113,35 @@ describe('allowed blocks', () => {
 describe('Enter', () => {
   it('makes the next item of a list', () => {
     const tree = read(wrap('list', item('a'), item('b')));
-    const plan = enterPlan(model, tree, at(tree, 0, 0).id, end);
+    const plan = enter(model, tree, at(tree, 0, 0).id, end);
     expect(applied(tree, plan!.operation)).toBe(wrap('list', item('a'), item(''), item('b')));
   });
 
   it('on the empty last item leaves the list; on the only one, takes its place', () => {
     const tree = read(wrap('list', item('a'), item('')));
-    const plan = enterPlan(model, tree, at(tree, 0, 1).id, emptyEnd);
+    const plan = enter(model, tree, at(tree, 0, 1).id, emptyEnd);
     expect(applied(tree, plan!.operation)).toBe(`${wrap('list', item('a'))}\n${p('')}`);
     const only = read(wrap('list', item('')));
-    expect(applied(only, enterPlan(model, only, at(only, 0, 0).id, emptyEnd)!.operation)).toBe(p(''));
+    expect(applied(only, enter(model, only, at(only, 0, 0).id, emptyEnd)!.operation)).toBe(p(''));
   });
 
   it('on an empty item in the middle makes another item', () => {
     const tree = read(wrap('list', item(''), item('b')));
-    expect(enterPlan(model, tree, at(tree, 0, 0).id, emptyEnd)?.block.type).toBe('list-item');
+    expect(enter(model, tree, at(tree, 0, 0).id, emptyEnd)?.block.type).toBe('list-item');
   });
 
   it('on the empty last paragraph of a quote leaves the quote', () => {
     const tree = read(wrap('quote', p('q'), p('')));
-    const plan = enterPlan(model, tree, at(tree, 0, 1).id, emptyEnd);
+    const plan = enter(model, tree, at(tree, 0, 1).id, emptyEnd);
     expect(applied(tree, plan!.operation)).toBe(`${wrap('quote', p('q'))}\n${p('')}`);
   });
 
   it('after a heading makes a paragraph; in code is never taken', () => {
     const tree = read(`${wrap('heading', 'T')}\n${wrap('code', 'x')}`);
-    expect(enterPlan(model, tree, at(tree, 0).id, end)?.block.type).toBe('paragraph');
-    expect(enterPlan(model, tree, at(tree, 1).id, end)).toBeUndefined();
+    expect(enter(model, tree, at(tree, 0).id, end)?.block.type).toBe('paragraph');
+    expect(enter(model, tree, at(tree, 1).id, end)).toBeUndefined();
     const empty = read(wrap('code', ''));
-    expect(enterPlan(model, empty, at(empty, 0).id, emptyEnd)).toBeUndefined();
+    expect(enter(model, empty, at(empty, 0).id, emptyEnd)).toBeUndefined();
   });
 });
 
