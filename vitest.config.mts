@@ -121,10 +121,15 @@ export default defineVitestConfig({
         // compiles the components from their sources, as the test files import them (no build needed).
         plugins: [stencilVitestPlugin()],
         // The example text types (examples/text-types/) import `k-meleon`, as an application's do: here, the sources.
-        resolve: { alias: [{ find: /^k-meleon$/, replacement: fileURLToPath(new URL('./src/index.ts', import.meta.url)) }] },
+        resolve: {
+          alias: [
+            { find: /^k-meleon$/, replacement: fileURLToPath(new URL('./src/index.ts', import.meta.url)) },
+            { find: /^k-meleon\/blocks$/, replacement: fileURLToPath(new URL('./src/core/blocks/index.ts', import.meta.url)) },
+          ],
+        },
         test: {
           name: 'unit',
-          include: ['src/**/*.spec.{ts,tsx}', 'test/**/*.spec.ts', 'examples/text-types/**/*.spec.ts'],
+          include: ['src/**/*.spec.{ts,tsx}', 'test/**/*.spec.ts', 'examples/text-types/**/*.spec.ts', 'examples/blocks/**/*.spec.ts'],
           environment: 'stencil',
           setupFiles: ['./test/setup/unit.ts'],
           // Before each test: the spies (vi.spyOn) get their original back, and the globals of vi.stubGlobal() too.
@@ -143,6 +148,9 @@ export default defineVitestConfig({
       {
         // Browser tests: the build of the components (npm run build) in Chromium, Firefox or WebKit (KM_BROWSERS above),
         // driven by Playwright, with a real keyboard, focus and layout.
+        // The example block type (examples/blocks/) imports `k-meleon/blocks`: a copy of the model apart from the one of the
+        // built components, as an application's bundle is, sharing the registry of the page.
+        resolve: { alias: [{ find: /^k-meleon\/blocks$/, replacement: fileURLToPath(new URL('./src/core/blocks/index.ts', import.meta.url)) }] },
         test: {
           name: 'browser',
           include: ['src/**/*.browser.ts'],
