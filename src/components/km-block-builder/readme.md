@@ -41,7 +41,7 @@ Changing the number of columns loses no block: a new column is empty, and the bl
 
 ## Block types of your own
 
-`registerBlockType()` of `k-meleon/blocks` adds one, with a namespaced name. Its `render` gives it an inert `preview`, `classes` on the element of its block and the `orientation` of its blocks, as data; its attributes are edited in the settings, and its label and theirs translated by `labels` ([Writing a block type](../../../docs/guides/block-types.md)). A new container takes the focus in its first text, and Enter in its empty last block leaves it when it keeps another block.
+`registerBlockType()` of `k-meleon/blocks` adds one, with a namespaced name. Its `render` gives it an inert `preview`, `classes` on the element of its block and the `orientation` of its blocks, as data; its attributes are edited in the settings, and its label and theirs translated by `labels` ([Writing a block type](../../../docs/guides/block-types.md)). A new container takes the focus in its first text, and Enter in its empty last block leaves it when it keeps another block. The values of an enumeration are listed in the settings with their `labels` (`<type>.<attribute>.<value>`, else `<attribute>.<value>`), else as they are.
 
 ## Images and uploads
 
@@ -83,11 +83,12 @@ The builder has **one history** for the whole page: typing, the commands of the 
 
 ## Enter and Backspace across blocks
 
-- **Lists, quotes, code**: Enter at the end of a list item makes the next item; on the empty last item of a list, or the empty last paragraph of a quote, it leaves it (a paragraph after). In code, Enter is never taken. In the middle of a list item, Enter adds a line break (splitting an item is not there yet).
-- **Headings**: Enter never breaks a heading: at its end it makes the block after, elsewhere it does nothing. Shift-Enter breaks the line.
-- **Without the paragraph** (`allowedBlocks`, or rules that refuse it there), Enter and Backspace make the first text type offered that may go there; with none, Enter does nothing in a heading and at the end of a list. Backspace in the only, empty item of a list (or block of a quote) turns it into a paragraph; items and code join only their own kind.
-- **Enter** at the end of a text block makes a new paragraph after it, of the same text type, when the type does nothing with Enter there: plain text, and a paragraph or a heading of Markdown, HTML or RTF. In a list, a quote, a table or code of a text, in a screenplay, in code types and in a type that binds Enter, it stays the type's. **Shift-Enter** stays in the block.
-- **Backspace** at the start of an empty text block deletes it and goes to the end of the block before. At the start of a text block with text, it joins the block just before it in the same list when both have the same text type, the block that goes has no attribute but its defaults, and both strings can be kept as they are (not RTF); else only the focus goes there.
+- **Lists, quotes, code**: Enter at the end of a list item makes the next item; on the empty last item of a list, or the empty last paragraph of a quote, it leaves it (a paragraph after). In code, Enter is never taken.
+- **Splitting**: Enter in the middle of a text block splits it in two blocks of the same type, text type and attributes (a heading gives two headings, a list item two items), the caret at the start of the second; at the very start it puts an empty block before and leaves the caret in the text. One change of the history. Where the builder does not offer the type, or the rules take no other block there, Enter stays as it was.
+- **Headings** hold one line: at its end Enter makes the block after, in its middle it splits the heading, and Shift-Enter does the same. Lines pasted into one are joined by spaces.
+- **Without the paragraph** (`allowedBlocks`, or rules that refuse it there), Enter and Backspace make the first text type offered that may go there; with none, Enter does nothing in a heading and at the end of a list. Backspace in the only, empty item of a list (or block of a quote) turns it into a paragraph, as in a container of your page whose attributes are all their defaults (one with a title or a tone is kept); items and code join only their own kind.
+- **Enter** at the end of a text block makes a new paragraph after it, of the same text type, and elsewhere splits it, when the type does nothing of its own with Enter there: plain text, and a paragraph or a heading of Markdown, HTML or RTF. In a list, a quote, a table or code of a text, in a screenplay, in code types and in a type that binds Enter, it stays the type's. **Shift-Enter** stays in the block.
+- **Backspace** at the start of an empty text block deletes it and goes to the end of the block before. At the start of a text block with text, it joins the block just before it in the same list when both have the same text type, the block that goes has no attribute but its defaults (or those of the block before, of its type), and both strings can be kept as they are (not RTF); else only the focus goes there.
 
 ## The "/" menu
 

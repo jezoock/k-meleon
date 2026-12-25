@@ -71,7 +71,7 @@ describe('a type of the page under the name of a base one', () => {
     expect(losses).toContainEqual({ kind: 'block', name: 'image', count: 1 });
   });
 
-  it('a heading of the page: Enter is its editor’s, and "/" offers it by its label', async () => {
+  it('a heading of the page: "/" offers it by its label; Enter splits it, Shift-Enter is its editor’s line', async () => {
     const builder = await mountBuilder(p(''));
     await (item(builder, 0).querySelector('km-editor') as HTMLKmEditorElement).setFocus();
     await userEvent.keyboard('/');
@@ -79,8 +79,12 @@ describe('a type of the page under the name of a base one', () => {
     await userEvent.keyboard('Banner{Enter}');
     await settle(builder);
     await expect.poll(() => document.activeElement === contentOf(item(builder, 0))).toBe(true);
-    await userEvent.keyboard('xy{ArrowLeft}{Enter}');
+    await userEvent.keyboard('xy{ArrowLeft}{Shift>}{Enter}{/Shift}');
     await settle(builder);
     expect(builder.value).toBe(wrap('heading', 'x\ny'));
+    await userEvent.keyboard('z{ArrowLeft}{Enter}');
+    await settle(builder);
+    // The line end beside the split goes with it.
+    expect(builder.value).toBe(`${wrap('heading', 'x')}\n${wrap('heading', 'zy')}`);
   });
 });

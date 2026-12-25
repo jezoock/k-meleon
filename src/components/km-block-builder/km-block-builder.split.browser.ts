@@ -1,0 +1,256 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { callout, calloutLabelsFr } from '../../../examples/blocks/callout';
+import { clipboardEvent } from '../../../test/helpers/browser';
+import { contentOf, focused, item, itemsOf, mountBuilder, p, rootList, select, settle, status, toolbarButton } from '../../../test/helpers/block-builder';
+import type { Builder } from '../../../test/helpers/block-builder';
+import { registerBlockType } from '../../core/blocks';
+import { fr } from '../../labels/fr';
+
+// <km-block-builder> with the base block types: Enter in the middle of a text splits its block, Shift-Enter and pasted lines in
+// a heading, Backspace in a container of the page, and the labels of the values in the settings.
+
+beforeAll(() => {
+  registerBlockType(callout);
+  // A container of a host, without attributes: it says nothing that could be lost.
+  registerBlockType({ name: 'acme/aside', label: 'Aside', container: { types: ['paragraph'], min: 1 } });
+});
+
+const block = (name: string, content: string, attrs = '') => `<!-- km:${name}${attrs && ` ${attrs}`} -->\n${content}\n<!-- /km:${name} -->`;
+const markdown = (value: string, type = 'paragraph') => block(type, value, '{"textType":"markdown"}');
+
+const editorOf = (element: Element) => element.querySelector(':scope > .km-block-builder__body > km-editor') as HTMLKmEditorElement;
+const inner = (element: Element) => itemsOf(element.querySelector(':scope > .km-block-builder__body ds-sortable'));
+const blocks = (builder: Builder) => itemsOf(rootList(builder));
+const values = (builder: Builder) => blocks(builder).map(element => editorOf(element)?.value ?? element.dataset.type);
+const typesOf = (builder: Builder) => blocks(builder).map(element => element.dataset.type);
+const typed = async (builder: Builder, keys: string) => {
+  await userEvent.keyboard(keys);
+  await settle(builder);
+};
+/** The caret at the start of the editor of a block, then `offset` characters further. */
+const put = async (builder: Builder, element: Element, offset: number | 'end' = 0) => {
+  await editorOf(element).setFocus({ at: offset === 'end' ? 'end' : 'start' });
+  await settle(builder);
+  if (offset !== 'end' && offset) await typed(builder, '{ArrowRight}'.repeat(offset));
+};
+const undo = async (builder: Builder) => typed(builder, '{Control>}z{/Control}');
+const redo = async (builder: Builder) => typed(builder, '{Control>}{Shift>}z{/Shift}{/Control}');
+
+describe('Enter in the middle of a text', () => {
+  it('splits a paragraph in two, the caret at the start of the second; undo gives the one block back, with the caret', async () => {
+    const builder = await mountBuilder(`${p('OneTwo')}\n${p('Next')}`);
+    await put(builder, item(builder, 0), 3);
+    await typed(builder, '{Enter}');
+    expect(values(builder)).toEqual(['One', 'Two', 'Next']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    expect(status(builder)).toBe('Paragraph: OneTwo split in two.');
+    await undo(builder);
+    expect(values(builder)).toEqual(['OneTwo', 'Next']);
+    expect(focused()).toBe(contentOf(item(builder, 0)));
+    await typed(builder, '|');
+    expect(values(builder)[0]).toBe('One|Two');
+    await undo(builder);
+    await redo(builder);
+    expect(values(builder)).toEqual(['One|Two', 'Next']);
+    await undo(builder);
+    await redo(builder);
+    await redo(builder);
+    await undo(builder);
+    await undo(builder);
+    expect(values(builder)).toEqual(['OneTwo', 'Next']);
+  });
+
+  it('redo splits again, with the caret at the start of the second block', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    await typed(builder, '{Enter}');
+    await undo(builder);
+    await redo(builder);
+    expect(values(builder)).toEqual(['One', 'Two']);
+    await typed(builder, '>');
+    expect(values(builder)).toEqual(['One', '>Two']);
+  });
+
+  it('keeps the marks of each part, and writes what Markdown needs escaped', async () => {
+    const builder = await mountBuilder(markdown('**bold** - end'));
+    await put(builder, item(builder, 0), 2);
+    await typed(builder, '{Enter}');
+    expect(values(builder)).toEqual(['**bo**', '**ld** - end']);
+    await put(builder, item(builder, 1), 3);
+    await typed(builder, '{Enter}');
+    expect(values(builder)).toEqual(['**bo**', '**ld**', '\\- end']);
+    expect(contentOf(item(builder, 2))?.textContent).toBe('- end');
+  });
+
+  it('gives two headings of the same level', async () => {
+    const builder = await mountBuilder(block('heading', 'OneTwo', '{"level":3}'));
+    await put(builder, item(builder, 0), 3);
+    await typed(builder, '{Enter}');
+    expect(typesOf(builder)).toEqual(['heading', 'heading']);
+    expect(builder.value).toBe(`${block('heading', 'One', '{"level":3}')}\n${block('heading', 'Two', '{"level":3}')}`);
+    // And Backspace joins them back: nothing of the second says anything the first does not.
+    await typed(builder, '{Backspace}');
+    expect(builder.value).toBe(block('heading', 'OneTwo', '{"level":3}'));
+  });
+
+  it('gives two items of a list', async () => {
+    const builder = await mountBuilder(block('list', p('OneTwo', 'list-item')));
+    await put(builder, inner(item(builder, 0))[0], 3);
+    await typed(builder, '{Enter}');
+    expect(builder.value).toBe(block('list', `${p('One', 'list-item')}\n${p('Two', 'list-item')}`));
+    expect(focused()).toBe(contentOf(inner(item(builder, 0))[1]));
+    await undo(builder);
+    expect(builder.value).toBe(block('list', p('OneTwo', 'list-item')));
+  });
+
+  it('at the very start, puts an empty block before and keeps the caret in the text', async () => {
+    const builder = await mountBuilder(block('heading', 'Title'));
+    await put(builder, item(builder, 0));
+    await typed(builder, '{Enter}');
+    expect(typesOf(builder)).toEqual(['paragraph', 'heading']);
+    expect(values(builder)).toEqual(['', 'Title']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    await typed(builder, '>');
+    expect(values(builder)).toEqual(['', '>Title']);
+    await undo(builder);
+    await undo(builder);
+    expect(values(builder)).toEqual(['Title']);
+    await redo(builder);
+    expect(values(builder)).toEqual(['', 'Title']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+  });
+
+  it('stays the editor’s where the builder does not offer the type', async () => {
+    const builder = await mountBuilder(p('OneTwo'), 'allowed-blocks="heading"');
+    await put(builder, item(builder, 0), 3);
+    await typed(builder, '{Enter}');
+    expect(values(builder)).toEqual(['One\nTwo']);
+  });
+
+  it('stays the editor’s in code, and in a list or a quote of Markdown', async () => {
+    const builder = await mountBuilder(`${block('code', 'onetwo')}\n${markdown('- onetwo')}\n${markdown('> said')}`);
+    await put(builder, item(builder, 0), 3);
+    await typed(builder, '{Enter}');
+    await put(builder, item(builder, 1), 3);
+    await typed(builder, '{Enter}');
+    await put(builder, item(builder, 2), 2);
+    await typed(builder, '{Enter}');
+    expect(blocks(builder).length).toBe(3);
+    expect(values(builder)).toEqual(['one\ntwo', '- one\n- two', '> sa\n>\n> id']);
+  });
+});
+
+describe('a heading holds one line', () => {
+  const heading = () => mountBuilder(block('heading', 'OneTwo'));
+
+  it('Shift-Enter does what Enter does: in the middle it splits, at the end it makes a paragraph', async () => {
+    const builder = await heading();
+    await put(builder, item(builder, 0), 3);
+    await typed(builder, '{Shift>}{Enter}{/Shift}');
+    expect(typesOf(builder)).toEqual(['heading', 'heading']);
+    expect(values(builder)).toEqual(['One', 'Two']);
+    await put(builder, item(builder, 1), 'end');
+    await typed(builder, '{Shift>}{Enter}{/Shift}');
+    expect(typesOf(builder)).toEqual(['heading', 'heading', 'paragraph']);
+  });
+
+  it('takes no line break from an on-screen keyboard either', async () => {
+    const builder = await heading();
+    await put(builder, item(builder, 0), 3);
+    const event = new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true });
+    contentOf(item(builder, 0))?.dispatchEvent(event);
+    await settle(builder);
+    expect(event.defaultPrevented).toBe(true);
+    expect(values(builder)).toEqual(['One', 'Two']);
+  });
+
+  it('takes pasted lines as one line; a paragraph takes them as they are', async () => {
+    const paste = async (builder: Builder) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'a\r\nb\n\nc');
+      contentOf(item(builder, 0))?.dispatchEvent(clipboardEvent('paste', data));
+      await settle(builder);
+    };
+    const builder = await heading();
+    await put(builder, item(builder, 0), 'end');
+    await paste(builder);
+    expect(values(builder)).toEqual(['OneTwoa b c']);
+    const other = await mountBuilder(p(''));
+    await put(other, item(other, 0), 'end');
+    await paste(other);
+    expect(values(other)[0]).toContain('\n');
+  });
+
+  it('leaves Shift-Enter in a paragraph as a line of it', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    await typed(builder, '{Shift>}{Enter}{/Shift}');
+    expect(values(builder)).toEqual(['One\nTwo']);
+  });
+});
+
+describe('Backspace at the start of a block in a container of the page', () => {
+  const tone = '{"tone":"danger","title":"Stop"}';
+
+  it('turns a container that says nothing into a paragraph, when its only block is empty', async () => {
+    for (const name of ['acme/callout', 'acme/aside']) {
+      const builder = await mountBuilder(`${p('a')}\n${block(name, p(''))}`);
+      await put(builder, inner(item(builder, 1))[0]);
+      await typed(builder, '{Backspace}');
+      expect(builder.value).toBe(`${p('a')}\n${p('')}`);
+      expect(focused()).toBe(contentOf(item(builder, 1)));
+      await undo(builder);
+      expect(builder.value).toBe(`${p('a')}\n${block(name, p(''))}`);
+    }
+  });
+
+  it('keeps the tone and the title of a callout: only the focus moves', async () => {
+    const value = `${p('a')}\n${block('acme/callout', p(''), tone)}`;
+    const builder = await mountBuilder(value);
+    await put(builder, inner(item(builder, 1))[0]);
+    await typed(builder, '{Backspace}');
+    expect(builder.value).toBe(value);
+    expect(focused()).toBe(contentOf(item(builder, 0)));
+  });
+
+  it('keeps them through a delete and a join inside it', async () => {
+    const builder = await mountBuilder(block('acme/callout', `${p('')}\n${p('b')}\n${p('c')}`, tone), '');
+    await put(builder, inner(item(builder, 0))[2]);
+    await typed(builder, '{Backspace}');
+    expect(builder.value).toBe(block('acme/callout', `${p('')}\n${p('bc')}`, tone));
+    // The first block, with text: it stays, as in a quote.
+    await put(builder, inner(item(builder, 0))[1]);
+    await typed(builder, '{Backspace}{Backspace}');
+    expect(builder.value).toBe(block('acme/callout', p('bc'), tone));
+  });
+});
+
+describe('the values of an enumeration in the settings', () => {
+  const options = async (builder: Builder) => {
+    await select(builder, item(builder, 0));
+    await userEvent.click(toolbarButton(builder, 'settings') as HTMLElement);
+    await settle(builder);
+    const field = builder.querySelector<HTMLSelectElement>('.km-block-builder__settings [data-setting="tone"]') as HTMLSelectElement;
+    return Array.from(field.options).map(option => option.textContent);
+  };
+
+  it('are shown as they are without labels', async () => {
+    const builder = await mountBuilder(block('acme/callout', p('a')));
+    expect(await options(builder)).toEqual(['info', 'warning', 'danger']);
+  });
+
+  it('have the labels of `labels`, in French for the callout', async () => {
+    const builder = await mountBuilder(block('acme/callout', p('a')));
+    builder.labels = { ...fr, ...calloutLabelsFr };
+    await settle(builder);
+    expect(await options(builder)).toEqual(['Information', 'Avertissement', 'Danger']);
+  });
+
+  it('take the label of the attribute’s name, for every type that has it, then the raw value', async () => {
+    const builder = await mountBuilder(block('acme/callout', p('a')));
+    builder.labels = { 'tone.info': 'Note', 'acme/callout.tone.danger': 'Peril' };
+    await settle(builder);
+    expect(await options(builder)).toEqual(['Note', 'warning', 'Peril']);
+  });
+});

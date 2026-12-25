@@ -92,13 +92,20 @@ _Rejected: a placeholder `blob:` URL in the value while uploading_ (the value wo
 For the base types only, apart from the model (`behaviors.ts`):
 
 - Enter at the end of a **list item** makes the next item; on the empty last item it leaves the list: a paragraph after it (in its place when it was the only one). The same on the empty last block of a **quote**.
-- Enter at the end of a **heading** makes a paragraph (ADR 0008: the default block). Enter never breaks a heading: elsewhere in it, it does nothing (Shift-Enter breaks the line).
+- Enter at the end of a **heading** makes a paragraph (ADR 0008: the default block). A heading holds one line, which Markdown cannot write otherwise: it never takes a line end. **Shift-Enter** does what Enter does there, also the `insertLineBreak` of an on-screen keyboard, and lines pasted into it are one line, a space where each ended. _Rejected: Shift-Enter doing nothing_ (a key that does nothing reads as a bug, and the user who presses it wants to go on).
 - Where the paragraph is not offered (`allowedBlocks`) or may not go, the block Enter makes is of the **first text type** that is offered and may, in the order of the registry. With none, Enter does nothing in a heading and on the empty last block of a list or a quote; elsewhere it stays the editor's (a line end).
 - In **code**, Enter is never taken, and "/" is text. It is left with the arrows, Escape or the toolbar.
 - Backspace in the only item of a list, or the only block of a quote, when empty, turns the container into a paragraph (the same first text type). Items and code join only a block of their own type.
 - A new list or quote takes the focus in its first text.
 
-**Not yet: splitting.** Enter in the middle of a list item adds a line break in the item, as in a paragraph; splitting a text at the caret is one follow-up for both.
+### Splitting (KM-44)
+
+Enter in the middle of a text block splits it in two, the caret at the start of the second; at the very start it puts an empty block before (of the default type, an item before an item) and leaves the caret in the text. For every text block, of the base and of a page, where Enter would only split a paragraph of the document: a textblock at its top that is not code, in a type without a block flow nor indentation, that binds Enter to nothing, with no input rule of Enter there. In code, in a list, a quote or a table of a Markdown or HTML text, Enter stays the type's, as does Shift-Enter in a paragraph.
+
+- **The second block is of the same type, text type and attributes**, so a heading gives two headings of its level. The text after the caret is still what it was, and splitting never changes how it looks; Backspace joins the two back. _Rejected: a paragraph, as at the end_ (the second half of a title would stop being one); _a `split` rule per type_ (a need nobody has yet).
+- **The split is one of the document**, not of the string: the editor cuts its document at the caret, and its type writes both parts, so that marks are closed and reopened and Markdown is escaped (`go |- now` gives `go` and `\- now`). Line breaks beside the caret go, and the spaces there where the type keeps none (Markdown, HTML). When a part would not read back as it is, nothing is split and Enter stays the editor's. _Rejected: slicing the value_ (broken marks and escapes).
+- **One change of the history**: undo gives the single block back with its caret, redo splits again.
+- **Only where the builder offers the type and the rules take another block** (`allowedBlocks`, `parents`, `max`); else Enter does what it did before (a line of the block; nothing in a heading).
 
 Every change (settings, the number of columns, an upload's answer) is an operation in the one history of the builder. What the rules refuse (the only item of a list, one of two columns, a fifth column) has its button `aria-disabled`, found by trying the operation, and says why when pressed. "Transform to…" does not offer a leaf that shares no attribute with the block (an image and a separator): all of it would be lost.
 

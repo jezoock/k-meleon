@@ -161,3 +161,55 @@ describe('the history of a host', () => {
     expect([engine.undo(), engine.getValue()]).toEqual([true, 'abc']);
   });
 });
+
+describe('a text split in two at the caret', () => {
+  const split = (type: TextType, value: string, anchor: number, head = anchor) => {
+    const engine = new EditorEngine({ textType: type, value });
+    engine.restore(undefined, { anchor, head });
+    return engine.splitContent();
+  };
+
+  it.each([
+    ['plain keeps the spaces around the caret', plain, 'One two', 4, 'One', ' two'],
+    ['plain, between two lines', plain, 'One\nTwo', 4, 'One', 'Two'],
+    ['plain, between two lines, from the start of the second', plain, 'One\nTwo', 6, 'One', 'Two'],
+    ['markdown drops the space it cannot keep', markdown, 'One two', 4, 'One', 'two'],
+    ['markdown keeps the marks on both sides', markdown, '**bold text** end', 3, '**bo**', '**ld text** end'],
+    ['markdown, after a space in a mark', markdown, '**bold text** and *it*', 6, '**bold**', '**text** and *it*'],
+    ['markdown escapes what would start a list', markdown, 'go - now', 3, 'go', '\\- now'],
+    ['markdown escapes what would start a title', markdown, 'n # one', 2, 'n', '\\# one'],
+    ['markdown, a soft break goes', markdown, 'a\nb', 2, 'a', 'b'],
+    ['markdown, a hard break goes', markdown, 'a\\\nb', 3, 'a', 'b'],
+    ['markdown, a heading gives two', markdown, '## Title', 3, '## Ti', '## tle'],
+    ['markdown, a link gives two', markdown, '[link](/u)', 3, '[li](/u)', '[nk](/u)'],
+    ['HTML', html, '<p><strong>bold</strong> x</p>', 3, '<p><strong>bo</strong></p>', '<p><strong>ld</strong> x</p>'],
+  ] as const)('%s', (_label, type, value, position, before, after) => {
+    expect(split(type, value, position)).toEqual({ before, after });
+  });
+
+  it('removes a selection first', () => {
+    expect(split(plain, 'One two', 2, 5)).toEqual({ before: 'O', after: 'two' });
+  });
+
+  it('writes two documents for RTF', () => {
+    const parts = split(rtf, '{\\rtf1\\ansi One}', 2);
+    expect(parts?.before).toContain('O\\par');
+    expect(parts?.after).toContain('ne\\par');
+  });
+
+  it('not inside a list, a quote or code, nor across two lines', () => {
+    expect(split(markdown, '- one', 4)).toBeUndefined();
+    expect(split(markdown, '> said', 4)).toBeUndefined();
+    expect(split(markdown, '```\ncode\n```', 3)).toBeUndefined();
+    expect(split(plain, 'One\nTwo', 2, 7)).toBeUndefined();
+  });
+
+  it('is told by the caret: at the very start of a text, or within it; not where Enter is the type’s', () => {
+    expect(context(plain, 'One', 1).split).toBe('start');
+    expect(context(plain, 'One', 2).split).toBe('within');
+    expect(context(plain, 'One\nTwo', 6).split).toBe('within');
+    expect(context(markdown, '- one', 4).split).toBeUndefined();
+    expect(context(screenplay, 'INT. ROOM - DAY', 3).split).toBeUndefined();
+    expect(context(markdown, '```\ncode\n```', 3).split).toBeUndefined();
+  });
+});

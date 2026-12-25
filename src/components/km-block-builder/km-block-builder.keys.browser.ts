@@ -45,15 +45,12 @@ describe('km-block-builder: Enter', () => {
     expect(texts(builder)[0]).toBe('One!');
   });
 
-  it('stays the type’s: in the middle, in a list, and Shift-Enter', async () => {
+  it('stays the type’s: in a list of Markdown, and Shift-Enter', async () => {
     const builder = await mountBuilder(`${p('One')}\n${text('- item', 'markdown')}`);
-    await put(builder, item(builder, 0), 'start');
-    await typed(builder, '{Enter}');
-    expect(values(builder)[0]).toBe('\nOne');
     await put(builder, item(builder, 0), 'end');
     await typed(builder, '{Shift>}{Enter}{/Shift}Two');
     expect(itemsOf(rootList(builder)).length).toBe(2);
-    expect(values(builder)[0]).toBe('\nOne\nTwo');
+    expect(values(builder)[0]).toBe('One\nTwo');
     await put(builder, item(builder, 1), 'end');
     await typed(builder, '{Enter}two');
     expect(values(builder)[1]).toBe('- item\n- two');

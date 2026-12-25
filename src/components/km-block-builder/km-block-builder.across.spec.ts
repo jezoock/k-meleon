@@ -1,7 +1,7 @@
 // Enter, Backspace, the "/" menu, the settings and the keys of the history, without the DOM.
 
 import { describe, expect, it } from 'vitest';
-import { createBlockModel, createBlockTypeRegistry, defineBlockType } from '../../core/blocks';
+import { createBlockModel, createBlockTypeRegistry, defineBlockType, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockModel, BlockTree } from '../../core/blocks';
 import type { AttrSpec } from '../../core/schema';
 import type { CaretContext } from '../../engine';
@@ -123,6 +123,83 @@ describe('Enter in the empty last block of a container', () => {
   });
 });
 
+describe('Enter in the middle of a text', () => {
+  const content = () => ({ before: 'A', after: 'B' });
+  const base = () => {
+    const registry = createBlockTypeRegistry();
+    registerBaseBlockTypes(registry);
+    return createBlockModel({ registry });
+  };
+
+  it('splits the block: its first part stays, the second is of its type and attributes, after it', () => {
+    const { model, tree } = read(columns(column('<!-- km:heading {"level":3} -->\nAB\n<!-- /km:heading -->')), base());
+    const id = idOf(tree, [0, 0, 0]);
+    const plan = enter(model, tree, id, caret({ split: 'within' }), undefined, content);
+    expect(plan).toMatchObject({ splits: true, block: { type: 'heading', textType: 'plain', attrs: { level: 3 }, value: 'B' } });
+    expect(plan?.operation).toMatchObject([
+      { op: 'setText', id, value: 'A' },
+      { op: 'insert', parent: idOf(tree, [0, 0]), index: 1 },
+    ]);
+  });
+
+  it('splits an item of a list in two items', () => {
+    const { model, tree } = read(`<!-- km:list -->\n${p('AB', 'list-item')}\n<!-- /km:list -->`, base());
+    expect(enter(model, tree, idOf(tree, [0, 0]), caret({ split: 'within' }), undefined, content)?.block.type).toBe('list-item');
+  });
+
+  it('stays as it was where the type is not offered, its container is full, or the content cannot split', () => {
+    const { model, tree } = read(`${p('AB')}\n${p('CD', 'heading')}`, base());
+    const paragraph = idOf(tree, [0]);
+    const heading = idOf(tree, [1]);
+    const none = () => false;
+    expect(enter(model, tree, paragraph, caret({ split: 'within' }), none, content)).toBeUndefined();
+    expect(enterPlan(model, tree, heading, caret({ split: 'within' }), none, content)).toBe('nothing');
+    expect(enter(model, tree, paragraph, caret({ split: 'within' }), undefined, () => undefined)).toBeUndefined();
+    const full = createBlockModel({
+      registry: createBlockTypeRegistry([
+        defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } }),
+        defineBlockType({ name: 'acme/one', label: 'One', container: { types: ['paragraph'], max: 1 } }),
+      ]),
+    });
+    const one = read(`<!-- km:acme/one -->\n${p('AB')}\n<!-- /km:acme/one -->`, full);
+    expect(enter(one.model, one.tree, idOf(one.tree, [0, 0]), caret({ split: 'within' }), undefined, content)).toBeUndefined();
+  });
+
+  it('at the very start, puts an empty block before and leaves the caret', () => {
+    const { model, tree } = read(p('Title', 'heading'), base());
+    const plan = enter(model, tree, tree.blocks[0].id, caret({ split: 'start' }));
+    expect(plan).toMatchObject({ stays: true, operation: { op: 'insert', parent: null, index: 0 }, block: { type: 'paragraph', value: '' } });
+    const list = read(`<!-- km:list -->\n${p('A', 'list-item')}\n<!-- /km:list -->`, base());
+    expect(enter(list.model, list.tree, idOf(list.tree, [0, 0]), caret({ split: 'start' }))?.block.type).toBe('list-item');
+  });
+});
+
+describe('Backspace in the only block of a container, empty', () => {
+  const registry = createBlockTypeRegistry([
+    defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } }),
+    defineBlockType({
+      name: 'acme/box',
+      label: 'Box',
+      attrs: { tone: { type: 'string', values: ['info', 'danger'], default: 'info' }, title: { type: 'string', default: '' } },
+      container: { types: ['paragraph'], min: 1 },
+    }),
+  ]);
+  const model = createBlockModel({ registry });
+  const plan = (attrs: string) => {
+    const { tree } = read(`${p('A')}\n<!-- km:acme/box${attrs} -->\n${p('')}\n<!-- /km:acme/box -->`, model);
+    return { tree, plan: backspacePlan(model, tree, idOf(tree, [1, 0]), caret({ atFreeStart: true, empty: true })) };
+  };
+
+  it('turns a container of the page that says nothing into a paragraph', () => {
+    const { tree, plan: result } = plan('');
+    expect(result).toMatchObject({ kind: 'unwrap', operation: { op: 'replace', id: idOf(tree, [1]) }, block: { type: 'paragraph' } });
+  });
+
+  it.each([' {"tone":"danger"}', ' {"title":"Stop"}'])('keeps one whose attributes say something (%s)', attrs => {
+    expect(plan(attrs).plan?.kind).toBe('move');
+  });
+});
+
 describe('Backspace at the start of a block', () => {
   const start = (value: string, path: number[], context: Partial<CaretContext> = {}) => {
     const { model, tree } = read(value);
@@ -139,6 +216,11 @@ describe('Backspace at the start of a block', () => {
     expect(plan).toMatchObject({ kind: 'join', into: { id: idOf(tree, [0]) }, block: { id: idOf(tree, [1]) } });
     // A heading and a paragraph of the same text type join: the block before keeps its type.
     expect(start(`${p('# A', 'heading')}\n${p('B')}`, [1]).plan?.kind).toBe('join');
+  });
+
+  it('joins back two parts of a split, whose attributes are the same', () => {
+    const h3 = (text: string) => `<!-- km:heading {"level":3} -->\n${text}\n<!-- /km:heading -->`;
+    expect(start(`${h3('A')}\n${h3('B')}`, [1]).plan?.kind).toBe('join');
   });
 
   it('does not join a block whose attributes it would lose', () => {

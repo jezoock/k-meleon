@@ -52,12 +52,13 @@ parents: ['acme/slides']                                       // only in that c
 
 **Text types.** `text: { defaultType: 'markdown', types: ['markdown', 'plain'] }`: a new block is Markdown, and the settings offer both. The text types must be registered (`registerTextType()`), as for any editor.
 
-**Labels.** `label` is the English name. To translate, give `labels` to the builder: `blockType.<name>` for the label of a type, `<name>.<attribute>` (or the attribute's name alone) for a setting. The values of an enumeration are shown as they are.
+**Labels.** `label` is the English name. To translate, give `labels` to the builder: `blockType.<name>` for the label of a type, `<name>.<attribute>` (or the attribute's name alone) for a setting. The values of an enumeration (`values`) are labelled the same way, `<name>.<attribute>.<value>` for your type, else `<attribute>.<value>` for every type with that attribute; without a label, a value shows as it is. Give them in the labels of your type, so that a host gets them with the rest.
 
 ```js
 import fr from 'k-meleon/labels/fr';
 
 builder.labels = { ...fr, 'blockType.acme/stat': 'Statistique', 'acme/stat.value': 'Valeur', 'acme/stat.unit': 'Unité' };
+// An attribute with `values: ['up', 'down']`: 'acme/stat.trend.up': 'En hausse', 'acme/stat.trend.down': 'En baisse'.
 ```
 
 ## Registering it
@@ -109,6 +110,8 @@ render: {
 ## In the builder, with a type of your own
 
 - **A new block takes the focus** in its first text, when its first block is one (a new callout: its paragraph).
+- **Enter in the middle** of a text block of yours splits it in two blocks of your type, with its attributes, where the builder offers the type and the rules take another one there.
+- **Backspace** in the only block of your container, empty, turns the container into a paragraph when its attributes are all their defaults; with a title or a tone of its own it stays.
 - **Enter** in the empty last block of your container leaves it: a paragraph after the container. Not when it is its only block (the container, its title and its tone would go), nor when the container would go under its `min` or nothing may follow it: Enter then adds a block, as anywhere.
 - **Registered late.** A builder whose value was not changed reads the unknown blocks at once. One with a history does not, and assigning the same `value` again does nothing: `await builder.setDocument(await builder.getDocument())` reads them (it starts a new history). Menus that are open are refreshed.
 
@@ -180,6 +183,9 @@ export const calloutLabelsFr = {
   'blockType.acme/callout': 'Encadré',
   'acme/callout.tone': 'Ton',
   'acme/callout.title': 'Titre',
+  'acme/callout.tone.info': 'Information',
+  'acme/callout.tone.warning': 'Avertissement',
+  'acme/callout.tone.danger': 'Danger',
 };
 ```
 
