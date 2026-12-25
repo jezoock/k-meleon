@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { callout, calloutLabelsFr } from '../../../examples/blocks/callout';
+// @ts-expect-error -- the text of the stylesheet, which Vite gives; TypeScript has no type for it.
 import calloutCss from '../../../examples/blocks/callout.css?inline';
 import { choose, contentOf, item, itemsOf, menuLabels, mountBuilder, p, rootList, select, settle, toolbarButton } from '../../../test/helpers/block-builder';
 import type { Builder } from '../../../test/helpers/block-builder';

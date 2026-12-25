@@ -4,6 +4,8 @@
 
 import { renderBlocksToHtml } from '../blocks-model/index.js';
 import fr from '../labels/fr.js';
+// A block type of the page: the callout of examples/blocks/.
+import { calloutLabelsFr } from './types.js';
 
 const SAMPLE = `<!-- km:heading {"level":1} -->
 A page of blocks
@@ -31,6 +33,11 @@ A quote holds paragraphs, headings, lists and code.
 const { html } = await renderBlocksToHtml(builder.value);
 <!-- /km:code -->
 <!-- km:image {"src":"../assets/favicon.svg","alt":"The mark of k-meleon","caption":"An image, by its address.","width":64,"height":64} /-->
+<!-- km:acme/callout {"tone":"warning","title":"A block of this page"} -->
+<!-- km:paragraph -->
+A callout: its tone and title are in its settings.
+<!-- /km:paragraph -->
+<!-- /km:acme/callout -->
 <!-- km:separator /-->
 <!-- km:columns -->
 <!-- km:column -->
@@ -94,5 +101,5 @@ document.getElementById('readonly').addEventListener('change', event => {
   builder.readonly = event.target.checked;
 });
 document.getElementById('french').addEventListener('change', event => {
-  builder.labels = event.target.checked ? fr : {};
+  builder.labels = event.target.checked ? { ...fr, ...calloutLabelsFr } : {};
 });
