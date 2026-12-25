@@ -117,9 +117,13 @@ It brings its own tools: one undo history for the whole page (`undo()`, `redo()`
 builder.upload = async (file, { signal }) => (await (await fetch('/images', { method: 'POST', body: file, signal })).json()).url;
 ```
 
+**Check the files on the server.** `accept="image/*"` and the check of the builder rest on `file.type`, which the client gives: any bytes can be sent under any type, and `image/svg+xml` is an image to both. The server that stores a file decides what it takes (from its content, a list of formats), and must not serve an upload as active content from the origin of your pages: an SVG or an HTML file opened there runs its scripts with the user's session. Serve uploads from another origin, or with `Content-Disposition: attachment`, a fixed `Content-Type` and `X-Content-Type-Options: nosniff`.
+
+While an upload is pending, the builder is invalid, so that its form is not submitted without the picture; `pendingUploads` and `kmUploadChange` say so to a page that saves otherwise.
+
 A Content Security Policy of the page needs `img-src` for the addresses the images have.
 
-**Showing a page without the builder.** Store the HTML beside the value: `await renderBlocksToHtml(value, { textTypes })` of `k-meleon/blocks` ([Static HTML](blocks.md#static-html)).
+**Showing a page without the builder.** Store the HTML beside the value: `await renderBlocksToHtml(value, { textTypes })` of `k-meleon/blocks`, run on the server from the value it stores, never HTML posted by a client ([Static HTML](blocks.md#static-html)).
 
 It uses `ds-sortable` of dot-stash, which the lazy build defines with it and `defineCustomElement()` of `k-meleon/components/km-block-builder.js` defines too. Its texts come from `labels` (`k-meleon/labels/fr` has them in French). See [the readme of km-block-builder](../src/components/km-block-builder/readme.md).
 

@@ -104,9 +104,22 @@ registerBaseBlockTypes(registry);
 const model = createBlockModel({ registry });
 ```
 
+A type of your own under one of these names is yours alone: the builder and the static HTML treat it as any type of the page, with nothing of the base block of its name. So is a copy of a base type (`{ ...paragraph, label: 'Text' }`); to rename a base block in the builder, give `labels` (`blockType.paragraph`).
+
+### Values written before 0.4.0
+
+Before 0.4.0, `list`, `code` and `image` were not types of k-meleon: a value could hold blocks of these names with attributes and content of your own. Read with the base types:
+
+- An attribute the base type does not have is dropped and reported (`kmError`, `content-dropped`; `losses`): `list.style`, `code.lang`, `image.align`, and the text type of a `code` block other than `plain` (`code.textType`). `value` stays the string it was set to until the first change by the user, which writes the blocks without them.
+- A `list` holding raw content rather than `list-item` blocks reads as a list holding an unknown "paragraph" block: its content is kept, shown as source, and written back between `<!-- km:paragraph -->` delimiters that the value did not have.
+
+To keep such blocks as they were, register your own types of these names before setting a value. To move to the base types, rewrite the values first: each item of a list in a `list-item`, the language of code in `language`.
+
 ## Static HTML
 
-A value holds texts and delimiters, not the markup of its blocks. To show a page without k-meleon, write its HTML and store it beside the value:
+A value holds texts and delimiters, not the markup of its blocks. To show a page without k-meleon, write its HTML and store it beside the value.
+
+**Write it on the server, from the value you store.** HTML that a client posts is whatever the client chooses to send, however it was made in the page: it is not the output of this function and must not be trusted as it is.
 
 ```ts
 import { renderBlocksToHtml } from 'k-meleon/blocks';
@@ -119,4 +132,5 @@ const { html, losses } = await renderBlocksToHtml(value, { textTypes: [markdown]
 - `registry` is the registry of block types (default: the page's); the base types stand in for what it lacks.
 - The output is semantic HTML, one top-level block per line: `<h1>`–`<h6>`, `<p>`, `<ul>`/`<ol>`, `<blockquote>`, `<pre><code class="language-…">`, `<hr>`, `<figure class="km-image">`, `<div class="km-columns km-columns--2"><div class="km-column">`. The theme (`k-meleon.css`) lays the columns out; without it, give `.km-columns` a `display: flex`.
 - A block of a type of the page is a `<div class="km-block-<name>">` around its text or blocks; a leaf of such a type, an unknown block and a text whose type is missing are left out and listed in `losses`. `unknown: 'text'` writes their source as escaped text instead.
+- The output is in proportion to the input. A link cut into very many pieces (by inline code, which takes no other mark) keeps the first ones; the rest of its text is written without it, listed in `losses` (`kind: 'mark'`).
 - The values are untrusted input, and the output is safe to put in a page: only a fixed list of elements and attributes, every text and attribute escaped, URLs checked (`javascript:`, `data:` and `blob:` are not written), no `style` and no event handler, never the source of a block as markup. The names in `losses` come from the value: escape them where you show them. Time is linear in the size of the content.
