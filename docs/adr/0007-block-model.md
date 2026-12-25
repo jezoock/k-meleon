@@ -1,6 +1,6 @@
 # 0007. The block model of the block builder
 
-- Status: Accepted (the shapes are experimental until KM-35)
+- Status: Accepted
 - Date: 2026-12-24
 - Task: KM-31 (V3)
 
@@ -107,7 +107,7 @@ Some **Markdown** source
 ### Packaging
 
 - **`k-meleon/blocks`** is a new entry point (`dist/blocks/index.js`, 98 KB, 26 KB gzipped, not minified as the other entry points, its declarations those Stencil writes in `dist/types/core/blocks/`), built apart from Stencil as the text types are (0005), by `scripts/build-blocks.mjs`; `check:build` and `check:package` check it. It imports nothing: the few checks it shares with the core (`isSafeUrl()`, attribute values) are bundled in it, so that the main bundle is unchanged, and a server can read and check builder values in Node without the editor. The registry being on `globalThis`, the copy of the model in the components (KM-32) and this entry share it.
-- Its surface: `defineBlockType()`, `BlockTypeDefinitionError`, `createBlockTypeRegistry()`, `getBlockTypeRegistry()`, `createBlockModel({ registry, defaultBlock, defaultTextType })` (`parse`, `serialize`, `toJSON`, `fromJSON`, `createBlock`, `apply`, `moveTargets`, `convert`), the helpers `emptyTree()`, `findBlock()`, `pathOf()`, `blockAt()`, `positionAt()`, `positionAfter()`, `walkBlocks()`, `admits()`, the bounds, and the types. It is experimental until KM-35: KM-32 to KM-34 may change it.
+- Its surface: `defineBlockType()`, `BlockTypeDefinitionError`, `createBlockTypeRegistry()`, `getBlockTypeRegistry()`, `createBlockModel({ registry, defaultBlock, defaultTextType })` (`parse`, `serialize`, `toJSON`, `fromJSON`, `createBlock`, `apply`, `moveTargets`, `convert`), the helpers `emptyTree()`, `findBlock()`, `pathOf()`, `blockAt()`, `positionAt()`, `positionAfter()`, `walkBlocks()`, `admits()`, the bounds, and the types.
 
 ## Consequences
 

@@ -10,7 +10,7 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 ## Status
 
-Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, the screenplay type (KM-20), with full Fountain and printing (KM-21), and the basic HTML type (KM-12). The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, the screenplay type (KM-20), with full Fountain and printing (KM-21), the basic HTML type (KM-12) and the RTF type (KM-13). `<km-block-builder>` edits pages of blocks (KM-31 to KM-34). The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 ## Website
 
@@ -38,7 +38,7 @@ The package is not published to a registry. A project installs it from a release
 Each release (a tag `v<version>`, see [Releasing](docs/integration.md#releasing)) has the package attached, built: the archive of `npm pack`, `k-meleon-<version>.tgz`. A project installs it by its address, which stays the same for that version:
 
 ```sh
-npm install https://github.com/jezoock/k-meleon/releases/download/v0.3.0/k-meleon-0.3.0.tgz
+npm install https://github.com/jezoock/k-meleon/releases/download/v0.4.0/k-meleon-0.4.0.tgz
 ```
 
 npm writes the address in the `dependencies` of the project and the checksum of the archive in its lockfile. The project then imports the package as in [Integration](docs/integration.md).
@@ -108,7 +108,7 @@ editor.addEventListener('kmInput', onInput as EventListener);
 
 ### Block builder
 
-`<km-block-builder>` (V3, experimental) edits a page as a list of blocks, in the manner of WordPress Gutenberg: each text block has its own `<km-editor>`, of any text type; containers (columns) nest blocks. The user adds blocks with "+", reorders them by drag and drop or with the keyboard, and moves, duplicates, transforms and deletes them from a block toolbar ("Move to…" names each place: "Column 2 of Columns 1"). Its `value` is a string with each block between comment delimiters ([The block format](docs/blocks.md)), given back verbatim until the first change; it is a form field, as `<km-editor>` is.
+`<km-block-builder>` (V3) edits a page as a list of blocks, in the manner of WordPress Gutenberg: each text block has its own `<km-editor>`, of any text type; containers (columns) nest blocks. The user adds blocks with "+", reorders them by drag and drop or with the keyboard, and moves, duplicates, transforms and deletes them from a block toolbar ("Move to…" names each place: "Column 2 of Columns 1"). Its `value` is a string with each block between comment delimiters ([The block format](docs/blocks.md)), given back verbatim until the first change; it is a form field, as `<km-editor>` is.
 
 ```html
 <km-block-builder name="page" label="Page"></km-block-builder>

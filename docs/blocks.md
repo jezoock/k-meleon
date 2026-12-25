@@ -1,6 +1,6 @@
 # The block format
 
-The value of the block builder (V3) is a string: each block between comment delimiters, in the manner of WordPress Gutenberg. This page describes the format and the model that reads it, `k-meleon/blocks`; the component that edits it, `<km-block-builder>`, has [its readme](../src/components/km-block-builder/readme.md). To add a block type of your own, see [Writing a block type](guides/block-types.md). The decisions behind them are in [ADR 0007](adr/0007-block-model.md), [ADR 0008](adr/0008-block-builder.md), [ADR 0009](adr/0009-base-blocks.md) and [ADR 0010](adr/0010-custom-block-types.md). The model and its shapes are experimental until KM-35.
+The value of the block builder (V3) is a string: each block between comment delimiters, in the manner of WordPress Gutenberg. This page describes the format and the model that reads it, `k-meleon/blocks`; the component that edits it, `<km-block-builder>`, has [its readme](../src/components/km-block-builder/readme.md). To add a block type of your own, see [Writing a block type](guides/block-types.md). The decisions behind them are in [ADR 0007](adr/0007-block-model.md), [ADR 0008](adr/0008-block-builder.md), [ADR 0009](adr/0009-base-blocks.md) and [ADR 0010](adr/0010-custom-block-types.md).
 
 ```html
 <!-- km:heading {"level":1} -->

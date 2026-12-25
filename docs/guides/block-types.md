@@ -1,6 +1,6 @@
 # Writing a block type
 
-A _block type_ tells the block builder about a kind of block: what it holds, its attributes, where it may go, and how it is drawn. It is data and a few pure functions: you write no component. The whole API is in `k-meleon/blocks`, which imports nothing and runs in Node, so one module serves your page and your server. The decisions are in [ADR 0007](../adr/0007-block-model.md) (the model) and [ADR 0010](../adr/0010-custom-block-types.md) (types of your own). The API is experimental until KM-35.
+A _block type_ tells the block builder about a kind of block: what it holds, its attributes, where it may go, and how it is drawn. It is data and a few pure functions: you write no component. The whole API is in `k-meleon/blocks`, which imports nothing and runs in Node, so one module serves your page and your server. The decisions are in [ADR 0007](../adr/0007-block-model.md) (the model) and [ADR 0010](../adr/0010-custom-block-types.md) (types of your own).
 
 The example is [a callout](../../examples/blocks/callout.ts), an "encadré" with a tone and a title, with [its stylesheet](../../examples/blocks/callout.css) and [tests](../../examples/blocks/callout.spec.ts). The [block builder page](../../site/blocks) of the website uses it.
 

@@ -4,8 +4,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+The block builder release. `<km-block-builder>` edits a page as a list of blocks, in the manner of WordPress Gutenberg: headings, lists, quotes, images, code, separators, columns, texts of any text type, and block types of your own. `k-meleon/blocks` reads, checks and writes its values without the components, and gives their static HTML. In `<km-editor>`, the selected text is a value that an application can read, and replace later.
+
 ### Added
 
+- `<km-block-builder>`: a form field whose value is a page of blocks, each text block with its own `<km-editor>`. Blocks are added with "+" or "/", moved by drag and drop, with the keyboard or with "Move to…", duplicated, transformed and deleted; Enter and Backspace go across blocks; one undo history for the whole page (`undo()`, `redo()`, `canUndo`, `canRedo`, `kmHistoryChange`), a settings panel, one formatting toolbar, a phone layout, texts in French ([the readme of the component](src/components/km-block-builder/readme.md), [ADR 0008](docs/adr/0008-block-builder.md), KM-32, KM-32b).
+- The base blocks: `paragraph`, `heading`, `list`, `quote`, `code`, `separator`, `columns` and `image`, with `allowedBlocks` to choose those that are offered, and `upload` for the files of images, which the application stores (`pendingUploads`, `kmUploadChange`) ([docs/blocks.md](docs/blocks.md), [ADR 0009](docs/adr/0009-base-blocks.md), KM-33).
+- The entry point `k-meleon/blocks`, which imports nothing and runs in Node: the block model (`createBlockModel()`, block types, operations with their inverse), its string value, where comments delimit the blocks, its JSON form, and `renderBlocksToHtml()`, the static HTML of a value, written through an allow-list ([docs/blocks.md](docs/blocks.md), [ADR 0007](docs/adr/0007-block-model.md), KM-31, KM-33).
+- `registerBlockType()`, of `k-meleon/blocks`: your own block types, drawn in the builder and in the static HTML by data and pure functions ([Writing a block type](docs/guides/block-types.md), [ADR 0010](docs/adr/0010-custom-block-types.md), KM-34).
 - `getSelectedValue()` and `replaceSelection(value, { selection, select })` on `<km-editor>`: the selected text in the syntax of the text type, and a value in its place, as one undo step, at once or later: the text that was read is found where the edits took it, or the answer is `false` and nothing changes ([Integrating k-meleon](docs/integration.md#the-selected-text), [ADR 0002](docs/adr/0002-document-model-and-value.md)).
 - `keepSelection` in the options of `setValue()` and `setDocument()`: the caret stays at the same place of the text.
 - `infoRest` on `fence` rules of the declarative syntax: the info string split in two attributes, its first word (`info`) and the rest (KM-37, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
@@ -13,6 +21,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- dot-stash 0.6.0, for its `ds-sortable`, which the lazy build defines with `<km-block-builder>` (KM-32). An application that has dot-stash too should use the same version.
 - The `codeBlock` of the Markdown type has an `info` attribute, so its documents (`getDocument()`) have `info: null` where a fence has no more than its language. A type made from `markdown` that replaces `codeBlock` must declare `info`, or change the fence rule. Converting a code block that has one to a type without it reports the loss `codeBlock.info` (KM-37).
 - The rich view and the HTML of a copy carry the rest of an info string in `data-km-info` on the `<pre>`, which pasted HTML may set (KM-37).
 
@@ -168,7 +177,8 @@ First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit pl
 - Long toolbar button labels no longer widen the page on narrow screens (KM-15).
 - The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).
 
-[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/jezoock/k-meleon/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jezoock/k-meleon/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/jezoock/k-meleon/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/jezoock/k-meleon/compare/v0.1.0...v0.2.0

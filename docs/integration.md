@@ -4,10 +4,10 @@ How to install k-meleon in an application and use `<km-editor>` and `<km-toolbar
 
 ## Install
 
-k-meleon is not published to a registry. Like dot-stash, it is installed from a release: each release has the package attached, built, as the archive of `npm pack`, `k-meleon-<version>.tgz`. An application installs it by the address of that file on the release page, here version 0.3.0:
+k-meleon is not published to a registry. Like dot-stash, it is installed from a release: each release has the package attached, built, as the archive of `npm pack`, `k-meleon-<version>.tgz`. An application installs it by the address of that file on the release page, here version 0.4.0:
 
 ```sh
-npm install https://github.com/jezoock/k-meleon/releases/download/v0.3.0/k-meleon-0.3.0.tgz
+npm install https://github.com/jezoock/k-meleon/releases/download/v0.4.0/k-meleon-0.4.0.tgz
 npm install @stencil/core        # only for k-meleon/components, see "Choosing an entry point"
 ```
 
@@ -35,7 +35,7 @@ Node.js 22 or later is needed to build, not to use the archive (the Angular exam
 - **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`, `km-block-builder`, and `ds-sortable`, which the builder uses) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain`, `markdown`, [`html`](types/html.md), [`rtf`](types/rtf.md) and `screenplay`.
 - **The standalone custom elements** (`k-meleon/components/<tag>.js`) are one module per tag, each with a `defineCustomElement()`; nothing is defined by importing them. The bundler of the application bundles them, so only the components used end up in the build. They import the Stencil runtime (`@stencil/core`) instead of bundling it. They do **not** run the global script, so the built-in types are **not** pre-registered: the application registers what it uses (`plain` is always there), and the bundler includes only those. `defineCustomElement()` of `km-editor` also defines `km-toolbar`, which it renders for its `toolbar` property; the examples define both, which does no harm. `k-meleon/components` (no tag) re-exports the core and the Stencil helpers, and defines nothing.
 - **The core**, `import { registerTextType } from 'k-meleon'`, is the same in both: the registry of text types lives on `globalThis`, so a type registered from `k-meleon` reaches the editors of the lazy build and of the standalone components alike.
-- **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node, and writes their static HTML; it imports nothing. See [The block format](blocks.md); it is experimental until KM-35.
+- **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node, and writes their static HTML; it imports nothing. See [The block format](blocks.md).
 - **Types for TypeScript**: `HTMLKmEditorElement`, `HTMLKmToolbarElement` and `HTMLKmBlockBuilderElement` are global once one of the entry points is imported; `Components`, `JSX` and the detail types (`ValueChangeDetail`, `EditorProperties`, `EditorEventMap`…) are exported by `k-meleon`.
 
 The editing engine, ProseMirror, is bundled in the components: an application that also uses ProseMirror gets a second copy of it.
@@ -99,7 +99,7 @@ All the examples submit this way, in each framework, so the form needs no state 
 
 ## The block builder
 
-`<km-block-builder>` (V3, experimental until KM-35) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). It brings the base blocks (`paragraph`, `heading`, `list`, `quote`, `code`, `image`, `separator`, `columns`); `allowedBlocks` (`allowed-blocks`) bounds those it offers. A page registers its own block types with `registerBlockType()` before setting a value ([Writing a block type](guides/block-types.md)).
+`<km-block-builder>` (V3) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). It brings the base blocks (`paragraph`, `heading`, `list`, `quote`, `code`, `image`, `separator`, `columns`); `allowedBlocks` (`allowed-blocks`) bounds those it offers. A page registers its own block types with `registerBlockType()` before setting a value ([Writing a block type](guides/block-types.md)).
 
 ```js
 import { registerBlockType } from 'k-meleon/blocks';
