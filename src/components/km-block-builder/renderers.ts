@@ -1,6 +1,6 @@
 // How the builder draws the body of a block of a given type: the extension point of the block types that are not text
-// (docs/adr/0008-block-builder.md, "Renderers"). Internal for now: those of the base blocks are in base-renderers.tsx; KM-34
-// decides what block types written outside k-meleon get.
+// (docs/adr/0008-block-builder.md, "Renderers"). Internal: those of the base blocks are in base-renderers.tsx, and a type of
+// the page says its own with data (`render` of its definition), drawn by custom-renderers.tsx.
 //
 // A renderer is a set of pure functions of the block: the builder calls them on each render, and keeps the elements they
 // return across renders as Stencil keeps any element (by position, or by `key`). A renderer must return the same structure
@@ -10,6 +10,7 @@ import type { VNode } from '@stencil/core';
 import type { Block, BlockType, ContainerBlock, LeafBlock } from '../../core/blocks';
 import { isBaseBlockType } from '../../core/blocks/define';
 import { BASE_RENDERERS } from './base-renderers';
+import { customRenderer } from './custom-renderers';
 import type { UploadState } from './upload';
 
 /** What the builder offers the renderer of a leaf whose content is a file (the image). */
@@ -77,7 +78,8 @@ export const setBlockRenderer = (name: string, renderer: BlockRenderer | undefin
 
 /**
  * How the blocks of a type are drawn: what was set for its name, else how the base block is, for a base type only (a type of
- * the page under a base name is drawn as any other of its own); `undefined` for the defaults.
+ * the page under a base name is drawn as any other of its own), else what the `render` of the type says; `undefined` for the
+ * defaults.
  */
 export const blockRenderer = (name: string, type: BlockType | undefined): BlockRenderer | undefined =>
-  renderers.get(name) ?? (isBaseBlockType(type) && Object.prototype.hasOwnProperty.call(BASE_RENDERERS, name) ? BASE_RENDERERS[name] : undefined);
+  renderers.get(name) ?? (isBaseBlockType(type) && Object.prototype.hasOwnProperty.call(BASE_RENDERERS, name) ? BASE_RENDERERS[name] : customRenderer(type));

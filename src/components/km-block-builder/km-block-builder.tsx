@@ -5,6 +5,7 @@ import type { ContentLoss, EditorErrorDetail, EditorLabels, PromptDetail, ValueC
 import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, BlockType, ContainerBlock, TextBlock } from '../../core/blocks';
 import { isBaseBlockType } from '../../core/blocks/define';
+import { onBlockTypeRegistered } from '../../core/blocks/registry';
 import type { AttrSpec } from '../../core/schema';
 import { getDefaultRegistry } from '../../default-registry';
 import type { CaretSelection } from '../../engine';
@@ -347,6 +348,7 @@ export class KmBlockBuilder {
   private epoch = 0;
   private pointerQuery: MediaQueryList | undefined;
   private resizeObserver: ResizeObserver | undefined;
+  private stopListeningToTypes: (() => void) | undefined;
   private dockListening = false;
   /** Places the docked tools again when their height changes: the formatting toolbar draws after the builder. */
   private dockObserver: ResizeObserver | undefined;
@@ -396,6 +398,23 @@ export class KmBlockBuilder {
       this.resizeObserver.observe(this.hostContainer);
     }
     this.measure();
+    this.stopListeningToTypes = onBlockTypeRegistered(() => this.blockTypesChanged());
+    // Moved in the page: a type may have been registered while it was out of it.
+    if (this.loaded) this.blockTypesChanged();
+  }
+
+  /**
+   * A type was registered (`registerBlockType()`): the menus read the registry as they open; the blocks of it the value has
+   * are read again while the user has not changed anything, and the builder is drawn again.
+   */
+  private blockTypesChanged() {
+    const losses = this.doc.revive();
+    if (losses) {
+      if (this.focusSession) this.focusSession = { tree: this.doc.tree, value: this.doc.value, changed: false };
+      this.updateFormState();
+      this.reportLosses(losses);
+    }
+    this.revision++;
   }
 
   private measure = () => {
@@ -455,6 +474,7 @@ export class KmBlockBuilder {
     document.removeEventListener('pointerdown', this.outsidePointerDown, true);
     this.pointerQuery?.removeEventListener?.('change', this.measure);
     this.resizeObserver?.disconnect();
+    this.stopListeningToTypes?.();
     this.listenDock(false);
     this.focusSession = undefined;
     this.inSession = false;

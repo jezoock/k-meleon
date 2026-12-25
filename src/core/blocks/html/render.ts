@@ -6,7 +6,8 @@
 // - the source of a block that cannot be read (opaque) or drawn is never markup: left out, or written as escaped text;
 // - the walk of the tree is iterative and linear, bounded by the depth and number of blocks of a tree.
 //
-// The table of the per-type renderers is internal; its shape is meant to be one KM-34 could make public.
+// The table of the renderers of the base types is internal. A type of the page says how it is written with `render.html` of
+// its definition (docs/adr/0010-custom-block-types.md), whose result is read by custom.ts and written as the others.
 
 import type { JsonValue } from '../../document';
 import type { ContentLoss } from '../../editor';
@@ -22,6 +23,8 @@ import { MAX_BLOCKS, MAX_DEPTH, hasOwn } from '../limits';
 import { getBlockTypeRegistry } from '../registry';
 import { treeOf } from '../tree';
 import type { Block, BlockAttrs, BlockTree, BlockTypeRegistry, ContainerBlock, TextBlock } from '../types';
+import { drawn, htmlInput, renderingAttrs } from './custom';
+import type { Held } from './custom';
 import { classPart, element, writeHtml } from './nodes';
 import type { HtmlElement, HtmlNode } from './nodes';
 import { codeElement, documentBlocks, documentInline, headingLevel, markBudget, plainLines } from './text';
@@ -224,16 +227,36 @@ const readText = (rendering: Rendering, block: TextBlock): StaticText | undefine
   };
 };
 
+/**
+ * What the `render.html` of a type gives for a block; `null` for a type without one, and `undefined` when it failed (a
+ * throw, a result that cannot be used): the block is then drawn as one of a type without it.
+ */
+const custom = (rendering: Rendering, block: Block, held: Held | undefined): HtmlNode[] | null | undefined => {
+  const type = rendering.registry.get(block.type);
+  const render = type?.render;
+  if (!type || !render?.html) return null;
+  const attrs = renderingAttrs(type, (block as { attrs?: unknown }).attrs);
+  return attrs && drawn(input => render.html!(input), htmlInput(attrs, held), held);
+};
+
 /** A block that is not a container. */
 const renderSingle = (rendering: Rendering, block: Exclude<Block, ContainerBlock>): HtmlNode[] => {
   if (block.kind === 'opaque') return notDrawn(rendering, block, () => String(block.source));
   const renderer = rendererOf(rendering.registry, block.type);
   const attrs = block.attrs ?? {};
-  if (block.kind === 'leaf') return renderer?.leaf ? renderer.leaf(attrs) : notDrawn(rendering, block, () => rendering.serialize(block));
+  if (block.kind === 'leaf') {
+    const own = custom(rendering, block, undefined);
+    if (own) return own;
+    return own === null && renderer?.leaf ? renderer.leaf(attrs) : notDrawn(rendering, block, () => rendering.serialize(block));
+  }
   if (renderer?.source) return renderer.source(attrs, String(block.value));
   const text = readText(rendering, block);
   if (!text) return notDrawn(rendering, block, () => String(block.value));
-  if (renderer?.text) return renderer.text(attrs, text);
+  const holds = typeof block.value === 'string' && block.value.trim() !== '';
+  const own = custom(rendering, block, holds ? { content: () => text.blocks(), inline: () => text.inline() } : undefined);
+  if (own) return own;
+  if (own === undefined) rendering.report('block', block.type, 'generic');
+  else if (renderer?.text) return renderer.text(attrs, text);
   // A text block of a type of the page: its text, in an element that says the type.
   const content = text.blocks();
   return content.length ? [element('div', { class: `km-block-${classPart(block.type)}` }, content)] : [];
@@ -241,7 +264,11 @@ const renderSingle = (rendering: Rendering, block: Exclude<Block, ContainerBlock
 
 const renderContainer = (rendering: Rendering, block: ContainerBlock, children: HtmlNode[][]): HtmlNode[] => {
   const renderer = rendererOf(rendering.registry, block.type);
-  if (renderer?.container) return renderer.container(block.attrs ?? {}, children);
+  const holds = children.some(nodes => nodes.length);
+  const own = custom(rendering, block, holds ? { content: () => flat(children) } : undefined);
+  if (own) return own;
+  if (own === undefined) rendering.report('block', block.type, 'generic');
+  else if (renderer?.container) return renderer.container(block.attrs ?? {}, children);
   const content = flat(children);
   return content.length ? [element('div', { class: `km-block-${classPart(block.type)}` }, content)] : [];
 };
