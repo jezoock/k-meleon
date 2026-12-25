@@ -425,7 +425,7 @@ const readInlineSource = (syntax: CompiledSyntax, block: BlockInfo, source: stri
       for (const form of rule.forms) {
         const match = form.match(source, position);
         if (!match || !model.validAttrs(info.attrs, match.values)) continue;
-        const attrs = model.attrs(info.attrs, { ...rule.attrs, ...match.values });
+        const attrs = model.atomAttrs(info, { ...rule.attrs, ...match.values });
         if (!attrs) continue;
         // The spaces before a hard break (`foo   ` then a line end) are part of it; those before a soft break are not content.
         if (whitespace.trimLines && (/^[ \t]/.test(form.head) || rule.atom === whitespace.softBreakAtom)) trimEnd();

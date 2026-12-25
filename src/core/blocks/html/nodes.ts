@@ -26,6 +26,8 @@ const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   a: ['href', 'title'],
   img: ['src', 'alt', 'title', 'width', 'height'],
   ol: ['start'],
+  // A linked entity: its kind and id, as data (never a link).
+  span: ['data-km-entity', 'data-id'],
 };
 
 /** One class: what a block or type name is made into. Anything else is not written. */

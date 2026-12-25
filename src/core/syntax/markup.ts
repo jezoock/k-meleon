@@ -354,7 +354,7 @@ export class MarkupReader {
       if (rule.text) values[rule.text] = this.text(element);
       const info = this.syntax.model.atoms.get(rule.atom);
       if (!info || !this.syntax.model.validAttrs(info.attrs, values)) continue;
-      const attrs = this.syntax.model.attrs(info.attrs, { ...rule.attrs, ...values });
+      const attrs = this.syntax.model.atomAttrs(info, { ...rule.attrs, ...values });
       if (attrs) return { type: rule.atom, attrs };
     }
     return null;

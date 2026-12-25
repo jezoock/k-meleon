@@ -37,7 +37,7 @@ export interface AutocompleteTrigger {
   /** The text that opens the suggestions (`@`, `#`, `[[`), at the start of a word. */
   trigger: string;
   provider: DataProvider;
-  /** `'entity'` (default): an `entity` atom of this `kind`, written by the type (`[@Léa](user:42)`); `'text'`: its label. */
+  /** `'entity'` (default): an `entity` atom of this `kind`, written by the type (`[@Léa](km:user/42)`); `'text'`: its label. */
   insert?: 'entity' | 'text';
   /** The `kind` of the inserted entities (`user`). */
   kind?: string;

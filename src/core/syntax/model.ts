@@ -5,6 +5,7 @@
 
 import { attrSpecsOf, formatterOf } from '../attrs';
 import type { AttrSpec, Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode, TextType } from '../index';
+import { ENTITY, isEntity } from '../entity';
 import { SOFT_BREAK } from '../vocabulary';
 import { ContentMatcher } from './content';
 import type { ContentState } from './content';
@@ -41,6 +42,8 @@ export interface AtomInfo {
   attrs: Readonly<Record<string, AttrSpec>>;
   /** Its plain text template (`AtomSpec.text`). */
   text?: string;
+  /** What its attributes must be besides their specs: those of a valid entity, for the standard `entity` (src/core/entity.ts). */
+  valid?: (attrs: Attrs) => boolean;
 }
 
 /** A mark of the schema. */
@@ -116,7 +119,7 @@ export class SchemaModel {
       const allowed = code ? new Set<string>() : spec.marks === 'none' ? new Set<string>() : spec.marks === 'all' || spec.marks === undefined ? null : new Set(spec.marks);
       this.blocks.set(name, { name, attrs: attrSpecsOf('blocks', name, spec.attrs) ?? {}, content, textblock, code, marks: allowed });
     }
-    for (const name of atomNames) this.atoms.set(name, { name, attrs: atoms[name].attrs ?? {}, text: atoms[name].text });
+    for (const name of atomNames) this.atoms.set(name, { name, attrs: atoms[name].attrs ?? {}, text: atoms[name].text, ...(name === ENTITY ? { valid: isEntity } : {}) });
     Object.entries(marks).forEach(([name, spec], rank) =>
       this.marks.set(name, { name, rank, attrs: spec.attrs ?? {}, excludes: spec.excludes === 'all' ? 'all' : new Set(spec.excludes ?? []) }),
     );
@@ -133,6 +136,12 @@ export class SchemaModel {
       else return null;
     }
     return result;
+  }
+
+  /** The attributes of an atom, as `attrs()` gives them, and `null` too where the atom does not hold them (an entity whose id is too long). */
+  atomAttrs(info: AtomInfo, raw: Draft['attrs']): Attrs | null {
+    const attrs = this.attrs(info.attrs, raw);
+    return attrs && (!info.valid || info.valid(attrs)) ? attrs : null;
   }
 
   /**
@@ -348,7 +357,7 @@ export class SchemaModel {
       }
       const atom = this.atoms.get(draft.type);
       if (atom) {
-        const attrs = this.attrs(atom.attrs, draft.attrs);
+        const attrs = this.atomAttrs(atom, draft.attrs);
         if (attrs) {
           const node: KmElementNode = { type: atom.name };
           if (Object.keys(atom.attrs).length) node.attrs = attrs;
