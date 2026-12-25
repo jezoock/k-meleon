@@ -318,8 +318,8 @@ describe('the upload of the host', () => {
     expect(statusOf(builder)).toBe('The upload of a.png failed.');
     await press(builder, action(item(builder, 0), 'retry'));
     expect(statusOf(builder)).toBe('Uploading a.png…');
-    // The button is gone: the focus is on its block.
-    expect(focused()).toBe(item(builder, 0));
+    // The button is gone: the focus is on the one in its place.
+    expect(focused()).toBe(action(item(builder, 0), 'cancel'));
     calls[1].reject(new Error('offline'));
     await settle(builder);
     await press(builder, action(item(builder, 0), 'dismiss'));
@@ -334,7 +334,7 @@ describe('the upload of the host', () => {
     await press(builder, action(item(builder, 0), 'cancel'));
     expect(calls[0].signal.aborted).toBe(true);
     expect(status(builder)).toBe('Upload cancelled.');
-    expect(focused()).toBe(item(builder, 0));
+    expect(focused()).toBe(action(item(builder, 0), 'source'));
     calls[0].resolve(PICTURE);
     await settle(builder);
     expect(builder.value).toBe(leaf('image'));

@@ -59,8 +59,9 @@ describe('km-block-builder in a browser', () => {
       expect(itemsOf(left.querySelector('ds-sortable')).map(element => element.getAttribute('data-type'))).toEqual(['paragraph']);
       const separator = itemsOf(right.querySelector('ds-sortable'))[0];
       expect(separator.classList.contains('--leaf')).toBe(true);
-      // A base leaf has its own rendering: a rule for a separator.
-      expect(separator.querySelector('.km-block-builder__body > hr')).not.toBeNull();
+      // The separator here is a type of the page (the fixtures'), not the base one: its label, no rule.
+      expect(separator.querySelector('.km-block-builder__label')?.textContent).toBe('Separator');
+      expect(separator.querySelector('hr')).toBeNull();
       expect(right.querySelector('ds-sortable')?.getAttribute('aria-label')).toBe('Column 2 of Columns 1');
     });
 

@@ -295,11 +295,9 @@ km-toolbar.km-block-builder__format {
 }
 
 // The base blocks (base-renderers.tsx). Their attributes are edited in the settings; the buttons of an image are the
-// shortcuts of the ones it needs first.
-//
-// The text of a heading and of code is set on their editor: a theme gives every `km-editor` a font and a size (ours:
-// `--km-editor-font-family`, `--km-editor-font-size`), which would win over those of the body around it. The sizes are
-// relative to the size of the editor's text.
+// shortcuts of the ones it needs first. The text of a heading and of code is set on their editor: a theme gives every
+// `km-editor` a font and a size (ours: `--km-editor-font-family`, `--km-editor-font-size`), which would win over those of
+// the body around it. The sizes are relative to the size of the editor's text.
 @for $level from 1 through 6 {
   $size: list.nth(1.875 1.5 1.25 1.125 1 0.875, $level);
 

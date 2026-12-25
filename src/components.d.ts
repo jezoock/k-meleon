@@ -7,12 +7,12 @@
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
 import { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 import { BlockUpload } from "./components/km-block-builder/upload";
-import { BlockHistoryDetail } from "./components/km-block-builder/km-block-builder";
+import { BlockHistoryDetail, BlockUploadDetail } from "./components/km-block-builder/km-block-builder";
 import { BlockDocumentJson } from "./core/blocks";
 import { EditorEngine } from "./engine";
 export { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 export { BlockUpload } from "./components/km-block-builder/upload";
-export { BlockHistoryDetail } from "./components/km-block-builder/km-block-builder";
+export { BlockHistoryDetail, BlockUploadDetail } from "./components/km-block-builder/km-block-builder";
 export { BlockDocumentJson } from "./core/blocks";
 export { EditorEngine } from "./engine";
 export namespace Components {
@@ -65,6 +65,11 @@ export namespace Components {
           * The name of the field in the form data: the form data gets `value` under it (a builder without a name submits nothing).
          */
         "name": string;
+        /**
+          * How many uploads of images are pending (read-only; `kmUploadChange` says when it changes). While one is, the builder is invalid (`validity.customError`), so that a form is not submitted without the picture.
+          * @readonly
+         */
+        "pendingUploads": number;
         /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */
@@ -320,6 +325,7 @@ declare global {
         "kmBlur": void;
         "kmError": EditorErrorDetail;
         "kmPrompt": PromptDetail;
+        "kmUploadChange": BlockUploadDetail;
         "kmHistoryChange": BlockHistoryDetail;
     }
     /**
@@ -475,6 +481,15 @@ declare namespace LocalJSX {
           * A transform that loses content asks the user first: `detail.command` is `transform`, `detail.conversion` lists what is lost (its `report` names the block types), `apply()` transforms, `cancel()` does not. Cancelable: without `preventDefault()` the builder shows its own dialog; with it, the host shows its own and answers through `detail`, once. The `kmPrompt` of the editors of the blocks (the link dialog) bubble through the builder as they are.
          */
         "onKmPrompt"?: (event: KmBlockBuilderCustomEvent<PromptDetail>) => void;
+        /**
+          * `pendingUploads` changed: an upload started, ended or was cancelled.
+         */
+        "onKmUploadChange"?: (event: KmBlockBuilderCustomEvent<BlockUploadDetail>) => void;
+        /**
+          * How many uploads of images are pending (read-only; `kmUploadChange` says when it changes). While one is, the builder is invalid (`validity.customError`), so that a form is not submitted without the picture.
+          * @readonly
+         */
+        "pendingUploads"?: number;
         /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */
@@ -675,6 +690,7 @@ declare namespace LocalJSX {
         "label": string;
         "labels": EditorLabels | string;
         "allowedBlocks": readonly string[] | string;
+        "pendingUploads": number;
         "canUndo": boolean;
         "canRedo": boolean;
         "validationMessage": string;

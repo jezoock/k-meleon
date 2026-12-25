@@ -16,6 +16,7 @@ import {
   getWillValidate,
   reportValidity,
   resolveLabels,
+  setCustomError,
   setCustomState,
   setFormValue,
   setValueMissing,
@@ -91,6 +92,11 @@ interface OpenConfirm {
   detail: PromptDetail;
   id: string;
   number: number;
+}
+
+/** How many uploads are pending now. */
+export interface BlockUploadDetail {
+  pendingUploads: number;
 }
 
 /** What canUndo and canRedo say now. */
@@ -216,6 +222,14 @@ export class KmBlockBuilder {
    */
   @Prop() upload?: BlockUpload;
 
+  /**
+   * How many uploads of images are pending (read-only; `kmUploadChange` says when it changes). While one is, the builder is
+   * invalid (`validity.customError`), so that a form is not submitted without the picture.
+   */
+  @Prop() get pendingUploads(): number {
+    return this.uploads.pending;
+  }
+
   /** Whether there is a change to undo (read-only; `kmHistoryChange` says when it changes). */
   @Prop() get canUndo(): boolean {
     return this.doc.canUndo;
@@ -318,7 +332,15 @@ export class KmBlockBuilder {
   private readonly uploads = new Uploads(() => {
     this.drawPending = true;
     this.revision++;
+    // At once, not once drawn: a form submitted right now must find the builder as it is.
+    this.syncUploads();
   });
+  /** The count of pending uploads last told. */
+  private toldUploads = 0;
+  /** A submission was refused while an upload was pending: the invalid state shows until it ends. */
+  private pendingRefused = false;
+  /** The button of the body of a block that had the focus when the builder started to draw, and its block. */
+  private heldAction: { element: Element; id: string } | undefined;
   /** The image block the file field is picking for. */
   private picking: string | undefined;
   /** How many undos and redos were made: the fields of the settings panel are drawn anew after each. */
@@ -355,6 +377,9 @@ export class KmBlockBuilder {
    * editors of the blocks (the link dialog) bubble through the builder as they are.
    */
   @Event({ bubbles: true, composed: true, cancelable: true }) kmPrompt: EventEmitter<PromptDetail>;
+
+  /** `pendingUploads` changed: an upload started, ended or was cancelled. */
+  @Event({ bubbles: true, composed: true, cancelable: false }) kmUploadChange: EventEmitter<BlockUploadDetail>;
 
   /** `canUndo` or `canRedo` changed. */
   @Event({ bubbles: true, composed: true, cancelable: false }) kmHistoryChange: EventEmitter<BlockHistoryDetail>;
@@ -393,6 +418,12 @@ export class KmBlockBuilder {
     if (losses) this.reportLosses(losses);
   }
 
+  componentWillRender() {
+    const active = (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement;
+    const id = active?.classList.contains('km-block-builder__action') ? this.blockOf(active) : undefined;
+    this.heldAction = active && id !== undefined ? { element: active, id } : undefined;
+  }
+
   componentDidRender() {
     this.drawPending = false;
     this.syncNames();
@@ -403,6 +434,7 @@ export class KmBlockBuilder {
     this.settleMenu();
     this.settleConfirm();
     this.settleSettings();
+    this.keepActionFocus();
     this.settleFocus();
     this.settleSlash();
   }
@@ -429,6 +461,26 @@ export class KmBlockBuilder {
     this.slash = undefined;
     this.pendingPrompt?.dismiss();
     this.uploads.clear();
+  }
+
+  /**
+   * A button of a block that had the focus and went with this render ("Upload an image" as the upload starts, "Cancel
+   * upload" as it fails or the builder is locked): the focus goes to the button in its place, else to the block. Without it
+   * the focus would be nowhere, and the keyboard back at the top of the page.
+   */
+  private keepActionFocus() {
+    const held = this.heldAction;
+    this.heldAction = undefined;
+    // What the change itself says of the focus comes first.
+    if (!held || held.element.isConnected || this.pendingFocus) return;
+    const active = (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement;
+    if (active && active !== document.body) return;
+    const item = this.itemOf(held.id);
+    if (!item) return;
+    const next = ['cancel', 'retry', 'upload', 'source']
+      .map(name => item.querySelector<HTMLElement>(`:scope > .km-block-builder__body [data-image-action="${name}"]`))
+      .find(button => button !== null);
+    this.pendingFocus = next ? { kind: 'element', element: next } : { kind: 'block', id: held.id };
   }
 
   @Watch('allowedBlocks')
@@ -460,7 +512,7 @@ export class KmBlockBuilder {
     this.settingsErrors = {};
     this.epoch++;
     this.pendingPrompt?.dismiss();
-    this.uploads.clear();
+    this.abortUploads();
     if (this.selectedId && !indexTree(this.doc.tree).places.has(this.selectedId)) this.selectedId = undefined;
     this.revision++;
     // A value from code is the one the focus session compares with from now on.
@@ -583,11 +635,14 @@ export class KmBlockBuilder {
     if (id !== undefined) this.selectedId = id;
     else if (this.selectedId !== undefined && !places.has(this.selectedId)) this.selectedId = undefined;
     if (target && (focus === 'move' || (focus === 'session' && this.focusSession))) this.pendingFocus = target;
+    // An answer that came after this step would be a new change: it would drop what was undone, with no way back to it.
+    const aborted = this.uploads.abortPending();
     this.pruneUploads();
     this.drawPending = true;
     this.revision++;
     const key = direction === 'undo' ? 'blockUndone' : 'blockRedone';
-    this.announce(block ? this.text(key, { label: this.blockName(block) }) : this.text(direction === 'undo' ? 'blockUndoneAll' : 'blockRedoneAll'));
+    const told = block ? this.text(key, { label: this.blockName(block) }) : this.text(direction === 'undo' ? 'blockUndoneAll' : 'blockRedoneAll');
+    this.announce(aborted ? `${told} ${this.text('blockUploadCancelled')}` : told);
     this.userChanged();
     return true;
   }
@@ -698,7 +753,7 @@ export class KmBlockBuilder {
       this.menu = undefined;
       this.closeSlash();
       this.settingsOpen = false;
-      this.uploads.clear();
+      this.abortUploads();
       // A prompt open (the builder's or the host's) is not the user's to answer any more, and a block picked up is put back.
       this.pendingPrompt?.dismiss();
       this.cancelPickUps();
@@ -710,15 +765,25 @@ export class KmBlockBuilder {
     const isMissing = !!this.required && !this.isDisabled && !this.readonly && this.doc.isEmpty;
     setFormValue(this.internals, this.isDisabled ? null : value, value);
     const anchor = this.hostContainer.querySelector<HTMLElement>(`.${BLOCK_CLASS}, .km-block-builder__insert`);
-    setValueMissing(this.internals, this.hostContainer, isMissing, this.labelTable().valueMissing || getValueMissingMessage(), anchor);
-    setCustomState(this.internals, USER_INVALID_STATE, this.isValidityShown && isMissing);
+    // A value without the picture that is on its way is not the one the user means to submit.
+    if (this.uploads.pending && !this.isLocked) setCustomError(this.internals, this.hostContainer, this.text('blockUploadPending'), anchor);
+    else setValueMissing(this.internals, this.hostContainer, isMissing, this.labelTable().valueMissing || getValueMissingMessage(), anchor);
+    const shown = this.showsInvalid();
+    setCustomState(this.internals, USER_INVALID_STATE, shown);
     // Typing does not draw the builder again: the class follows here (the render sets it the same way).
-    this.hostContainer.classList.toggle('--invalid', this.isValidityShown && isMissing);
+    this.hostContainer.classList.toggle('--invalid', shown);
+  }
+
+  /** Whether the user should see that the builder is invalid: not for a pending upload until it stops a submission. */
+  private showsInvalid(): boolean {
+    if (this.isLocked) return false;
+    return (this.isValidityShown && !!this.required && this.doc.isEmpty) || (this.pendingRefused && this.uploads.pending > 0);
   }
 
   formResetCallback() {
     this.userEdited = false;
     this.isValidityShown = false;
+    this.pendingRefused = false;
     this.doc.load(this.defaultValue);
     this.contentReplaced();
   }
@@ -736,7 +801,12 @@ export class KmBlockBuilder {
 
   @Listen('invalid')
   invalidHandler({ target }: { target: EventTarget | null }) {
-    if (target === this.hostContainer) this.isValidityShown = true;
+    if (target !== this.hostContainer) return;
+    this.isValidityShown = true;
+    if (this.uploads.pending) {
+      this.pendingRefused = true;
+      this.updateFormState();
+    }
   }
 
   //#endregion
@@ -1989,17 +2059,41 @@ export class KmBlockBuilder {
   /** A change of the tree may take away what an upload was for: the block, or the image it replaces. */
   private pruneUploads() {
     const { places } = indexTree(this.doc.tree);
-    this.uploads.keep(id => {
+    const cancelled = this.uploads.keep(id => {
       const block = places.get(id)?.block;
       return block?.kind === 'leaf' ? block.attrs.src : null;
     });
+    // What the change tells of itself, when it does, is said instead.
+    if (cancelled) this.announce(this.text('blockUploadCancelled'));
+  }
+
+  /** Every upload is cancelled, and the user told when one was pending. */
+  private abortUploads() {
+    if (this.uploads.clear()) this.announce(this.text('blockUploadCancelled'));
+  }
+
+  /** The form state and `kmUploadChange` follow the number of pending uploads. */
+  private syncUploads() {
+    const pendingUploads = this.uploads.pending;
+    if (pendingUploads === this.toldUploads) return;
+    this.toldUploads = pendingUploads;
+    if (!pendingUploads) this.pendingRefused = false;
+    this.updateFormState();
+    this.kmUploadChange.emit({ pendingUploads });
   }
 
   /** Gives a file to the upload of the host, for an image block. */
   private startUpload(id: string, file: File) {
     const block = this.placeOf(id)?.block;
     if (!this.upload || this.isLocked || block?.kind !== 'leaf') return;
-    this.uploads.start(id, file, block.attrs.src, this.upload, result => this.finishUpload(id, file, result));
+    this.uploads.start(
+      id,
+      file,
+      block.attrs.src,
+      this.upload,
+      result => this.finishUpload(id, file, result),
+      () => this.announce(this.text('blockUploadFailed', { name: file.name })),
+    );
     this.announce(this.text('blockUploading', { name: file.name }));
   }
 
@@ -2026,12 +2120,6 @@ export class KmBlockBuilder {
 
   private fileActions(block: Block): BlockFileActions {
     const id = block.id;
-    /** A button that goes away with what it does: the focus stays on its block. */
-    const keepFocus = (run: () => void) => () => {
-      const target = this.holdsFocus(id);
-      run();
-      if (target) this.focusTarget(target);
-    };
     return {
       canUpload: !!this.upload,
       upload: this.uploads.get(id),
@@ -2047,14 +2135,16 @@ export class KmBlockBuilder {
         input.value = '';
         input.click();
       },
-      retry: keepFocus(() => {
+      retry: () => {
         const file = this.uploads.get(id)?.file;
         if (file) this.startUpload(id, file);
-      }),
-      cancel: keepFocus(() => {
+      },
+      cancel: () => {
+        // "Dismiss", on one that failed, cancels nothing.
+        const pending = this.uploads.get(id)?.status === 'pending';
         this.uploads.cancel(id);
-        this.announce(this.text('blockUploadCancelled'));
-      }),
+        if (pending) this.announce(this.text('blockUploadCancelled'));
+      },
     };
   }
 
@@ -2577,7 +2667,7 @@ export class KmBlockBuilder {
           '--disabled': isDisabled,
           '--readonly': !!this.readonly && !isDisabled,
           '--empty': !tree.blocks.length,
-          '--invalid': this.isValidityShown && !!this.required && !isDisabled && !this.readonly && this.doc.isEmpty,
+          '--invalid': this.showsInvalid(),
           '--touch': this.touch,
           '--settings-side': this.settingsOpen && !this.isLocked && this.selectedId !== undefined && this.wide && !this.touch,
         }}

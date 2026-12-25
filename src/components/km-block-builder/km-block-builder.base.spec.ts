@@ -184,12 +184,17 @@ describe('the upload of the host', () => {
       `/${'a'.repeat(9000)}`,
     ])
       expect(uploadedAttrs(result, image, {})).toBeUndefined();
+    // A size is kept as the static HTML takes it: a positive integer of at most 100 000.
+    for (const size of [1e300, 100_001, 0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '4'])
+      expect(uploadedAttrs({ url: '/a.png', width: size, height: size }, image, {})).toEqual({ src: '/a.png', width: null, height: null });
+    expect(uploadedAttrs({ url: '/a.png', width: 100_000, height: 1 }, image, {})).toEqual({ src: '/a.png', width: 100_000, height: 1 });
   });
 
   it('forgets and aborts what is cancelled or no longer wanted; a late answer is not heard', async () => {
     const changed = vi.fn();
     const uploads = new Uploads(changed);
     const done = vi.fn(() => true);
+    const failed = vi.fn();
     const answers: ((url: string) => void)[] = [];
     const signals: AbortSignal[] = [];
     const upload = (_file: File, { signal }: { signal: AbortSignal }) => {
@@ -197,22 +202,26 @@ describe('the upload of the host', () => {
       return new Promise<string>(resolve => answers.push(resolve));
     };
     const file = { name: 'a.png' } as File;
-    uploads.start('a', file, '', upload, done);
-    uploads.start('b', file, '', upload, done);
-    uploads.start('c', file, '', upload, done);
+    uploads.start('a', file, '', upload, done, failed);
+    uploads.start('b', file, '', upload, done, failed);
+    uploads.start('c', file, '', upload, done, failed);
+    expect(uploads.pending).toBe(3);
     uploads.cancel('a');
     // `b` is gone, `c` has another image.
-    uploads.keep(id => (id === 'b' ? null : '/other.png'));
+    expect(uploads.keep(id => (id === 'b' ? null : '/other.png'))).toBe(2);
+    expect(uploads.pending).toBe(0);
     expect(signals.map(signal => signal.aborted)).toEqual([true, true, true]);
     for (const answer of answers) answer('/late.png');
     await new Promise(resolve => setTimeout(resolve));
     expect(done).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
     expect(uploads.get('a') ?? uploads.get('b') ?? uploads.get('c')).toBeUndefined();
   });
 
   it('says what failed, also when the upload throws, and what was refused', async () => {
     const uploads = new Uploads(() => {});
     const file = { name: 'a.png' } as File;
+    const failed = vi.fn();
     uploads.start(
       'a',
       file,
@@ -221,6 +230,7 @@ describe('the upload of the host', () => {
         throw new Error('no');
       },
       () => true,
+      failed,
     );
     uploads.start(
       'b',
@@ -228,8 +238,12 @@ describe('the upload of the host', () => {
       '',
       async () => 'data:x',
       () => false,
+      failed,
     );
     await new Promise(resolve => setTimeout(resolve));
     expect([uploads.get('a')?.status, uploads.get('b')?.status]).toEqual(['failed', 'refused']);
+    expect(failed).toHaveBeenCalledTimes(1);
+    // What is not pending stays when the pending ones are aborted, and is not counted when all go.
+    expect([uploads.pending, uploads.abortPending(), uploads.get('a')?.status, uploads.clear()]).toEqual([0, 0, 'failed', 0]);
   });
 });

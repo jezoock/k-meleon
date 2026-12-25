@@ -27,9 +27,15 @@ export const BLOCK_BUILDER_LABELS = {
   blockHandle: 'Drag to move',
   blockMoveUp: 'Move up',
   blockMoveDown: 'Move down',
+  // The same for blocks side by side (columns): towards the left or the right of the screen.
+  blockMoveLeft: 'Move left',
+  blockMoveRight: 'Move right',
   blockMoveTo: 'Move to…',
   blockDuplicate: 'Duplicate',
   blockDelete: 'Delete',
+  // An action of the toolbar the rules refuse (its button is unavailable).
+  blockDuplicateRefused: '{label} cannot be duplicated here.',
+  blockDeleteRefused: '{label} cannot be deleted here.',
   blockTransform: 'Transform to…',
   blockInsertAfter: 'Add a block after',
   // The inserters ("+"): at the end of a list, before a block (`{label}`), at the end of a container (`{label}`).
@@ -42,6 +48,8 @@ export const BLOCK_BUILDER_LABELS = {
   blockTopLevel: 'Top level',
   blockNumbered: '{type} {index}',
   blockIn: '{block} of {parent}',
+  // The name of a column, among the columns: `{index}` from 1, `{count}` how many there are.
+  blockColumnNumbered: '{type} {index} of {count}',
   blockNoTarget: 'Nowhere to move',
   blockNoTransform: 'No other type',
   // A block the builder cannot read: `{type}` is the name of its type.
@@ -52,6 +60,8 @@ export const BLOCK_BUILDER_LABELS = {
   blockMoved: '{label} moved to {target}.',
   blockMovedUp: '{label} moved up, position {index} of {count}.',
   blockMovedDown: '{label} moved down, position {index} of {count}.',
+  blockMovedLeft: '{label} moved left, position {index} of {count}.',
+  blockMovedRight: '{label} moved right, position {index} of {count}.',
   blockDuplicated: '{label} duplicated.',
   blockDeleted: '{label} deleted.',
   blockTransformed: '{label} transformed to {type}.',
@@ -98,6 +108,10 @@ export const BLOCK_BUILDER_LABELS = {
   blockUploadRefused: 'The address the upload of {name} gave is not allowed.',
   blockUploadRetry: 'Try again',
   blockUploadDismiss: 'Dismiss',
+  // Why the builder is invalid while an upload is pending.
+  blockUploadPending: 'An image is still uploading.',
+  // Files brought where no image can go.
+  blockImageNotAllowed: 'Images cannot be added here.',
 } as const satisfies Record<string, string>;
 
 /** A key of the builder's own texts. */

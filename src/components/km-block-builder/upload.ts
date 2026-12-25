@@ -70,11 +70,18 @@ export class Uploads {
     return this.entries.get(id);
   }
 
+  /** How many uploads are pending: those whose answer is waited for. */
+  get pending(): number {
+    let count = 0;
+    for (const entry of this.entries.values()) if (entry.status === 'pending') count++;
+    return count;
+  }
+
   /**
    * Gives a file to the upload of the host. `done` gets its answer, unless the upload was cancelled or replaced since: it
-   * says whether it took it (`false`: refused).
+   * says whether it took it (`false`: refused). `failed` is called when it rejects.
    */
-  start(id: string, file: File, src: JsonValue | undefined, upload: BlockUpload, done: (result: unknown) => boolean): void {
+  start(id: string, file: File, src: JsonValue | undefined, upload: BlockUpload, done: (result: unknown) => boolean, failed: () => void): void {
     this.entries.get(id)?.controller.abort();
     const entry: Entry = { status: 'pending', file, src, controller: new AbortController() };
     this.entries.set(id, entry);
@@ -96,7 +103,9 @@ export class Uploads {
         }
       },
       () => {
-        if (this.entries.get(id) === entry) settle('failed');
+        if (this.entries.get(id) !== entry) return;
+        settle('failed');
+        failed();
       },
     );
   }
@@ -111,15 +120,31 @@ export class Uploads {
   }
 
   /** Cancels those whose block is gone or has another `src` since: `srcOf` gives the one a block has, `null` without the block. */
-  keep(srcOf: (id: string) => JsonValue | undefined | null): void {
-    for (const [id, entry] of [...this.entries]) {
+  keep(srcOf: (id: string) => JsonValue | undefined | null): number {
+    return this.cancelWhere((id, entry) => {
       const src = srcOf(id);
-      if (src === null || src !== entry.src) this.cancel(id);
-    }
+      return src === null || src !== entry.src;
+    });
+  }
+
+  /** Cancels the pending ones: a failed or refused one stays, with its file, to be tried again. */
+  abortPending(): number {
+    return this.cancelWhere((_id, entry) => entry.status === 'pending');
   }
 
   /** Cancels every upload. */
-  clear(): void {
-    for (const id of [...this.entries.keys()]) this.cancel(id);
+  clear(): number {
+    return this.cancelWhere(() => true);
+  }
+
+  /** Cancels those `which` picks, and counts those that were pending: what the builder tells the user of. */
+  private cancelWhere(which: (id: string, entry: Entry) => boolean): number {
+    let pending = 0;
+    for (const [id, entry] of [...this.entries]) {
+      if (!which(id, entry)) continue;
+      if (entry.status === 'pending') pending++;
+      this.cancel(id);
+    }
+    return pending;
   }
 }
