@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { readValue, writeValue } from '../../src/core/format';
 import { markdown } from '../../src/types/markdown';
+import { expectLinearTime } from '../helpers/timing';
 
 const p = (...content: unknown[]) => ({ type: 'paragraph', content });
 const t = (text: string, ...marks: unknown[]) => ({ type: 'text', text, ...(marks.length ? { marks } : {}) });
@@ -82,6 +83,27 @@ describe('autolinks', () => {
   it.each(['<irc://x>', '<javascript:x>', '<data:text/html,x>', '<a+b+c:d>', '<localhost:5001/foo>'])('another scheme stays text, brackets included: %s', source => {
     expect(read(source)).toEqual(doc(p(t(source))));
     roundTrips(doc(p(t(source))));
+  });
+});
+
+describe('lists nested with tabs', () => {
+  it.each([
+    ['- a\n\t- b\n\t\t- c\n- d', '- a\n  - b\n    - c\n- d'],
+    ['1. a\n\t- b', '1. a\n   - b'],
+    ['- [ ] a\n\t- [x] b', '- [ ] a\n  - [x] b'],
+    ['- a\n\n\tb', '- a\n\n  b'],
+  ])('are read as lists, and written with spaces: %j', (source, written) => {
+    expect(write(read(source))).toBe(written);
+    expect(read(written)).toEqual(read(source));
+  });
+
+  it('keep the tabs of the code of an item indented with spaces; under a tab, they are spaces', () => {
+    expect(write(read('- a\n\n  ```\n  \tb\n  ```'))).toBe('- a\n\n  ```\n  \tb\n  ```');
+    expect(write(read('- a\n\n\t```\n\t\tb\tc\n\t```'))).toBe('- a\n\n  ```\n      b\tc\n  ```');
+  });
+
+  it('are read in linear time', () => {
+    expectLinearTime(size => '- a\n' + '\t- b\n\t\t- c\n'.repeat(size), read, 20_000, 'read');
   });
 });
 

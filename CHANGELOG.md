@@ -18,6 +18,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- Markdown lists nested with tabs (`- a`, then a tab and `- b`) are read as lists, as in CommonMark, and so is all the content of an item that is indented with tabs. It was read as text or as a code block after the list, and written so once the value was edited.
 - Markdown keeps the whole info string of a code fence when a value is edited (` ```js title="a" `, `~~~ {.haskell}`, non-ASCII text); the language stays one token. It writes a `~~~` fence when the info string holds a backtick (KM-37).
 - A link or image whose URL has up to 8,192 characters is read and written in Markdown and in the template rules of the declarative syntax (the BBCode example's `[url=…]`), counted on the URL and not on how it is written (escapes, non-ASCII characters). A link of more than 4,096 characters was read as text, and one that a document held (from `setDocument()`, a paste, a command or another type) was dropped from `value` while the editor showed it. A longer URL is no link, and its text is kept, as in RTF, which uses the same limit, now `MAX_URL_LENGTH` of the core. Reading stays linear: a template value is found once per place, many images that share a destination no longer each read it, and what goes past 4,096 characters has a budget per source. A template value longer than its bound, at the end of a template too, is read as text, never cut to a shorter value (KM-38, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 

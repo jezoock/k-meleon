@@ -102,11 +102,12 @@ Writing then reading does not always give the same document. It does for the doc
 - **Looseness needs something to separate.** A list of one item with one block is written tight. A blank line that only CommonMark's rules require inside an item (between two paragraphs, say) makes its list loose.
 - **A link inside a link** is not supported: a text holds one link, so in `[foo [bar](/u1)](/u2)` the inner link wins on `bar` and the outer one stays on `foo `.
 - **Spaces** at the ends of a line are not kept: they are not content.
+- **Tabs before the content of a list item** are read as the columns they go to (a tab stop every four), as in CommonMark, and written as spaces. In a code block of an item indented with tabs, the tabs at the start of its lines are spaces too.
 - **A heading is one line**: the soft breaks of a setext heading of several lines are written as spaces.
 
 What is kept: link text that starts with a bracket (`[\[x\]](/u)`), a character reference written as text in a URL, a title or an info string (`&amp;` stays `&amp;`), the whole info string of a code fence ([above](#the-language-and-the-info-string-of-a-code-block)), a horizontal rule that starts a list item (`- ***`), and an autolink with a scheme that is not safe (`<irc://x>` stays text, brackets included).
 
-`commonmark` (the reference implementation) is a development dependency of the tests only: `test/markdown/commonmark.spec.ts` reads about 390 examples from the sections of the specification in scope with both k-meleon and commonmark.js and compares the structures. It is never imported from `src/` (ESLint enforces it) nor bundled.
+`commonmark` (the reference implementation) is a development dependency of the tests only: `test/markdown/commonmark.spec.ts` reads about 400 examples from the sections of the specification in scope with both k-meleon and commonmark.js and compares the structures. It is never imported from `src/` (ESLint enforces it) nor bundled.
 
 ## Typing
 

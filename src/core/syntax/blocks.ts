@@ -132,6 +132,14 @@ const indentation = (source: string, at: number) => {
   return i;
 };
 
+/** The indentation of the line at a position in columns (a tab goes to the next multiple of four), and where its text starts. */
+const columnsAt = (source: string, at: number) => {
+  let width = 0;
+  let text = at;
+  for (; source[text] === ' ' || source[text] === '\t'; text++) width += source[text] === '\t' ? 4 - (width % 4) : 1;
+  return { width, text };
+};
+
 const sameAttrs = (fixed: Attrs, attrs: Attrs | undefined) => Object.entries(fixed).every(([name, value]) => JSON.stringify(attrs?.[name] ?? null) === JSON.stringify(value));
 
 /** Reads the blocks of a source in text mode. */
@@ -363,21 +371,14 @@ export class TextReader {
 
   /** Lines indented by the rule's width (or blank), from a line start: the block of raw lines, without the indentation. */
   private readIndent(rule: CompiledIndentRule, source: string, position: number): Read | null {
-    /** The indentation of a line in columns (a tab is four), and where its text starts. */
-    const columns = (at: number) => {
-      let width = 0;
-      let i = at;
-      for (; source[i] === ' ' || source[i] === '\t'; i++) width = source[i] === '\t' ? width + 4 - (width % 4) : width + 1;
-      return { width, text: i };
-    };
-    const first = columns(position);
+    const first = columnsAt(source, position);
     if (first.width < rule.width || first.text >= source.length || source[first.text] === '\n') return null;
     const lines: string[] = [];
     let end = position;
     let at = position;
     for (;;) {
       const stop = lineEnd(source, at);
-      const { width, text } = columns(at);
+      const { width, text } = columnsAt(source, at);
       const blank = text >= stop;
       if (!blank && width < rule.width) break;
       // Without the indentation: its columns, and what is left of a tab that was cut.
@@ -480,6 +481,12 @@ export class TextReader {
         // A marker may be indented by up to three spaces.
         const line = trimmed ? text.slice(indentation(text, 0)) : text;
         if (line.startsWith(continuation as string)) return line.slice((continuation as string).length);
+        if (rule.indentToContent) {
+          // Tabs count as the columns they go to. What is left of the indentation is spaces: a tab would have another width there.
+          const { width, text: start } = columnsAt(line, 0);
+          const left = width - (continuation as string).length;
+          return left < 0 || !line.slice(0, start).includes('\t') ? null : ' '.repeat(left) + line.slice(start);
+        }
         if (bare && line.startsWith(trimmed)) return line.slice(trimmed.length);
         // A blank line of the block: the marker without the whitespace after it (`>` alone). As `>text` does not start the
         // block, it does not continue it either.
