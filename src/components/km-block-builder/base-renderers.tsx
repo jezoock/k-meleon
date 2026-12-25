@@ -106,7 +106,9 @@ export const BASE_RENDERERS: Readonly<Record<string, BlockRenderer>> = {
       </div>
     ),
   },
-  code: { editorAttributes: { spellcheck: false, autocapitalize: 'off', autocorrect: 'off' } },
+  // As attributes: set as a property, `spellcheck` is left out where the element already reads `false` (Firefox), and the
+  // editable text inside would be checked.
+  code: { editorAttributes: { 'attr:spellcheck': 'false', 'attr:autocapitalize': 'off', 'attr:autocorrect': 'off' } },
   separator: {
     leaf: () => <hr class="km-block-builder__separator" key="separator" />,
   },

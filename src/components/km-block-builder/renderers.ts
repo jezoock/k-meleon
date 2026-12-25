@@ -60,8 +60,8 @@ export interface BlockRenderer {
   container?(context: BlockRenderContext<ContainerBlock>, list: VNode): BlockRenderResult;
   /** The label of the type is not shown above the body of a container (what it draws says what it is). */
   hideLabel?: boolean;
-  /** Attributes of the `<km-editor>` of a text block (`spellcheck` for code). */
-  editorAttributes?: Readonly<Record<string, string | boolean>>;
+  /** Attributes of the `<km-editor>` of a text block (`attr:spellcheck` for code: Stencil's prefix for an attribute). */
+  editorAttributes?: Readonly<Record<string, string>>;
   /** Classes of the element of the block, besides the builder's (`km-block-builder__block`, `--<kind>`, `--selected`; the type is its `data-type`). */
   classes?(context: BlockRenderContext): readonly string[];
 }

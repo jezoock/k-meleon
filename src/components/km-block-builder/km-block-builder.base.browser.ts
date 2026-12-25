@@ -73,6 +73,7 @@ describe('the base blocks: rendering', () => {
     expect(marker(childrenOf(item(builder, 2))[0])).toContain('counter(km-list-item)');
     expect(item(builder, 3).querySelector('.km-block-builder__citation cite')?.textContent).toBe('Ada <b>');
     expect(editorOf(item(builder, 4)).getAttribute('spellcheck')).toBe('false');
+    expect((contentOf(item(builder, 4)) as HTMLElement).spellcheck).toBe(false);
     expect(bodyOf(item(builder, 5)).querySelector('hr')).not.toBeNull();
     const picture = bodyOf(item(builder, 6)).querySelector('img') as HTMLImageElement;
     expect([picture.getAttribute('src'), picture.alt, picture.getAttribute('width'), picture.draggable]).toEqual([PICTURE, 'A picture', '40', false]);
@@ -91,6 +92,16 @@ describe('the base blocks: rendering', () => {
     await expect.poll(() => boxes()[1].top >= boxes()[0].bottom).toBe(true);
     builder.style.width = '';
     await expect.poll(() => boxes()[1].left > boxes()[0].right - 1).toBe(true);
+  });
+});
+
+describe('the base blocks: transforming', () => {
+  it('code turned into a paragraph is spell-checked again', async () => {
+    const builder = await mountBuilder(wrap('code', 'x'));
+    await select(builder, item(builder, 0));
+    await press(builder, toolbarButton(builder, 'transform'));
+    await choose(builder, 'Paragraph');
+    expect(editorOf(item(builder, 0)).hasAttribute('spellcheck')).toBe(false);
   });
 });
 
