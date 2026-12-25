@@ -7,6 +7,7 @@ import type { AttrSpec } from '../../core/schema';
 import type { CaretContext } from '../../engine';
 import { fixtureModel } from '../../../test/fixtures/block-types';
 import { backspacePlan, enterPlan, previousOf } from './across';
+import type { EnterPlan } from './across';
 import { historyKey } from './keys';
 import { readSetting, settingFields } from './settings';
 import { filterSlash, MAX_SLASH_QUERY, slashQuery, slashTypes } from './slash';
@@ -25,6 +26,9 @@ const idOf = (tree: BlockTree, path: number[]): string => {
   }
   return (block as Block).id;
 };
+
+/** `enterPlan()` where it makes a block or leaves Enter to the editor: `'nothing'` is read apart. */
+const enter = (...args: Parameters<typeof enterPlan>) => enterPlan(...args) as EnterPlan | undefined;
 
 const caret = (context: Partial<CaretContext>): CaretContext => ({
   selection: { anchor: 1, head: 1 },
@@ -50,7 +54,7 @@ describe('the block before another one in reading order', () => {
 describe('Enter at the end of a block', () => {
   it('a paragraph after it, in its list, with its text type', () => {
     const { model, tree } = read(columns(column(p('<p>A</p>', 'paragraph {"textType":"html"}'.replace(/ .*/, '')))));
-    const plan = enterPlan(model, tree, idOf(tree, [0, 0, 0]), caret({ atFreeEnd: true }));
+    const plan = enter(model, tree, idOf(tree, [0, 0, 0]), caret({ atFreeEnd: true }));
     expect(plan?.operation).toMatchObject({ op: 'insert', parent: idOf(tree, [0, 0]), index: 1 });
     expect(plan?.block).toMatchObject({ type: 'paragraph', kind: 'text', value: '' });
   });
@@ -58,20 +62,64 @@ describe('Enter at the end of a block', () => {
   it('after a heading, a paragraph of the default text type when the heading’s is not one of the paragraph’s', () => {
     const { model, tree } = read(p('# Title', 'heading'));
     const heading = tree.blocks[0];
-    const plan = enterPlan(model, tree, heading.id, caret({ atFreeEnd: true }));
+    const plan = enter(model, tree, heading.id, caret({ atFreeEnd: true }));
     expect(plan?.block.type).toBe('paragraph');
   });
 
-  it('is the editor’s elsewhere, and where no paragraph may go', () => {
+  it('is the editor’s elsewhere, and where no text block may go', () => {
     const { model, tree } = read(p('A'));
-    expect(enterPlan(model, tree, tree.blocks[0].id, caret({ atFreeEnd: false }))).toBeUndefined();
+    expect(enter(model, tree, tree.blocks[0].id, caret({ atFreeEnd: false }))).toBeUndefined();
     const registry = createBlockTypeRegistry([
       defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } }),
       defineBlockType({ name: 'quote', label: 'Quote', text: { defaultType: 'plain' } }),
       defineBlockType({ name: 'boxed', label: 'Box', container: { types: ['quote'] } }),
     ]);
     const boxed = read(`<!-- km:boxed -->\n${p('A', 'quote')}\n<!-- /km:boxed -->`, createBlockModel({ registry }));
-    expect(enterPlan(boxed.model, boxed.tree, idOf(boxed.tree, [0, 0]), caret({ atFreeEnd: true }))).toBeUndefined();
+    // Where no paragraph may go, the first text type that may.
+    expect(enter(boxed.model, boxed.tree, idOf(boxed.tree, [0, 0]), caret({ atFreeEnd: true }))?.block.type).toBe('quote');
+    const full = createBlockModel({
+      registry: createBlockTypeRegistry([
+        defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } }),
+        defineBlockType({ name: 'quote', label: 'Quote', text: { defaultType: 'plain' } }),
+        defineBlockType({ name: 'boxed', label: 'Box', container: { types: ['quote'], max: 1 } }),
+      ]),
+    });
+    const one = read(`<!-- km:boxed -->\n${p('A', 'quote')}\n<!-- /km:boxed -->`, full);
+    expect(enter(one.model, one.tree, idOf(one.tree, [0, 0]), caret({ atFreeEnd: true }))).toBeUndefined();
+  });
+});
+
+describe('Enter in the empty last block of a container', () => {
+  const registry = createBlockTypeRegistry([
+    defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } }),
+    defineBlockType({ name: 'acme/box', label: 'Box', container: { types: ['paragraph'] } }),
+    defineBlockType({ name: 'acme/pair', label: 'Pair', container: { types: ['paragraph'], min: 2 } }),
+    defineBlockType({ name: 'acme/sealed', label: 'Sealed', container: { types: ['acme/box'] } }),
+  ]);
+  const model = createBlockModel({ registry });
+  const box = (name: string, ...content: string[]) => `<!-- km:${name} -->\n${content.join('\n')}\n<!-- /km:${name} -->`;
+  const empty = p('');
+  const on = (value: string, path: number[]) => {
+    const { tree } = read(value, model);
+    return { tree, plan: enter(model, tree, idOf(tree, path), caret({ atFreeEnd: true, empty: true })) };
+  };
+
+  it('leaves a container of the page: a paragraph after it', () => {
+    const { tree, plan } = on(box('acme/box', p('a'), empty), [0, 1]);
+    expect(plan?.operation).toMatchObject([
+      { op: 'remove', id: idOf(tree, [0, 1]) },
+      { op: 'insert', parent: null, index: 1 },
+    ]);
+  });
+
+  it.each([
+    ['its only block, which the container stays around', box('acme/box', empty), [0, 0]],
+    ['a block that is not the last', box('acme/box', empty, p('a')), [0, 0]],
+    ['a container that would go under its min', box('acme/pair', p('a'), empty), [0, 1]],
+    ['one that nothing may follow where it is', box('acme/sealed', box('acme/box', p('a'), empty)), [0, 0, 1]],
+  ])('adds a block as anywhere else for %s', (_what, value, path) => {
+    const { tree, plan } = on(value, path);
+    expect(plan?.operation).toMatchObject({ op: 'insert', parent: idOf(tree, path.slice(0, -1)), index: path[path.length - 1] + 1 });
   });
 });
 

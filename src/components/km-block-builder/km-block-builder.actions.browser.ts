@@ -410,9 +410,14 @@ describe('km-block-builder: the toolbar', () => {
     const builder = await mountBuilder(COLUMNS);
     const column = itemsOf(item(builder, 0).querySelector('ds-sortable'))[0];
     await select(builder, column);
-    await click(builder, toolbarButton(builder, 'delete'));
+    expect(toolbarButton(builder, 'delete')?.getAttribute('aria-disabled')).toBe('true');
+    // Unavailable to a click, still reached and pressed with the keyboard: it says why.
+    toolbarButton(builder, 'delete')?.focus();
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
     expect(builder.value).toBe(COLUMNS);
     expect(focused()).toBe(toolbarButton(builder, 'delete'));
+    expect(status(builder)).toMatch(/cannot be deleted here\.$/);
   });
 });
 
@@ -464,7 +469,7 @@ describe('km-block-builder: inserting', () => {
     const builder = await mountBuilder(p('One'));
     const inputs = inputsOf(builder);
     await click(builder, builder.querySelector(':scope > .km-block-builder__inserter .km-block-builder__insert'));
-    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Columns', 'Image']);
+    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Columns', 'Image', 'List', 'Quote', 'Code']);
     await choose(builder, 'Heading');
     await settle(builder);
     expect(typesOf(rootList(builder))).toEqual(['paragraph', 'heading']);
@@ -490,7 +495,7 @@ describe('km-block-builder: inserting', () => {
     await choose(builder, 'Column');
     const column = itemsOf(item(builder, 0).querySelector('ds-sortable'))[0];
     await click(builder, column.querySelector('.km-block-builder__insert') as HTMLElement);
-    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Image']);
+    expect(menuLabels(builder)).toEqual(['Paragraph', 'Heading', 'Separator', 'Image', 'List', 'Quote', 'Code']);
   });
 
   it('"+" before a block, and "Add a block after" in the toolbar', async () => {
@@ -528,7 +533,7 @@ describe('km-block-builder: transform', () => {
     const key = item(builder, 0).dataset.key;
     await select(builder, item(builder, 0));
     await click(builder, toolbarButton(builder, 'transform'));
-    expect(menuLabels(builder)).toEqual(['Heading']);
+    expect(menuLabels(builder)).toEqual(['Heading', 'Code']);
     await choose(builder, 'Heading');
     expect(builder.value).toBe(`<!-- km:heading -->\nText\n<!-- /km:heading -->\n<!-- km:separator /-->`);
     expect(item(builder, 0).dataset.key).toBe(key);
@@ -536,9 +541,9 @@ describe('km-block-builder: transform', () => {
     expect(status(builder)).toBe('Paragraph: Text transformed to Heading.');
     expect(editorOf(item(builder, 0)).value).toBe('Text');
 
+    // Not a separator into an image: nothing of one is in the other.
     await select(builder, item(builder, 1));
-    await click(builder, toolbarButton(builder, 'transform'));
-    expect(menuLabels(builder)).toEqual(['Image']);
+    expect(toolbarButton(builder, 'transform')?.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('a transform that loses content asks first, as km-editor asks for a conversion; Cancel keeps the block', async () => {

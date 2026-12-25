@@ -2,11 +2,12 @@
 // of the page (scss/themes/default/_block-builder.scss); the defaults below are system colors, so that the builder is readable
 // without a theme. The custom properties are documented in the readme.
 
+@use 'sass:list';
 @use 'dot-stash/scss/engine' as *;
 @use '../km-editor/prompt';
 
 // The icons of the builder, from the icon set of dot-stash: one class per name, `km-block-builder__icon--<name>`.
-$km-block-builder-icons: (plus, grip, angle-up, angle-down, right-big, arrows-cw, docs, trash, undo, redo, sliders, cancel);
+$km-block-builder-icons: (plus, grip, angle-up, angle-down, angle-left, angle-right, right-big, arrows-cw, docs, trash, undo, redo, sliders, cancel);
 
 km-block-builder {
   // The containing block of the settings panel beside the blocks.
@@ -56,12 +57,13 @@ km-toolbar.km-block-builder__format {
   gap: var(--km-block-builder-gap, 0.75rem);
 }
 
-// Columns side by side (a renderer that says `horizontal`): each child takes its share of the row.
+// Columns side by side (a renderer that says `horizontal`): each child takes its share of the row, and goes to the next one
+// where it would be narrower than a text needs.
 .km-block-builder__list--horizontal {
-  flex-flow: row nowrap;
+  flex-flow: row wrap;
 
   > .km-block-builder__block {
-    flex: 1 1 0;
+    flex: 1 1 var(--km-block-builder-column-min-width, 12rem);
     min-inline-size: 0;
   }
 }
@@ -292,6 +294,197 @@ km-toolbar.km-block-builder__format {
   overflow-wrap: anywhere;
 }
 
+// What a type of the page draws (`render`, custom-renderers.tsx): data in plain elements, spaced as a text of the body, not
+// as the page would space its own paragraphs.
+.km-block-builder__preview {
+  > * {
+    margin-block: 0;
+  }
+
+  img {
+    max-inline-size: 100%;
+    height: auto;
+  }
+}
+
+// The base blocks (base-renderers.tsx). Their attributes are edited in the settings; the buttons of an image are the
+// shortcuts of the ones it needs first. The text of a heading and of code is set on their editor: a theme gives every
+// `km-editor` a font and a size (ours: `--km-editor-font-family`, `--km-editor-font-size`), which would win over those of
+// the body around it. The sizes are relative to the size of the editor's text.
+@for $level from 1 through 6 {
+  $size: list.nth(1.875 1.5 1.25 1.125 1 0.875, $level);
+
+  .km-block-builder__block.--level-#{$level} > .km-block-builder__body > km-editor {
+    font-size: var(--km-block-builder-heading-#{$level}-size, calc(var(--km-editor-font-size, 1em) * #{$size}));
+    font-weight: 600;
+  }
+}
+
+.km-block-builder__block.--code > .km-block-builder__body {
+  background: var(--km-block-builder-code-background, transparent);
+  border-radius: var(--km-block-builder-block-radius, 0.25rem);
+
+  > km-editor {
+    font-family: var(--km-block-builder-source-font-family, var(--km-editor-source-font-family, ui-monospace, monospace));
+    font-size: calc(var(--km-editor-font-size, 1em) * 0.875);
+
+    .km-editor__content {
+      font-family: inherit;
+    }
+  }
+}
+
+// The items of a list, each with its marker before its editor.
+.km-block-builder__items > .km-block-builder__children {
+  margin-block-start: 0;
+}
+
+.km-block-builder__items > .km-block-builder__children > .km-block-builder__list {
+  --km-block-builder-gap: 0.125rem;
+
+  counter-reset: km-list-item var(--km-block-builder-list-start, 0);
+
+  > .km-block-builder__block {
+    counter-increment: km-list-item;
+
+    > .km-block-builder__body {
+      display: flex;
+      gap: 0.5rem;
+      align-items: baseline;
+
+      &::before {
+        flex: none;
+        min-inline-size: 1.25em;
+        text-align: end;
+        content: '•';
+      }
+
+      // An item is a line of text, not a field to fill: as tall as its text.
+      > km-editor {
+        --km-editor-min-height: var(--km-block-builder-item-min-height, 1lh);
+        --km-editor-padding: var(--km-block-builder-item-padding, 0.25rem 0.5rem);
+
+        flex: 1 1 0;
+        min-inline-size: 0;
+      }
+    }
+  }
+}
+
+.km-block-builder__items.--ordered > .km-block-builder__children > .km-block-builder__list > .km-block-builder__block > .km-block-builder__body::before {
+  content: counter(km-list-item) '.';
+}
+
+.km-block-builder__quote {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 0.25rem solid var(--km-block-builder-quote-border-color, GrayText);
+}
+
+.km-block-builder__citation {
+  margin: 0.25rem 0 0;
+  font-size: 0.875em;
+  color: var(--km-block-builder-muted-color, GrayText);
+  overflow-wrap: anywhere;
+}
+
+.km-block-builder__separator {
+  margin: 0.75rem 0;
+  border: 0;
+  border-block-start: 2px solid var(--km-block-builder-separator-color, GrayText);
+}
+
+.km-block-builder__image {
+  margin: 0;
+
+  img {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+  }
+
+  figcaption {
+    margin-block-start: 0.25rem;
+    font-size: 0.875em;
+    color: var(--km-block-builder-muted-color, GrayText);
+    overflow-wrap: anywhere;
+  }
+}
+
+.km-block-builder__image-empty {
+  margin: 0;
+  padding: 1rem;
+  color: var(--km-block-builder-muted-color, GrayText);
+  text-align: center;
+  border: 1px dashed var(--km-block-builder-border-color, GrayText);
+  border-radius: var(--km-block-builder-block-radius, 0.25rem);
+}
+
+.km-block-builder__upload {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+
+  &.--error {
+    color: var(--km-block-builder-error-color, inherit);
+  }
+}
+
+.km-block-builder__spinner {
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+  border: 2px solid currentcolor;
+  border-block-start-color: transparent;
+  border-radius: 50%;
+  animation: km-block-builder-spin 0.8s linear infinite;
+}
+
+@keyframes km-block-builder-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .km-block-builder__spinner {
+    animation: none;
+  }
+}
+
+.km-block-builder__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+  margin-block-start: 0.5rem;
+}
+
+.km-block-builder__action {
+  box-sizing: border-box;
+  min-block-size: var(--km-block-builder-button-size, 2rem);
+  min-inline-size: var(--km-block-builder-button-size, 2rem);
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--km-block-builder-border-color, ButtonBorder);
+  border-radius: var(--km-block-builder-button-radius, 0.25rem);
+
+  &:hover {
+    background: var(--km-block-builder-button-hover-background, color-mix(in srgb, currentcolor 12%, transparent));
+  }
+
+  &:focus-visible {
+    outline: var(--km-block-builder-focus-outline, 2px solid Highlight);
+    outline-offset: 1px;
+  }
+}
+
 // The "/" menu, under the editor of its block (over it when there is more room there).
 .km-block-builder__slash {
   inset-block-start: calc(100% - 0.25rem);
@@ -458,21 +651,37 @@ km-block-builder.--touch {
 
   .km-block-builder__menu-item,
   .km-block-builder__insert,
+  .km-block-builder__action,
   .km-block-builder__input,
   .km-block-builder__field--checkbox {
     min-block-size: var(--km-block-builder-touch-size, 2.75rem);
   }
 
-  .km-block-builder__list--horizontal {
-    flex-wrap: wrap;
-
-    > .km-block-builder__block {
-      flex-basis: 12rem;
-    }
-  }
-
   .km-block-builder__inserter {
     scroll-margin-block-end: var(--km-block-builder-dock-height, 0);
+  }
+
+  // A block in a container: a phone has no width for a gutter at each level. A small indent, more for a container (where a
+  // finger selects it), and the handle above the start of the block, on the selected one only: it would cover the block above.
+  .km-block-builder__children .km-block-builder__list > .km-block-builder__block {
+    padding-inline: var(--km-block-builder-nested-indent, 0.25rem) 0.25rem;
+
+    &.--container {
+      padding-inline-start: var(--km-block-builder-nested-container-indent, 0.75rem);
+    }
+
+    > .km-block-builder__handle {
+      display: none;
+    }
+
+    &.--selected > .km-block-builder__handle {
+      display: flex;
+      inset-block: auto calc(100% - 0.25rem);
+      z-index: 2;
+      background: var(--km-block-builder-toolbar-background, Canvas);
+      border: 1px solid var(--km-block-builder-border-color, currentcolor);
+      border-radius: var(--km-block-builder-button-radius, 0.25rem);
+    }
   }
 }
 

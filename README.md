@@ -115,14 +115,14 @@ editor.addEventListener('kmInput', onInput as EventListener);
 ```
 
 ```js
-import { defineBlockType, getBlockTypeRegistry } from 'k-meleon/blocks';
+import { registerBlockType } from 'k-meleon/blocks';
 
-getBlockTypeRegistry().register(defineBlockType({ name: 'heading', label: 'Heading', text: { defaultType: 'plain' } })); // the builder brings `paragraph`
-builder.value = '<!-- km:heading -->\nTitle\n<!-- /km:heading -->\n<!-- km:paragraph -->\nText\n<!-- /km:paragraph -->';
+registerBlockType({ name: 'acme/note', label: 'Note', text: { defaultType: 'plain' } }); // the builder brings the base blocks
+builder.value = '<!-- km:acme/note -->\nRemember\n<!-- /km:acme/note -->\n<!-- km:paragraph -->\nText\n<!-- /km:paragraph -->';
 builder.addEventListener('kmInput', event => console.log(event.detail.value));
 ```
 
-See [the readme of km-block-builder](src/components/km-block-builder/readme.md) for its actions, keys, accessibility and styling, and [ADR 0008](docs/adr/0008-block-builder.md) for its design.
+See [Writing a block type](docs/guides/block-types.md) to add your own, [the readme of km-block-builder](src/components/km-block-builder/readme.md) for its actions, keys, accessibility and styling, and [ADR 0008](docs/adr/0008-block-builder.md) for its design.
 
 ### Toolbar
 

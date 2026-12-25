@@ -35,7 +35,7 @@ Node.js 22 or later is needed to build, not to use the archive (the Angular exam
 - **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`, `km-block-builder`, and `ds-sortable`, which the builder uses) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain`, `markdown`, [`html`](types/html.md), [`rtf`](types/rtf.md) and `screenplay`.
 - **The standalone custom elements** (`k-meleon/components/<tag>.js`) are one module per tag, each with a `defineCustomElement()`; nothing is defined by importing them. The bundler of the application bundles them, so only the components used end up in the build. They import the Stencil runtime (`@stencil/core`) instead of bundling it. They do **not** run the global script, so the built-in types are **not** pre-registered: the application registers what it uses (`plain` is always there), and the bundler includes only those. `defineCustomElement()` of `km-editor` also defines `km-toolbar`, which it renders for its `toolbar` property; the examples define both, which does no harm. `k-meleon/components` (no tag) re-exports the core and the Stencil helpers, and defines nothing.
 - **The core**, `import { registerTextType } from 'k-meleon'`, is the same in both: the registry of text types lives on `globalThis`, so a type registered from `k-meleon` reaches the editors of the lazy build and of the standalone components alike.
-- **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node; it imports nothing. See [The block format](blocks.md); it is experimental until KM-35.
+- **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node, and writes their static HTML; it imports nothing. See [The block format](blocks.md); it is experimental until KM-35.
 - **Types for TypeScript**: `HTMLKmEditorElement`, `HTMLKmToolbarElement` and `HTMLKmBlockBuilderElement` are global once one of the entry points is imported; `Components`, `JSX` and the detail types (`ValueChangeDetail`, `EditorProperties`, `EditorEventMap`…) are exported by `k-meleon`.
 
 The editing engine, ProseMirror, is bundled in the components: an application that also uses ProseMirror gets a second copy of it.
@@ -99,17 +99,31 @@ All the examples submit this way, in each framework, so the form needs no state 
 
 ## The block builder
 
-`<km-block-builder>` (V3, experimental until KM-35) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). The page registers its block types in the registry of the page before setting a value; the builder brings `paragraph`.
+`<km-block-builder>` (V3, experimental until KM-35) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). It brings the base blocks (`paragraph`, `heading`, `list`, `quote`, `code`, `image`, `separator`, `columns`); `allowedBlocks` (`allowed-blocks`) bounds those it offers. A page registers its own block types with `registerBlockType()` before setting a value ([Writing a block type](guides/block-types.md)).
 
 ```js
-import { defineBlockType, getBlockTypeRegistry } from 'k-meleon/blocks';
+import { registerBlockType } from 'k-meleon/blocks';
 
-getBlockTypeRegistry().register(defineBlockType({ name: 'separator', label: 'Separator' }));
+registerBlockType({ name: 'acme/note', label: 'Note', text: { defaultType: 'plain' } });
 builder.value = stored; // given back verbatim until the user changes something
 builder.addEventListener('kmInput', event => save(event.detail.value));
 ```
 
 It brings its own tools: one undo history for the whole page (`undo()`, `redo()`, `canUndo`, `canRedo`, `kmHistoryChange`, Mod-z and the buttons above the blocks), "/" to choose a block in an empty one, Enter and Backspace across blocks, a settings panel for the selected block, one formatting toolbar (no `<km-toolbar>` to add), and a layout for phones that docks the tools above the keyboard. Keep `<meta name="viewport" content="width=device-width, initial-scale=1">` on the page, as for the editor. An editor of the page outside the builder is not concerned.
+
+**Images.** Give the builder an upload to let the user bring files (picked, dropped, pasted); without one, an image takes a URL. It stores the file and resolves with its address, which is kept only when safe (`data:` and `blob:` are not):
+
+```js
+builder.upload = async (file, { signal }) => (await (await fetch('/images', { method: 'POST', body: file, signal })).json()).url;
+```
+
+**Check the files on the server.** `accept="image/*"` and the check of the builder rest on `file.type`, which the client gives: any bytes can be sent under any type, and `image/svg+xml` is an image to both. The server that stores a file decides what it takes (from its content, a list of formats), and must not serve an upload as active content from the origin of your pages: an SVG or an HTML file opened there runs its scripts with the user's session. Serve uploads from another origin, or with `Content-Disposition: attachment`, a fixed `Content-Type` and `X-Content-Type-Options: nosniff`.
+
+While an upload is pending, the builder is invalid, so that its form is not submitted without the picture; `pendingUploads` and `kmUploadChange` say so to a page that saves otherwise.
+
+A Content Security Policy of the page needs `img-src` for the addresses the images have.
+
+**Showing a page without the builder.** Store the HTML beside the value: `await renderBlocksToHtml(value, { textTypes })` of `k-meleon/blocks`, run on the server from the value it stores, never HTML posted by a client ([Static HTML](blocks.md#static-html)).
 
 It uses `ds-sortable` of dot-stash, which the lazy build defines with it and `defineCustomElement()` of `k-meleon/components/km-block-builder.js` defines too. Its texts come from `labels` (`k-meleon/labels/fr` has them in French). See [the readme of km-block-builder](../src/components/km-block-builder/readme.md).
 

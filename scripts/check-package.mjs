@@ -145,7 +145,7 @@ import { defineCustomElement as defineEditor } from 'k-meleon/components/km-edit
 import { defineCustomElement as defineToolbar } from 'k-meleon/components/km-toolbar.js';
 import type { ValueChangeDetail } from 'k-meleon';
 import fr from 'k-meleon/labels/fr';
-import { createBlockModel, createBlockTypeRegistry, defineBlockType, type BlockTree } from 'k-meleon/blocks';
+import { createBlockModel, createBlockTypeRegistry, defineBlockType, registerBlockType, type BlockTree } from 'k-meleon/blocks';
 
 defineCustomElements();
 defineEditor();
@@ -158,6 +158,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 const blockModel = createBlockModel({ registry: createBlockTypeRegistry([defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } })]) });
 const blockTree: BlockTree = blockModel.parse('Text').tree;
 const blockValue: string = blockModel.serialize(blockTree);
+registerBlockType({ name: 'acme/box', label: 'Box', container: { types: ['paragraph'] }, render: { html: ({ content }) => ({ tag: 'aside', children: [content] }) } });
 export { blockValue, defineTextType, editor, onInput, version };
 `;
 
