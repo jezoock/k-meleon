@@ -1,5 +1,9 @@
 // How the keys and the focus treat the blocks of a type, apart from how they are drawn (renderers.tsx) and from the model: what
-// the base blocks ask of Enter and Backspace (docs/adr/0009-base-blocks.md, "Keys"). By name, without the DOM; internal.
+// the base blocks ask of Enter and Backspace (docs/adr/0009-base-blocks.md, "Keys"). By name, for the base types only, without
+// the DOM; internal.
+
+import type { BlockType } from '../../core/blocks';
+import { isBaseBlockType } from '../../core/blocks/define';
 
 export interface BlockBehavior {
   /** Enter is never taken over: line ends are content (code). */
@@ -26,4 +30,6 @@ const BEHAVIORS: Readonly<Record<string, BlockBehavior>> = {
   'code': { keepsEnter: true, joinsOwnType: true },
 };
 
-export const behaviorOf = (type: string): BlockBehavior => (Object.prototype.hasOwnProperty.call(BEHAVIORS, type) ? BEHAVIORS[type] : NONE);
+/** The behaviour of a type: that of the base block for a base type; none for a type of the page, whatever its name. */
+export const behaviorOf = (type: BlockType | undefined): BlockBehavior =>
+  type && isBaseBlockType(type) && Object.prototype.hasOwnProperty.call(BEHAVIORS, type.name) ? BEHAVIORS[type.name] : NONE;

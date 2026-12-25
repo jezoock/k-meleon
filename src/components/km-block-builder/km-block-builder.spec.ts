@@ -390,9 +390,9 @@ describe('the renderers', () => {
   it('are set (a frozen copy) and removed by block type', () => {
     const renderer = { orientation: 'horizontal' as const };
     setBlockRenderer('acme/row', renderer);
-    expect(blockRenderer('acme/row')).toEqual(renderer);
-    expect(Object.isFrozen(blockRenderer('acme/row'))).toBe(true);
+    expect(blockRenderer('acme/row', undefined)).toEqual(renderer);
+    expect(Object.isFrozen(blockRenderer('acme/row', undefined))).toBe(true);
     setBlockRenderer('acme/row', undefined);
-    expect(blockRenderer('acme/row')).toBeUndefined();
+    expect(blockRenderer('acme/row', undefined)).toBeUndefined();
   });
 });

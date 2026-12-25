@@ -60,22 +60,66 @@ const atomNode = (type: TextType, node: KmElementNode): HtmlNode => {
   return out;
 };
 
-const sameMark = (a: KmMark, b: KmMark): boolean => a === b || (a.type === b.type && JSON.stringify(a.attrs) === JSON.stringify(b.attrs));
+// Value by value: an attribute (the address of a link) is long and shared by many nodes, and writing both as JSON for each
+// pair of neighbours would take time the product of the two.
+const sameMark = (a: KmMark, b: KmMark): boolean => {
+  if (a === b) return true;
+  if (a.type !== b.type) return false;
+  const names = Object.keys(a.attrs ?? {});
+  return names.length === Object.keys(b.attrs ?? {}).length && names.every(name => own(b.attrs, name) === a.attrs?.[name]);
+};
+
+/**
+ * Where a mark nests, the lowest outermost: the link, then the marks that have attributes, then the others. An element whose
+ * attributes are long (the address and title of a link) is then written once around neighbours that differ in their other
+ * marks only, not once for each: else the output would grow with the square of the input (bold and not, in one link).
+ */
+const rank = (mark: KmMark): number => (mark.type === 'link' ? 0 : mark.attrs && Object.keys(mark.attrs).length ? 1 : 2);
+
+const nested = (marks: readonly KmMark[]): readonly KmMark[] => (marks.length > 1 ? [...marks].sort((a, b) => rank(a) - rank(b)) : marks);
+
+/**
+ * How much the attributes of marks (the addresses and titles of links) may take in the output of one text, in characters.
+ * Nesting does not do it all: a mark that takes no other (inline code) cuts a link in as many links as there are pieces,
+ * each with the whole address. Each piece is spelled out in the source, the address once, so the output would grow with the
+ * square of the input. Past this budget, in proportion to the source (which every link written once stays well within), the
+ * text is written without its mark, and reported.
+ */
+export interface MarkBudget {
+  left: number;
+  spent(mark: string): void;
+}
+
+/** The budget of a text of a source of `length` characters: an address may be longer written than in it (percent escapes). */
+export const markBudget = (length: number, spent: MarkBudget['spent']): MarkBudget => ({ left: 8 * length + 16_384, spent });
+
+/** The characters of the attributes of the element of a mark, taken from the budget; `false`: there are not so many left. */
+const afford = (budget: MarkBudget, mark: string, drawn: HtmlElement): boolean => {
+  let cost = 0;
+  for (const value of Object.values(drawn.attrs ?? {})) if (typeof value === 'string') cost += value.length;
+  if (cost > budget.left) {
+    budget.spent(mark);
+    return false;
+  }
+  budget.left -= cost;
+  return true;
+};
 
 /**
  * Appends inline content to `into`: marks shared by neighbours are one element around them. Linear in the number of nodes
  * (and of their marks).
  */
-const appendInline = (type: TextType, nodes: readonly KmNode[], into: HtmlNode[]): void => {
+const appendInline = (type: TextType, nodes: readonly KmNode[], into: HtmlNode[], budget: MarkBudget): void => {
   const open: { mark: KmMark; children: HtmlNode[] }[] = [];
   for (const node of nodes) {
-    const marks = (node as KmTextNode).marks ?? [];
+    const marks = nested((node as KmTextNode).marks ?? []);
     let shared = 0;
     while (shared < open.length && shared < marks.length && sameMark(open[shared].mark, marks[shared])) shared++;
     open.length = shared;
     for (let i = shared; i < marks.length; i++) {
       const parent = open.length ? open[open.length - 1].children : into;
-      const drawn = markElement(type, marks[i]);
+      const element = markElement(type, marks[i]);
+      const drawn = element && afford(budget, marks[i].type, element) ? element : undefined;
       if (drawn) parent.push(drawn);
       open.push({ mark: marks[i], children: drawn ? (drawn.children as HtmlNode[]) : parent });
     }
@@ -112,7 +156,7 @@ interface Pending {
 }
 
 /** The element of a block of a document, and where its blocks go (`undefined`: it has no blocks, its content is done). */
-const blockElement = (type: TextType, node: KmElementNode, tight: boolean): { element: HtmlElement; blocks?: HtmlNode[]; tight?: boolean } => {
+const blockElement = (type: TextType, node: KmElementNode, tight: boolean, budget: MarkBudget): { element: HtmlElement; blocks?: HtmlNode[]; tight?: boolean } => {
   const attrs = node.attrs;
   const content = node.content ?? [];
   const inline = !content.length || isInline(type, content[0]);
@@ -120,7 +164,7 @@ const blockElement = (type: TextType, node: KmElementNode, tight: boolean): { el
   const filled = (out: HtmlElement, tightItems = false) => {
     const children = (out.children ??= []);
     if (inline) {
-      appendInline(type, content, children);
+      appendInline(type, content, children, budget);
       return { element: out };
     }
     return { element: out, blocks: children, tight: tightItems };
@@ -143,7 +187,7 @@ const blockElement = (type: TextType, node: KmElementNode, tight: boolean): { el
       if (typeof attrs?.checked === 'boolean') item.children = [element('span', { class: 'km-task' }, [attrs.checked ? '\u2611' : '\u2610']), ' '];
       // The paragraph of an item of a tight list is its text, without `<p>`.
       if (tight && content[0]?.type === 'paragraph') {
-        appendInline(type, childrenOf(content[0]), item.children as HtmlNode[]);
+        appendInline(type, childrenOf(content[0]), item.children as HtmlNode[], budget);
         return { element: item, blocks: content.length > 1 ? (item.children as HtmlNode[]) : undefined, tight: false };
       }
       return filled(item);
@@ -160,7 +204,7 @@ const blockElement = (type: TextType, node: KmElementNode, tight: boolean): { el
 };
 
 /** The blocks of a document as elements. */
-export const documentBlocks = (type: TextType, document: KmDocument): HtmlNode[] => {
+export const documentBlocks = (type: TextType, document: KmDocument, budget: MarkBudget): HtmlNode[] => {
   const result: HtmlNode[] = [];
   const stack: Pending[] = [];
   const push = (nodes: readonly KmNode[], into: HtmlNode[], tight: boolean, from = 0) => {
@@ -170,10 +214,10 @@ export const documentBlocks = (type: TextType, document: KmDocument): HtmlNode[]
   while (stack.length) {
     const { node, into, tight } = stack.pop() as Pending;
     if (isInline(type, node)) {
-      appendInline(type, [node], into);
+      appendInline(type, [node], into, budget);
       continue;
     }
-    const made = blockElement(type, node, tight);
+    const made = blockElement(type, node, tight, budget);
     into.push(made.element);
     if (made.blocks) push(node.content ?? [], made.blocks, !!made.tight, node.type === 'listItem' && tight && node.content?.[0]?.type === 'paragraph' ? 1 : 0);
   }
@@ -181,7 +225,7 @@ export const documentBlocks = (type: TextType, document: KmDocument): HtmlNode[]
 };
 
 /** The inline content of a document: that of each of its textblocks, one after the other with a line break between them. */
-export const documentInline = (type: TextType, document: KmDocument): HtmlNode[] => {
+export const documentInline = (type: TextType, document: KmDocument, budget: MarkBudget): HtmlNode[] => {
   const result: HtmlNode[] = [];
   const stack: KmNode[] = [...(document.content ?? [])].reverse();
   while (stack.length) {
@@ -193,7 +237,7 @@ export const documentInline = (type: TextType, document: KmDocument): HtmlNode[]
       continue;
     }
     if (result.length) result.push(element('br'));
-    appendInline(type, content, result);
+    appendInline(type, content, result, budget);
   }
   return result;
 };

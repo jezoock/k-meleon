@@ -5,6 +5,7 @@
 
 import { lineValue } from '../../core/attrs';
 import type { BlockAttrs, BlockType } from '../../core/blocks';
+import { isSize } from '../../core/blocks/html/nodes';
 import type { JsonValue } from '../../core/document';
 import { MAX_URL_LENGTH, isSafeUrl } from '../../core/url';
 
@@ -22,7 +23,8 @@ export type BlockUpload = (file: File, context: BlockUploadContext) => Promise<B
 
 /**
  * The attributes the answer of an upload gives an image of a type, or `undefined` when its URL is refused: not a string,
- * empty, longer than a URL, or not safe (`javascript:`, `data:`, `blob:`… are not). The size, when it is one; the
+ * empty, longer than a URL, or not safe (`javascript:`, `data:`, `blob:`… are not). The size, when it is a positive integer
+ * of at most 100 000, as the static HTML takes it (any other is dropped); the
  * alternative text only where the block has none.
  */
 export const uploadedAttrs = (result: unknown, type: BlockType | undefined, attrs: BlockAttrs): Record<string, JsonValue> | undefined => {
@@ -35,7 +37,7 @@ export const uploadedAttrs = (result: unknown, type: BlockType | undefined, attr
     if (!(name in specs)) continue;
     const size = given?.[name];
     // The size of the former image is not that of this one.
-    set[name] = typeof size === 'number' && Number.isInteger(size) && size > 0 ? size : (specs[name].default as JsonValue);
+    set[name] = isSize(size) ? size : (specs[name].default as JsonValue);
   }
   const alt = lineValue(given?.alt);
   if ('alt' in specs && alt && !attrs.alt) set.alt = alt;

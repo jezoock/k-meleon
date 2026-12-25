@@ -1,14 +1,15 @@
-// How the builder draws the base blocks that are more than a label over their content (docs/adr/0009-base-blocks.md). By type
-// name: a page's own type of one of these names is drawn the same way, so every attribute is read as it may not be. Attributes
-// are shown as text or as checked attributes, never as markup.
+// How the builder draws the base blocks that are more than a label over their content (docs/adr/0009-base-blocks.md). Looked up
+// by type name, for the base types only (renderers.ts). A value is untrusted input: every attribute is read as it may not be,
+// and shown as text or as a checked attribute, never as markup.
 
 import { h } from '@stencil/core';
+import { isSize } from '../../core/blocks/html/nodes';
 import { isSafeUrl } from '../../core/url';
 import type { BlockRenderContext, BlockRenderer } from './renderers';
 import type { LeafBlock } from '../../core/blocks';
 
 const string = (value: unknown): string => (typeof value === 'string' ? value : '');
-const size = (value: unknown): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined);
+const size = (value: unknown): number | undefined => (isSize(value) ? value : undefined);
 
 const action = (key: string, label: string, run: () => void) => (
   <button type="button" class="km-block-builder__action" key={key} data-image-action={key} onClick={run}>
@@ -108,7 +109,10 @@ export const BASE_RENDERERS: Readonly<Record<string, BlockRenderer>> = {
   },
   // As attributes: set as a property, `spellcheck` is left out where the element already reads `false` (Firefox), and the
   // editable text inside would be checked.
-  code: { editorAttributes: { 'attr:spellcheck': 'false', 'attr:autocapitalize': 'off', 'attr:autocorrect': 'off' } },
+  code: {
+    editorAttributes: { 'attr:spellcheck': 'false', 'attr:autocapitalize': 'off', 'attr:autocorrect': 'off' },
+    classes: () => ['--code'],
+  },
   separator: {
     leaf: () => <hr class="km-block-builder__separator" key="separator" />,
   },

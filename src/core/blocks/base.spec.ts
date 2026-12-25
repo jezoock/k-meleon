@@ -1,9 +1,10 @@
 // The base block types: their definitions, and a value of all of them read and written back.
 
 import { describe, expect, it } from 'vitest';
-import { BASE_BLOCK_TYPES, createBlockModel, createBlockTypeRegistry, registerBaseBlockTypes } from '.';
+import { BASE_BLOCK_TYPES, createBlockModel, createBlockTypeRegistry, defineBlockType, heading, registerBaseBlockTypes } from '.';
 import type { Block } from '.';
 import { withBaseBlockTypes } from './base';
+import { isBaseBlockType, markBaseBlockType } from './define';
 
 const model = createBlockModel({ registry: createBlockTypeRegistry(BASE_BLOCK_TYPES) });
 const types = (blocks: readonly Block[]): unknown[] => blocks.map(block => (block.kind === 'container' ? [block.type, types(block.children)] : block.type));
@@ -90,5 +91,23 @@ describe('the base block types', () => {
     registerBaseBlockTypes(registry);
     registerBaseBlockTypes(registry);
     expect(registry.names()).toEqual(view.names());
+  });
+});
+
+describe('the mark of the base types', () => {
+  it('is on each of them, and not on a copy', () => {
+    for (const type of BASE_BLOCK_TYPES) expect(isBaseBlockType(type), type.name).toBe(true);
+    expect(isBaseBlockType(defineBlockType({ ...heading }))).toBe(false);
+    expect(isBaseBlockType(defineBlockType({ name: 'heading', label: 'Banner', text: { defaultType: 'plain' } }))).toBe(false);
+    expect(isBaseBlockType(undefined)).toBe(false);
+  });
+
+  it('is kept by a registry that checks the type again, as it does one of another bundle of the package', () => {
+    // What another copy of base.ts is to this one: a marked object this copy of define.ts did not make.
+    const foreign = markBaseBlockType({ ...heading });
+    const registry = createBlockTypeRegistry([foreign]);
+    expect(registry.get('heading')).not.toBe(foreign);
+    expect(isBaseBlockType(registry.get('heading'))).toBe(true);
+    expect(Object.isFrozen(registry.get('heading'))).toBe(true);
   });
 });

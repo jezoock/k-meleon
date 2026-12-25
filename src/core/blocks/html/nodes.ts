@@ -47,8 +47,8 @@ export const escapeText = (text: string): string => text.replace(/[&<>\r\u0000]/
 // eslint-disable-next-line no-control-regex
 export const escapeAttribute = (value: string): string => value.replace(/[&<>"'\r\u0000]/g, character => ATTRIBUTE_ESCAPES[character]);
 
-/** A positive integer a size attribute may hold. */
-const isSize = (value: unknown): boolean => typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 100_000;
+/** A positive integer a size attribute may hold, at most 100 000. */
+export const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 100_000;
 
 /** The value of an attribute as it may be written, or `undefined` to leave it out. */
 const attributeValue = (name: string, value: unknown): string | undefined => {

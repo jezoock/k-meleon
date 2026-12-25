@@ -42,7 +42,7 @@ export interface EnterPlan {
  */
 const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { block: TextBlock }, offered: Offered): EnterPlan | undefined => {
   const { parent, block } = place;
-  if (!parent || !behaviorOf(parent.type).exits || place.index !== parent.children.length - 1 || !offered(model.defaultBlock)) return undefined;
+  if (!parent || !behaviorOf(model.registry.get(parent.type)).exits || place.index !== parent.children.length - 1 || !offered(model.defaultBlock)) return undefined;
   const around = indexTree(tree).places.get(parent.id);
   const next = createFrom(model, model.defaultBlock, block.textType);
   if (!around || !next) return undefined;
@@ -63,7 +63,7 @@ const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { bloc
 export const enterPlan = (model: BlockModel, tree: BlockTree, id: string, caret: CaretContext, offered: Offered = () => true): EnterPlan | undefined => {
   const place = indexTree(tree).places.get(id);
   if (!place || place.block.kind !== 'text' || !caret.atFreeEnd) return undefined;
-  const behavior = behaviorOf(place.block.type);
+  const behavior = behaviorOf(model.registry.get(place.block.type));
   if (behavior.keepsEnter) return undefined;
   if (caret.empty && !place.block.value.trim()) {
     const exit = exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered);
@@ -94,7 +94,7 @@ export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, ca
   if (!place || place.block.kind !== 'text' || !caret.atFreeStart) return undefined;
   const empty = caret.empty && !place.block.value.trim();
   const { parent } = place;
-  if (empty && parent && behaviorOf(parent.type).exits && parent.children.length === 1 && offered(model.defaultBlock)) {
+  if (empty && parent && behaviorOf(model.registry.get(parent.type)).exits && parent.children.length === 1 && offered(model.defaultBlock)) {
     const block = createFrom(model, model.defaultBlock, place.block.textType);
     const operation: BlockOperation | undefined = block && { op: 'replace', id: parent.id, block };
     if (block && operation && model.apply(tree, operation).ok) return { kind: 'unwrap', operation, block };
@@ -106,7 +106,7 @@ export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, ca
     return model.apply(tree, operation).ok ? { kind: 'delete', operation, previous } : { kind: 'move', previous };
   }
   const sibling = place.index > 0 ? siblingsOf(tree, place.parent)[place.index - 1] : undefined;
-  const ownTypeOnly = !!sibling && (behaviorOf(place.block.type).joinsOwnType || behaviorOf(sibling.type).joinsOwnType);
+  const ownTypeOnly = !!sibling && [place.block, sibling].some(block => behaviorOf(model.registry.get(block.type)).joinsOwnType);
   // A block that joins another goes with its type and its attributes: only one whose attributes say nothing (their defaults).
   if (
     sibling?.kind === 'text' &&

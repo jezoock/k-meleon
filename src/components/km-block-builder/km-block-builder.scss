@@ -296,23 +296,30 @@ km-toolbar.km-block-builder__format {
 
 // The base blocks (base-renderers.tsx). Their attributes are edited in the settings; the buttons of an image are the
 // shortcuts of the ones it needs first.
-.km-block-builder__block[data-type='heading'] {
-  @for $level from 1 through 6 {
-    &.--level-#{$level} > .km-block-builder__body {
-      font-size: var(--km-block-builder-heading-#{$level}-size, list.nth(1.875em 1.5em 1.25em 1.125em 1em 0.875em, $level));
-      font-weight: 600;
-    }
+//
+// The text of a heading and of code is set on their editor: a theme gives every `km-editor` a font and a size (ours:
+// `--km-editor-font-family`, `--km-editor-font-size`), which would win over those of the body around it. The sizes are
+// relative to the size of the editor's text.
+@for $level from 1 through 6 {
+  $size: list.nth(1.875 1.5 1.25 1.125 1 0.875, $level);
+
+  .km-block-builder__block.--level-#{$level} > .km-block-builder__body > km-editor {
+    font-size: var(--km-block-builder-heading-#{$level}-size, calc(var(--km-editor-font-size, 1em) * #{$size}));
+    font-weight: 600;
   }
 }
 
-.km-block-builder__block[data-type='code'] > .km-block-builder__body {
-  font-family: var(--km-block-builder-source-font-family, ui-monospace, monospace);
-  font-size: 0.875em;
+.km-block-builder__block.--code > .km-block-builder__body {
   background: var(--km-block-builder-code-background, transparent);
   border-radius: var(--km-block-builder-block-radius, 0.25rem);
 
-  .km-editor__content {
-    font-family: inherit;
+  > km-editor {
+    font-family: var(--km-block-builder-source-font-family, var(--km-editor-source-font-family, ui-monospace, monospace));
+    font-size: calc(var(--km-editor-font-size, 1em) * 0.875);
+
+    .km-editor__content {
+      font-family: inherit;
+    }
   }
 }
 

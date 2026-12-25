@@ -15,6 +15,7 @@ import type { TextTypeRegistry } from '../../registry';
 import type { TextType } from '../../text-type';
 import { isSafeUrl } from '../../url';
 import { withBaseBlockTypes } from '../base';
+import { isBaseBlockType } from '../define';
 import { lossCollector, parseBlocks, serializeBlock } from '../format';
 import type { LossReport } from '../attrs';
 import { MAX_BLOCKS, MAX_DEPTH, hasOwn } from '../limits';
@@ -23,7 +24,7 @@ import { treeOf } from '../tree';
 import type { Block, BlockAttrs, BlockTree, BlockTypeRegistry, ContainerBlock, TextBlock } from '../types';
 import { classPart, element, writeHtml } from './nodes';
 import type { HtmlElement, HtmlNode } from './nodes';
-import { codeElement, documentBlocks, documentInline, headingLevel, plainLines } from './text';
+import { codeElement, documentBlocks, documentInline, headingLevel, markBudget, plainLines } from './text';
 
 /** The text of a text block, for its renderer: read by its text type when it is asked for. */
 interface StaticText {
@@ -114,7 +115,9 @@ const RENDERERS: Readonly<Record<string, StaticRenderer>> = {
   },
 };
 
-const rendererOf = (name: string): StaticRenderer | undefined => (hasOwn(RENDERERS, name) ? RENDERERS[name] : undefined);
+/** The renderer of a base type; none for a type of the page, even one with a base name, whose attributes it would misread. */
+const rendererOf = (registry: BlockTypeRegistry, name: string): StaticRenderer | undefined =>
+  isBaseBlockType(registry.get(name)) && hasOwn(RENDERERS, name) ? RENDERERS[name] : undefined;
 
 /** The options of `renderBlocksToHtml()`. */
 export interface RenderBlocksOptions {
@@ -138,7 +141,8 @@ export interface BlocksHtml {
   html: string;
   /**
    * What was not written as it is: blocks that could not be drawn (`kind: 'block'`, `fallback: 'text'` when written as
-   * text) and attributes of a value dropped as it was read. Names come from the value: escape them where they are shown.
+   * text), links left out of a text they were cut into many pieces of (`kind: 'mark'`) and attributes of a value dropped as
+   * it was read. Names come from the value: escape them where they are shown.
    */
   losses: ContentLoss[];
 }
@@ -172,6 +176,7 @@ const loadTextTypes = async (names: ReadonlySet<string>, source: RenderBlocksOpt
 
 /** What the walk shares. */
 interface Rendering {
+  registry: BlockTypeRegistry;
   types: Map<string, TextType>;
   unknown: 'omit' | 'text';
   report: LossReport;
@@ -207,20 +212,22 @@ const readText = (rendering: Rendering, block: TextBlock): StaticText | undefine
     // A source the syntax cannot take (nested past what it reads): the block is not drawn.
     return undefined;
   }
+  // One budget for each way the text is asked for.
+  const budget = () => markBudget(value.length, mark => rendering.report('mark', mark));
   return {
     blocks: () => {
-      const blocks = documentBlocks(type, document);
+      const blocks = documentBlocks(type, document, budget());
       // An empty text: one empty paragraph.
       return blocks.every(node => isElement(node, 'p') && !node.children?.length) ? [] : blocks;
     },
-    inline: () => documentInline(type, document),
+    inline: () => documentInline(type, document, budget()),
   };
 };
 
 /** A block that is not a container. */
 const renderSingle = (rendering: Rendering, block: Exclude<Block, ContainerBlock>): HtmlNode[] => {
   if (block.kind === 'opaque') return notDrawn(rendering, block, () => String(block.source));
-  const renderer = rendererOf(block.type);
+  const renderer = rendererOf(rendering.registry, block.type);
   const attrs = block.attrs ?? {};
   if (block.kind === 'leaf') return renderer?.leaf ? renderer.leaf(attrs) : notDrawn(rendering, block, () => rendering.serialize(block));
   if (renderer?.source) return renderer.source(attrs, String(block.value));
@@ -232,8 +239,8 @@ const renderSingle = (rendering: Rendering, block: Exclude<Block, ContainerBlock
   return content.length ? [element('div', { class: `km-block-${classPart(block.type)}` }, content)] : [];
 };
 
-const renderContainer = (block: ContainerBlock, children: HtmlNode[][]): HtmlNode[] => {
-  const renderer = rendererOf(block.type);
+const renderContainer = (rendering: Rendering, block: ContainerBlock, children: HtmlNode[][]): HtmlNode[] => {
+  const renderer = rendererOf(rendering.registry, block.type);
   if (renderer?.container) return renderer.container(block.attrs ?? {}, children);
   const content = flat(children);
   return content.length ? [element('div', { class: `km-block-${classPart(block.type)}` }, content)] : [];
@@ -260,7 +267,7 @@ const renderBlock = (rendering: Rendering, top: Block, budget: { blocks: number 
       continue;
     }
     stack.pop();
-    const nodes = renderContainer(frame.block, frame.children);
+    const nodes = renderContainer(rendering, frame.block, frame.children);
     if (stack.length) stack[stack.length - 1].children.push(nodes);
     else result = nodes;
   }
@@ -268,12 +275,12 @@ const renderBlock = (rendering: Rendering, top: Block, budget: { blocks: number 
 };
 
 /** The names of the text types the text blocks of a tree need. */
-const textTypesOf = (blocks: readonly Block[]): Set<string> => {
+const textTypesOf = (registry: BlockTypeRegistry, blocks: readonly Block[]): Set<string> => {
   const names = new Set<string>();
   const stack: Block[] = [...blocks].reverse();
   for (let count = 0; stack.length && count < MAX_BLOCKS; count++) {
     const block = stack.pop() as Block;
-    if (block.kind === 'text' && block.textType !== 'plain' && !rendererOf(block.type)?.source) names.add(block.textType);
+    if (block.kind === 'text' && block.textType !== 'plain' && !rendererOf(registry, block.type)?.source) names.add(block.textType);
     if (block.kind === 'container') for (let i = block.children.length - 1; i >= 0; i--) stack.push(block.children[i]);
   }
   return names;
@@ -294,7 +301,8 @@ export const renderBlocksToHtml = async (content: string | BlockTree, options: R
   else if (typeof content === 'object' && content !== null && Array.isArray(content.blocks)) tree = content;
   else throw new TypeError('renderBlocksToHtml() takes a value (a string) or a tree of blocks.');
   const rendering: Rendering = {
-    types: await loadTextTypes(textTypesOf(tree.blocks), options.textTypes),
+    registry,
+    types: await loadTextTypes(textTypesOf(registry, tree.blocks), options.textTypes),
     unknown: options.unknown === 'text' ? 'text' : 'omit',
     report,
     serialize: block => serializeBlock(registry, block),

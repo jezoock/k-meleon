@@ -138,6 +138,20 @@ export const blockTypeProblems = (spec: unknown): BlockTypeIssue[] => {
   return issues;
 };
 
+/**
+ * The mark of the base block types (base.ts). What k-meleon does for one of them by name (its rendering, its keys, its static
+ * HTML, its columns, its image upload) is for a type with this mark only: a type of the page under the same name has other
+ * attributes and other content. A symbol of the global registry, since each bundle of the package holds a copy of the base
+ * types; a property and not enumerable, so that a copy of a base type (`{ ...image, label }`) does not have it.
+ */
+const BASE_BLOCK = Symbol.for('k-meleon.base-block.v1');
+
+/** Whether a block type is a base one, of this bundle or of another. */
+export const isBaseBlockType = (type: object | undefined): boolean => !!type && (type as { [BASE_BLOCK]?: unknown })[BASE_BLOCK] === true;
+
+/** Marks an object as a base block type, and gives it back. */
+export const markBaseBlockType = <T extends object>(type: T): T => Object.defineProperty(type, BASE_BLOCK, { value: true });
+
 /** The block types `defineBlockType()` made: checked and frozen, the registry does not check them again. */
 const defined = new WeakSet<object>();
 
@@ -166,7 +180,8 @@ export const assertBlockType = (spec: unknown): void => {
  */
 export const defineBlockType = <const T extends BlockTypeSpec>(spec: T): T & BlockType => {
   assertBlockType(spec);
-  const type = freeze(spec);
+  // A base type checked again (another bundle's, by the registry of this one) keeps its mark.
+  const type = isBaseBlockType(spec) ? Object.freeze(markBaseBlockType({ ...freeze(spec) })) : freeze(spec);
   defined.add(type);
   return type;
 };

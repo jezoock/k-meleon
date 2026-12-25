@@ -288,3 +288,82 @@ describe('renderBlocksToHtml(): hostile values', () => {
     );
   }, 60_000);
 });
+
+describe('renderBlocksToHtml(): the size of the output', () => {
+  // A long address and title, and neighbours that differ in their other marks: one `<a>` around them all, not one each.
+  const href = `https://example.com/${'a'.repeat(8000)}`;
+  const title = 't'.repeat(8000);
+  // Markdown reads a shorter title only.
+  const short = 't'.repeat(500);
+  const sources: [string, (count: number) => string][] = [
+    ['markdown', count => `[${'**a**b'.repeat(count)}](${href} "${short}")`],
+    ['html', count => `<a href="${href}" title="${title}">${'<b>a</b><i>b</i>'.repeat(count)}</a>`],
+    ['html', count => `<p><a href="${href}" title="${title}">${'a<br>'.repeat(count)}</a></p>`],
+  ];
+
+  it('stays in proportion to the input for a long link over mixed marks', async () => {
+    for (const [textType, source] of sources) {
+      const value = p(source(2000), { textType });
+      const out = await html(value);
+      expect(out.match(/<a /g), source(1).slice(0, 40)).toHaveLength(1);
+      expect(out.length, source(1).slice(0, 40)).toBeLessThan(value.length * 4);
+    }
+  });
+
+  // Inline code takes no other mark: a link around pieces of code is as many links, each with the whole address.
+  it('leaves links out past a bound when inline code cuts one into many', async () => {
+    for (const [textType, source] of [
+      ['markdown', `[${'a`b`'.repeat(2000)}](${href} "${short}")`],
+      ['html', `<a href="${href}">${'a<code>b</code>'.repeat(2000)}</a>`],
+    ]) {
+      const value = p(source, { textType });
+      const { html: out, losses } = await render(value);
+      const links = out.match(/<a /g)?.length ?? 0;
+      expect(links).toBeGreaterThan(1);
+      expect(out.length).toBeLessThan(value.length * 16);
+      expect(losses).toEqual([{ kind: 'mark', name: 'link', count: 2000 - links }]);
+      expect(out.match(/<code>b<\/code>/g)).toHaveLength(2000);
+    }
+    // A link cut in a few pieces, as a text has, keeps them all.
+    expect(await render(p('[a `b` c](/x)', { textType: 'markdown' }))).toEqual({ html: '<p><a href="/x">a </a><code>b</code><a href="/x"> c</a></p>', losses: [] });
+  });
+
+  it('keeps every mark inside the link', async () => {
+    expect(await html(p('**a [b](/x) c**', { textType: 'markdown' }))).toBe('<p><strong>a </strong><a href="/x"><strong>b</strong></a><strong> c</strong></p>');
+    expect(await html(p('[**a**b](/x)', { textType: 'markdown' }))).toBe('<p><a href="/x"><strong>a</strong>b</a></p>');
+  });
+});
+
+describe('renderBlocksToHtml(): a type of the page under the name of a base one', () => {
+  const own = createBlockTypeRegistry([
+    defineBlockType({ name: 'image', label: 'Media', attrs: { url: { type: 'string', format: 'url', default: '' } } }),
+    defineBlockType({ name: 'columns', label: 'Table', container: { types: ['column'] } }),
+    defineBlockType({ name: 'column', label: 'Cell', parents: ['columns'], text: { defaultType: 'plain' } }),
+    defineBlockType({ name: 'code', label: 'Embed', text: { defaultType: 'markdown' } }),
+    defineBlockType({ name: 'heading', label: 'Banner', text: { defaultType: 'plain' } }),
+  ]);
+  const render = (value: string) => renderBlocksToHtml(value, { registry: own, textTypes });
+
+  it('is written as any type of the page: its text or its blocks, a leaf reported', async () => {
+    const value = [
+      leaf('image', { url: 'https://example.com/a.png' }),
+      wrap('columns', wrap('column', 'a')),
+      wrap('code', '**b**', { textType: 'markdown' }),
+      wrap('heading', 'c'),
+    ].join('\n');
+    const { html: out, losses } = await render(value);
+    expect(out).toBe(
+      [
+        '<div class="km-block-columns"><div class="km-block-column"><p class="km-text-plain">a</p></div></div>',
+        '<div class="km-block-code"><p><strong>b</strong></p></div>',
+        '<div class="km-block-heading"><p class="km-text-plain">c</p></div>',
+      ].join('\n'),
+    );
+    expect(losses).toEqual([{ kind: 'block', name: 'image', count: 1 }]);
+  });
+
+  it('a copy of a base type is a type of the page', async () => {
+    const registry = createBlockTypeRegistry([defineBlockType({ ...BASE_BLOCK_TYPES[0], label: 'Text' })]);
+    expect((await renderBlocksToHtml(p('a'), { registry })).html).toBe('<div class="km-block-paragraph"><p class="km-text-plain">a</p></div>');
+  });
+});

@@ -8,6 +8,7 @@
 
 import type { VNode } from '@stencil/core';
 import type { Block, BlockType, ContainerBlock, LeafBlock } from '../../core/blocks';
+import { isBaseBlockType } from '../../core/blocks/define';
 import { BASE_RENDERERS } from './base-renderers';
 import type { UploadState } from './upload';
 
@@ -74,6 +75,9 @@ export const setBlockRenderer = (name: string, renderer: BlockRenderer | undefin
   else renderers.delete(name);
 };
 
-/** How the blocks of a type are drawn: what was set, else how a base block of the name is; `undefined` for the defaults. */
-export const blockRenderer = (name: string): BlockRenderer | undefined =>
-  renderers.get(name) ?? (Object.prototype.hasOwnProperty.call(BASE_RENDERERS, name) ? BASE_RENDERERS[name] : undefined);
+/**
+ * How the blocks of a type are drawn: what was set for its name, else how the base block is, for a base type only (a type of
+ * the page under a base name is drawn as any other of its own); `undefined` for the defaults.
+ */
+export const blockRenderer = (name: string, type: BlockType | undefined): BlockRenderer | undefined =>
+  renderers.get(name) ?? (isBaseBlockType(type) && Object.prototype.hasOwnProperty.call(BASE_RENDERERS, name) ? BASE_RENDERERS[name] : undefined);
