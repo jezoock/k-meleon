@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [0.4.0] - 2026-12-25
 
-The block builder. `<km-block-builder>` edits a page of typed blocks: headings, lists, quotes, code, separators, columns, images and blocks a host defines. Every text block is a `<km-editor>` of its own text type. Its value is still a string, the text of each block between comment delimiters, and it stays the string it was set to until the first edit. The block model behind it is published, framework-free, as `k-meleon/blocks`, with a static HTML rendering that is safe by construction. k-meleon now uses dot-stash 0.6.0.
+The block builder. `<km-block-builder>` edits a page of typed blocks: headings, lists, quotes, code, separators, columns, images and blocks a host defines. Every text block is a `<km-editor>` of its own text type. Its value is still a string, the text of each block between comment delimiters, and it stays the string it was set to until the first edit. The block model behind it is published, framework-free, as `k-meleon/blocks`, with a static HTML rendering that is safe by construction. k-meleon now uses dot-stash 0.6.0. In `<km-editor>`, the selected text is a value too, which an application can read, and replace later.
 
 ### Added
 
@@ -50,6 +50,8 @@ The block builder. `<km-block-builder>` edits a page of typed blocks: headings, 
   - types registered late appear in open builders;
   - the guide [docs/guides/block-types.md](docs/guides/block-types.md) and the example [examples/blocks/callout.ts](examples/blocks/callout.ts).
 
+- `getSelectedValue()` and `replaceSelection(value, { selection, select })` on `<km-editor>`: the selected text in the syntax of the text type, and a value in its place, as one undo step, at once or later: the text that was read is found where the edits took it, or the answer is `false` and nothing changes ([Integrating k-meleon](docs/integration.md#the-selected-text), [ADR 0002](docs/adr/0002-document-model-and-value.md)).
+- `keepSelection` in the options of `setValue()` and `setDocument()`: the caret stays at the same place of the text.
 - `infoRest` on `fence` rules of the declarative syntax: the info string split in two attributes, its first word (`info`) and the rest (KM-37, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 - `format: 'line'` on attributes: one line of at most 1,024 characters, without control characters (KM-37, [ADR 0003](docs/adr/0003-text-type-contract.md) amendments).
 
@@ -63,6 +65,7 @@ The block builder. `<km-block-builder>` edits a page of typed blocks: headings, 
 
 ### Fixed
 
+- Markdown lists nested with tabs (`- a`, then a tab and `- b`) are read as lists, as in CommonMark, and so is all the content of an item that is indented with tabs. It was read as text or as a code block after the list, and written so once the value was edited.
 - Markdown keeps the whole info string of a code fence when a value is edited (` ```js title="a" `, `~~~ {.haskell}`, non-ASCII text); the language stays one token. It writes a `~~~` fence when the info string holds a backtick (KM-37).
 - A link or image whose URL has up to 8,192 characters is read and written in Markdown and in the template rules of the declarative syntax (the BBCode example's `[url=…]`), counted on the URL and not on how it is written (escapes, non-ASCII characters). A link of more than 4,096 characters was read as text, and one that a document held (from `setDocument()`, a paste, a command or another type) was dropped from `value` while the editor showed it. A longer URL is no link, and its text is kept, as in RTF, which uses the same limit, now `MAX_URL_LENGTH` of the core. Reading stays linear: a template value is found once per place, many images that share a destination no longer each read it, and what goes past 4,096 characters has a budget per source. A template value longer than its bound, at the end of a template too, is read as text, never cut to a shorter value (KM-38, [ADR 0004](docs/adr/0004-declarative-syntax.md) amendments).
 

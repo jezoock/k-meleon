@@ -351,6 +351,19 @@ Type: `Promise<KmDocument>`
 
 
 
+### `getSelectedValue() => Promise<SelectedValue>`
+
+What is selected, in the syntax of the text type, or, in the source view, the source that is selected: `value`, `empty` (a
+caret) and `id`, for `replaceSelection()`. A part of a line (a paragraph, a heading, a list item) is its text without the mark
+of its block (`**bold** text`, no `# `, no `- `); several blocks are blocks (`- one`, `- two`). The spaces at the ends that the
+syntax cannot hold are left out, and stay in the document when the text is replaced. RTF gives a whole RTF document.
+
+#### Returns
+
+Type: `Promise<SelectedValue>`
+
+
+
 ### `getToolbar() => Promise<ToolbarSpec>`
 
 The toolbar of the active text type, as data: its items, commands, labels and key bindings (what `<km-toolbar>` draws).
@@ -411,6 +424,32 @@ Type: `Promise<PrintPreview>`
 ### `redo() => Promise<boolean>`
 
 Redoes the last undone change; `false` when there is none.
+
+#### Returns
+
+Type: `Promise<boolean>`
+
+
+
+### `replaceSelection(value: string, options?: ReplaceSelectionOptions) => Promise<boolean>`
+
+Replaces the selection with a value in the syntax of the text type, read as `setValue()` reads it (the source as it is in the
+source view and in a code block). One line of text goes in the line, several blocks as blocks, an empty value deletes. It is
+one undo step, as the user would do it: it emits `kmInput` (then `kmChange` by the usual rules), and code can do it in a
+`readonly` or `disabled` editor, as `exec()`. The editor does not take the focus.
+
+- **`selection`**: what `getSelectedValue()` gave, to replace that text later, whatever the user did meanwhile: it is found
+  where the edits around it took it. `false`, changing nothing, when it is no longer there as it was read (edited, deleted,
+  replaced, a new value, another type), or not in this view (read in the other one).
+- **`select`**: what was put in is selected. Otherwise the caret goes after it when the selection was that text, else the
+  selection of the user stays where it is. The view scrolls to a selection that moved in the focused editor only, as for `exec()`.
+
+#### Parameters
+
+| Name      | Type                      | Description |
+| --------- | ------------------------- | ----------- |
+| `value`   | `string`                  |             |
+| `options` | `ReplaceSelectionOptions` |             |
 
 #### Returns
 
@@ -485,7 +524,8 @@ Type: `Promise<void>`
 ### `setValue(value: string, options?: SetContentOptions) => Promise<void>`
 
 Replaces the content with a value in the syntax of the text type. By default it emits nothing and starts the undo
-history again; `{ emit: true }` emits `kmInput`, `{ addToHistory: true }` makes it one undo step.
+history again; `{ emit: true }` emits `kmInput`, `{ addToHistory: true }` makes it one undo step, `{ keepSelection: true }`
+keeps the caret at the same place of the text.
 
 #### Parameters
 

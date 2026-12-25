@@ -1,6 +1,6 @@
 # 0010. Block types written outside k-meleon
 
-- Status: Accepted (experimental until KM-35)
+- Status: Accepted
 - Date: 2026-12-25
 - Task: KM-34 (V3)
 

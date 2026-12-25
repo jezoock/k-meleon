@@ -1,6 +1,6 @@
 # km-block-builder
 
-A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and other text blocks, each edited by its own `<km-editor>`, the [base blocks](#the-base-blocks) (headings, lists, quotes, code, images, separators, columns) and the blocks of the block types the page registers. The user adds, reorders, nests, duplicates, transforms and deletes them. The value is a string with each block between comment delimiters: [The block format](../../../docs/blocks.md). The decisions are in [ADR 0007](../../../docs/adr/0007-block-model.md) (the model) and [ADR 0008](../../../docs/adr/0008-block-builder.md) (the component) and [ADR 0009](../../../docs/adr/0009-base-blocks.md) (the base blocks). Experimental until KM-35.
+A page as a list of blocks, in the manner of WordPress Gutenberg: paragraphs and other text blocks, each edited by its own `<km-editor>`, the [base blocks](#the-base-blocks) (headings, lists, quotes, code, images, separators, columns) and the blocks of the block types the page registers. The user adds, reorders, nests, duplicates, transforms and deletes them. The value is a string with each block between comment delimiters: [The block format](../../../docs/blocks.md). The decisions are in [ADR 0007](../../../docs/adr/0007-block-model.md) (the model) and [ADR 0008](../../../docs/adr/0008-block-builder.md) (the component) and [ADR 0009](../../../docs/adr/0009-base-blocks.md) (the base blocks).
 
 ## Usage
 

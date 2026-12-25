@@ -35,7 +35,7 @@ Node.js 22 or later is needed to build, not to use the archive (the Angular exam
 - **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`, `km-block-builder`, and `ds-sortable`, which the builder uses) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain`, `markdown`, [`html`](types/html.md), [`rtf`](types/rtf.md) and `screenplay`.
 - **The standalone custom elements** (`k-meleon/components/<tag>.js`) are one module per tag, each with a `defineCustomElement()`; nothing is defined by importing them. The bundler of the application bundles them, so only the components used end up in the build. They import the Stencil runtime (`@stencil/core`) instead of bundling it. They do **not** run the global script, so the built-in types are **not** pre-registered: the application registers what it uses (`plain` is always there), and the bundler includes only those. `defineCustomElement()` of `km-editor` also defines `km-toolbar`, which it renders for its `toolbar` property; the examples define both, which does no harm. `k-meleon/components` (no tag) re-exports the core and the Stencil helpers, and defines nothing.
 - **The core**, `import { registerTextType } from 'k-meleon'`, is the same in both: the registry of text types lives on `globalThis`, so a type registered from `k-meleon` reaches the editors of the lazy build and of the standalone components alike.
-- **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node, and writes their static HTML; it imports nothing. See [The block format](blocks.md); it is experimental until KM-35.
+- **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node, and writes their static HTML; it imports nothing. See [The block format](blocks.md).
 - **Types for TypeScript**: `HTMLKmEditorElement`, `HTMLKmToolbarElement` and `HTMLKmBlockBuilderElement` are global once one of the entry points is imported; `Components`, `JSX` and the detail types (`ValueChangeDetail`, `EditorProperties`, `EditorEventMap`…) are exported by `k-meleon`.
 
 The editing engine, ProseMirror, is bundled in the components: an application that also uses ProseMirror gets a second copy of it.
@@ -99,7 +99,7 @@ All the examples submit this way, in each framework, so the form needs no state 
 
 ## The block builder
 
-`<km-block-builder>` (V3, experimental until KM-35) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). It brings the base blocks (`paragraph`, `heading`, `list`, `quote`, `code`, `image`, `separator`, `columns`); `allowedBlocks` (`allowed-blocks`) bounds those it offers. A page registers its own block types with `registerBlockType()` before setting a value ([Writing a block type](guides/block-types.md)).
+`<km-block-builder>` (V3) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). It brings the base blocks (`paragraph`, `heading`, `list`, `quote`, `code`, `image`, `separator`, `columns`); `allowedBlocks` (`allowed-blocks`) bounds those it offers. A page registers its own block types with `registerBlockType()` before setting a value ([Writing a block type](guides/block-types.md)).
 
 ```js
 import { registerBlockType } from 'k-meleon/blocks';
@@ -137,6 +137,30 @@ The value is the `value` property (also an attribute, for strings). Each change 
 | React 19   | `value={text}`        | `onkmInput={e => setText(e.detail.value)}`                | Lower-case `on`, then the exact event name           |
 | Vue 3      | `:value="text"`       | `@kmInput="text = $event.detail.value"`                   | `isCustomElement` for `km-` tags; no `v-model`       |
 | Angular    | `[value]="text()"`    | `(kmInput)="onInput($event)"`                             | `CUSTOM_ELEMENTS_SCHEMA`; the event is typed `Event` |
+
+### The selected text
+
+`getSelectedValue()` gives what is selected in the syntax of the text type, and `replaceSelection()` puts a value in its place, as one undo step. Between the two the application can take its time, to translate or correct the text: the user may type, click elsewhere, or move the caret.
+
+```js
+button.addEventListener('click', async () => {
+  const selection = await editor.getSelectedValue(); // { value: '**bold** text', empty: false, id: '…' }
+  if (selection.empty) return;
+  const proposal = await translate(selection.value); // takes a while
+  if (!(await confirm(proposal))) return;
+  // The same text, wherever the edits around it took it.
+  const done = await editor.replaceSelection(proposal, { selection, select: true });
+  if (!done) notify('The text has changed: select it again.');
+});
+```
+
+- **What is read**: a part of a paragraph, a heading or a list item is its text without `# ` or `- `; several blocks are blocks. In a code block and in the source view, it is the raw text. Spaces at the ends of the selection that the syntax cannot hold are left out, and stay in the document.
+- **`false`** means that nothing changed: the text is no longer there as it was read (edited, deleted, already replaced, a new `value` or type), the editor shows its other view, or the value cannot go there. The editor never replaces another text. Without `selection`, it replaces the current selection.
+- **`select: true`** selects what was put in, for a look at before and after (`undo()` goes back). Otherwise the caret goes after it if that text was still selected, else the selection of the user stays.
+- It emits `kmInput` as a command does, does not take the focus, and works from code in a `readonly` or `disabled` editor: check them if the user should not edit. An empty string deletes.
+- `selection` is plain data: it can be stored in a state or sent, and only its `id` is needed.
+
+To change the whole text and leave the caret where it is (a formatter), use `setValue(value, { keepSelection: true, addToHistory: true, emit: true })`.
 
 ### React 19
 

@@ -1,6 +1,6 @@
 # 0008. The block builder component
 
-- Status: Accepted (experimental until KM-35); "Renderers" and open question 1 are settled by [0010](0010-custom-block-types.md)
+- Status: Accepted; "Renderers" and open question 1 are settled by [0010](0010-custom-block-types.md)
 - Date: 2026-12-24
 - Task: KM-32 and KM-32b (V3)
 

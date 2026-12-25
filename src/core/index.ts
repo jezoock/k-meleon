@@ -53,6 +53,8 @@ export type {
   PromptDetail,
   PromptFieldDetail,
   PrintPreview,
+  ReplaceSelectionOptions,
+  SelectedValue,
   SelectionChangeDetail,
   SetContentOptions,
   ToolbarSpec,

@@ -439,4 +439,20 @@ export const cases: Case[] = [
   c('Reference links', 'a shortcut reference', '[foo]\n\n[foo]: /url'),
   c('Tables', 'a table', '| a | b |\n| - | - |\n| 1 | 2 |'),
   c('Task lists', 'a task list', '- [ ] a\n- [x] b'),
+
+  // Tabs (the examples of the section where the tab continues a list item), and lists nested with them
+  c('Tabs', 'a paragraph of an item after a tab', '  - foo\n\n\tbar'),
+  c('Tabs', 'a code block of an item after two tabs', '- foo\n\n\t\tbar'),
+  c('Tabs', 'an item nested with a tab and a space', ' - foo\n   - bar\n\t - baz'),
+  c('Tabs', 'a list nested with a tab', '- a\n\t- b\n- c'),
+  c('Tabs', 'lists nested with tabs', '- a\n\t- b\n\t\t- c\n\t\t\t- d\n\t- e'),
+  c('Tabs', 'an ordered list nested with tabs', '1. a\n\t1. b\n\t\t- c\n2. d'),
+  c('Tabs', 'a wide marker', '10. a\n\t- b\n\n\t  c'),
+  c('Tabs', 'tabs under spaces', '- a\n  - b\n\t- c'),
+  c('Tabs', 'blank lines between nested items', '- a\n\n\t- b\n\n\t- c\n\n- d'),
+  c('Tabs', 'a line with only a tab in an item', '- a\n\t\n\tb'),
+  c('Tabs', 'a heading and a quote in an item', '- a\n\t# b\n\t> c\n\t> d'),
+  c('Tabs', 'a fence in an item', '- a\n\n\t```js\n\tb\n\t```\n- c'),
+  c('Tabs', 'a list in a quote, nested with a tab', '> - a\n> \t- b'),
+  c('Tabs', 'a tab before text that is in no item', 'a\n\t- b'),
 ];
