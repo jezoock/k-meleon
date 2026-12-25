@@ -12,8 +12,8 @@
     "noUnusedParameters": true,
     "jsx": "react",
     "jsxFactory": "h",
-    "paths": { "k-meleon": ["./src/index.ts"] }
+    "paths": { "k-meleon": ["./src/index.ts"], "k-meleon/blocks": ["./src/core/blocks/index.ts"] }
   },
-  "include": ["src", "test", "scss", "examples/text-types"],
+  "include": ["src", "test", "scss", "examples/text-types", "examples/blocks"],
   "exclude": ["node_modules"]
 }

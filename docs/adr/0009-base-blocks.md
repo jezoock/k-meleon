@@ -1,6 +1,6 @@
 # 0009. The base blocks and their static HTML
 
-- Status: Accepted (experimental until KM-35)
+- Status: Accepted (experimental until KM-35); open question 2 is settled by [0010](0010-custom-block-types.md), which amends "Keys"
 - Date: 2026-12-24
 - Task: KM-33 (V3)
 

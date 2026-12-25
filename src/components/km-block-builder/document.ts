@@ -7,6 +7,8 @@
 import type { ContentLoss } from '../../core';
 import { emptyTree } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, OperationResult } from '../../core/blocks';
+import { hasRevivable, keepIds } from '../../core/blocks/revive';
+import { treeOf } from '../../core/blocks/tree';
 import type { CaretSelection } from '../../engine';
 import { indexTree } from './structure';
 
@@ -117,6 +119,8 @@ export class BlockDocument {
   readonly future: HistoryEntry[] = [];
   /** The last change is closed: the next one does not merge into it (an undo or a redo was made). */
   private sealed = false;
+  /** What reading the value lost, not to be told again when it is read again. */
+  private losses: readonly ContentLoss[] = [];
 
   constructor(readonly model: BlockModel) {}
 
@@ -145,6 +149,7 @@ export class BlockDocument {
     const { tree, losses } = this.model.parse(value);
     this.tree = this.read = tree;
     this.raw = value;
+    this.losses = losses;
     this.clearHistory();
     return losses;
   }
@@ -155,8 +160,27 @@ export class BlockDocument {
     if (!result.ok) return { ok: false, error: result.error };
     this.tree = result.tree;
     this.raw = undefined;
+    this.losses = [];
     this.clearHistory();
     return { ok: true, losses: result.losses };
+  }
+
+  /**
+   * Reads the value again when it has blocks of types registered since, keeping it as it is, and the ids of the blocks:
+   * only while there is nothing to undo or redo, since the history holds trees read without those types. What could not be
+   * kept, and was not told before; `undefined` when nothing changed.
+   */
+  revive(): ContentLoss[] | undefined {
+    if (this.canUndo || this.canRedo || !hasRevivable(this.model.registry, this.tree)) return undefined;
+    const value = this.value;
+    const { tree, losses } = this.model.parse(value);
+    const blocks = keepIds(this.tree.blocks, tree.blocks);
+    if (blocks === this.tree.blocks) return undefined;
+    this.tree = this.read = treeOf(blocks);
+    this.raw = value;
+    const told = this.losses;
+    this.losses = losses;
+    return losses.filter(loss => !told.some(old => old.kind === loss.kind && old.name === loss.name && old.count >= loss.count));
   }
 
   /** The JSON form of the tree. */

@@ -83,12 +83,13 @@ describe('allowed blocks', () => {
     expect(applied(last, enter(model, last, at(last, 0, 1).id, emptyEnd, offered)!.operation)).toBe(`${wrap('list', item('a'))}\n${wrap('heading', '')}`);
   });
 
-  it('with no text type offered, Enter makes nothing: never a line end in a heading, no more items at the end of a list', () => {
+  it('with no text type offered, Enter makes no block of one: never a line end in a heading; a list that cannot be left takes an item', () => {
     for (const allowed of [[], ['image']]) {
       const offered = offeredTypes(model, allowed);
       const tree = read(`${wrap('heading', 'T')}\n${wrap('list', item('a'), item(''))}\n${p('q')}`);
       expect(enterPlan(model, tree, at(tree, 0).id, end, offered)).toBe('nothing');
-      expect(enterPlan(model, tree, at(tree, 1, 1).id, emptyEnd, offered)).toBe('nothing');
+      // Nothing may follow the list: its empty last item is followed as any item (ADR 0010, "Keys and focus").
+      expect(enter(model, tree, at(tree, 1, 1).id, emptyEnd, offered)?.block.type).toBe('list-item');
       // The text of a paragraph may hold a line end: Enter is the editor's.
       expect(enterPlan(model, tree, at(tree, 2).id, end, offered)).toBeUndefined();
     }

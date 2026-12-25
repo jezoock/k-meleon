@@ -16,6 +16,10 @@ The guide is [docs/integration.md](../docs/integration.md).
 
 [`text-types/`](text-types) is not an application: it holds two text types written with `defineTextType()`, [BBCode](text-types/bbcode.ts) and [a wiki syntax](text-types/wiki.ts), with their tests (`npm test`). The [guide](../docs/guides/custom-text-types.md) explains them, and the playground of the website offers both.
 
+## Block types
+
+[`blocks/`](blocks) holds a block type of the page, [a callout](blocks/callout.ts) with its [stylesheet](blocks/callout.css) and tests, which the block builder page of the website uses. The [guide](../docs/guides/block-types.md) explains it.
+
 ## Run them
 
 Every example depends on k-meleon through the archive of `npm pack` (`file:../.pack/k-meleon.tgz`), not through source paths, as an application will install a release. From the root of the repository:

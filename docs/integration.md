@@ -99,12 +99,12 @@ All the examples submit this way, in each framework, so the form needs no state 
 
 ## The block builder
 
-`<km-block-builder>` (V3, experimental until KM-35) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). It brings the base blocks (`paragraph`, `heading`, `list`, `quote`, `code`, `image`, `separator`, `columns`); `allowedBlocks` (`allowed-blocks`) bounds those it offers. A page registers its own block types in the registry of the page before setting a value.
+`<km-block-builder>` (V3, experimental until KM-35) edits a page of blocks; its `value` is a string ([The block format](blocks.md)), and it is a form field as `<km-editor>` is (`name`, `required`, `readonly`, `disabled`, reset), with the same events (`kmInput`, `kmChange`, `kmFocus`, `kmBlur`, `kmError`, `kmPrompt`). It brings the base blocks (`paragraph`, `heading`, `list`, `quote`, `code`, `image`, `separator`, `columns`); `allowedBlocks` (`allowed-blocks`) bounds those it offers. A page registers its own block types with `registerBlockType()` before setting a value ([Writing a block type](guides/block-types.md)).
 
 ```js
-import { defineBlockType, getBlockTypeRegistry } from 'k-meleon/blocks';
+import { registerBlockType } from 'k-meleon/blocks';
 
-getBlockTypeRegistry().register(defineBlockType({ name: 'acme/note', label: 'Note', text: { defaultType: 'plain' } }));
+registerBlockType({ name: 'acme/note', label: 'Note', text: { defaultType: 'plain' } });
 builder.value = stored; // given back verbatim until the user changes something
 builder.addEventListener('kmInput', event => save(event.detail.value));
 ```

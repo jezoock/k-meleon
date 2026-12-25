@@ -12,6 +12,8 @@ Each record states one decision: its context, the decision, its consequences and
 | [0006](0006-plugins-and-entities.md)       | Editor plugins and linked entities                                  | Accepted (experimental parts: KM-40) |
 | [0007](0007-block-model.md)                | The block model of the block builder                                | Accepted (experimental until KM-35)  |
 | [0008](0008-block-builder.md)              | The block builder component: lists, focus and renderers             | Accepted (experimental until KM-35)  |
+| [0009](0009-base-blocks.md)                | The base blocks and their static HTML                               | Accepted (experimental until KM-35)  |
+| [0010](0010-custom-block-types.md)         | Block types written outside k-meleon                                | Accepted (experimental until KM-35)  |
 
 ## The decisions of the roadmap
 

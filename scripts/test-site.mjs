@@ -161,7 +161,7 @@ describe('website', () => {
 
   it('the block builder page draws its blocks, follows a move of the toolbar and the controls, and logs no error', async () => {
     const { page, problems, close } = await open('blocks/');
-    await page.waitForFunction(() => document.querySelectorAll('#builder km-editor .km-editor__content').length === 9);
+    await page.waitForFunction(() => document.querySelectorAll('#builder km-editor .km-editor__content').length === 10);
     // Every base block, the static HTML of the value, and the unknown block shown as text.
     for (const type of ['heading', 'list', 'quote', 'code', 'image', 'separator', 'columns']) {
       assert.equal(await page.locator(`#builder > ds-sortable > .km-block-builder__block[data-type="${type}"]`).count(), 1, type);
@@ -177,6 +177,9 @@ describe('website', () => {
     assert.match(await page.locator('#value').textContent(), /^<!-- km:paragraph -->/);
     assert.match(await page.locator('#log li').first().textContent(), /^kmInput/);
     await page.waitForFunction(() => document.querySelector('#html').textContent.startsWith('<p'));
+    // The callout, a block type of the page: its preview, its classes, its static HTML.
+    assert.equal(await page.locator('#builder .km-block-builder__block.acme-callout--warning .acme-callout__title').textContent(), 'A block of this page');
+    assert.equal(await page.locator('#rendered aside.acme-callout--warning > .acme-callout__title + p').count(), 1);
     // The French texts.
     await page.check('#french');
     await page.waitForFunction(() => document.querySelector('#builder [data-action="moveDown"]')?.getAttribute('aria-label') === 'Descendre');

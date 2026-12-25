@@ -19,7 +19,7 @@ export type HtmlNode = string | HtmlElement;
 export const element = (tag: string, attrs?: HtmlElement['attrs'], children: HtmlNode[] = []): HtmlElement => ({ tag, attrs, children });
 
 /** The elements without content. */
-const VOID: ReadonlySet<string> = new Set(['br', 'hr', 'img', 'wbr']);
+export const VOID: ReadonlySet<string> = new Set(['br', 'hr', 'img', 'wbr']);
 
 /** The attributes an element may have, besides `class`. */
 const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
@@ -29,7 +29,7 @@ const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** One class: what a block or type name is made into. Anything else is not written. */
-const CLASS = /^[A-Za-z0-9_+#.-]+$/;
+export const CLASS = /^[A-Za-z0-9_+#.-]+$/;
 
 /** A name as a part of a class: lowercase letters, digits and `-` (`acme/pricing-table` → `acme-pricing-table`). */
 export const classPart = (name: string): string =>
@@ -63,20 +63,30 @@ const attributeValue = (name: string, value: unknown): string | undefined => {
   return value;
 };
 
-/** The opening tag of an element of the allow-list; `undefined` for one that is not written (an image without a safe source). */
-const openingTag = ({ tag, attrs }: HtmlElement): string | undefined => {
+/**
+ * The attributes of an element of the allow-list as they may be written, names and values (not yet escaped); `undefined`
+ * for one that is not written (another tag, an image without a safe source). The one filter: for the markup here, and for
+ * the elements the builder draws of a structure.
+ */
+export const safeAttributes = ({ tag, attrs }: HtmlElement): [string, string][] | undefined => {
   if (!SAFE_TAGS.has(tag)) return undefined;
   const allowed = Object.prototype.hasOwnProperty.call(ATTRIBUTES, tag) ? ATTRIBUTES[tag] : [];
-  let out = `<${tag}`;
+  const out: [string, string][] = [];
   let source = false;
   for (const name of ['class', ...allowed]) {
     if (!attrs || !Object.prototype.hasOwnProperty.call(attrs, name)) continue;
     const value = attributeValue(name, attrs[name]);
     if (value === undefined) continue;
     if (name === 'src') source = true;
-    out += ` ${name}="${escapeAttribute(value)}"`;
+    out.push([name, value]);
   }
-  return tag === 'img' && !source ? undefined : `${out}>`;
+  return tag === 'img' && !source ? undefined : out;
+};
+
+/** The opening tag of an element, or `undefined` for one that is not written. */
+const openingTag = (node: HtmlElement): string | undefined => {
+  const attrs = safeAttributes(node);
+  return attrs && `<${node.tag}${attrs.map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`).join('')}>`;
 };
 
 /** The markup of a structure. */

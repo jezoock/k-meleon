@@ -39,6 +39,10 @@ Changing the number of columns loses no block: a new column is empty, and the bl
 
 **`allowedBlocks`** bounds what the builder offers ("+", "/", "Transform to…", Enter, dropped images): a list, or the names in the attribute, `<km-block-builder allowed-blocks="paragraph heading list image">`. `list-item` comes with `list`, `column` with `columns`. The blocks a value has are kept and edited whatever their type. Without the attribute (the property `undefined`) every type is offered; an empty list (`allowed-blocks=""`, `[]`) offers none.
 
+## Block types of your own
+
+`registerBlockType()` of `k-meleon/blocks` adds one, with a namespaced name. Its `render` gives it an inert `preview`, `classes` on the element of its block and the `orientation` of its blocks, as data; its attributes are edited in the settings, and its label and theirs translated by `labels` ([Writing a block type](../../../docs/guides/block-types.md)). A new container takes the focus in its first text, and Enter in its empty last block leaves it when it keeps another block.
+
 ## Images and uploads
 
 Without an upload, an image takes a URL ("Add an image address", or its settings): `http`, `https` or relative, as `isSafeUrl()` accepts; `data:` and `blob:` are refused. A host that stores files gives the builder its upload:

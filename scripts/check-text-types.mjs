@@ -77,7 +77,7 @@ try {
       problems.push(`dist/blocks/index.js imports "${specifier}": the block model imports nothing (no Stencil, no ProseMirror, no copy of the core)`);
   try {
     const blocks = await loadBlocks();
-    for (const name of ['createBlockModel', 'createBlockTypeRegistry', 'defineBlockType', 'getBlockTypeRegistry'])
+    for (const name of ['createBlockModel', 'createBlockTypeRegistry', 'defineBlockType', 'getBlockTypeRegistry', 'registerBlockType'])
       expect(typeof blocks[name] === 'function', `k-meleon/blocks: no ${name}()`);
     expect(globalThis[Symbol.for('k-meleon.block-type-registry.v1')] === undefined, 'importing k-meleon/blocks created the registry of block types');
     const registry = blocks.createBlockTypeRegistry([blocks.defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } })]);

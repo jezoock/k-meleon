@@ -294,6 +294,19 @@ km-toolbar.km-block-builder__format {
   overflow-wrap: anywhere;
 }
 
+// What a type of the page draws (`render`, custom-renderers.tsx): data in plain elements, spaced as a text of the body, not
+// as the page would space its own paragraphs.
+.km-block-builder__preview {
+  > * {
+    margin-block: 0;
+  }
+
+  img {
+    max-inline-size: 100%;
+    height: auto;
+  }
+}
+
 // The base blocks (base-renderers.tsx). Their attributes are edited in the settings; the buttons of an image are the
 // shortcuts of the ones it needs first. The text of a heading and of code is set on their editor: a theme gives every
 // `km-editor` a font and a size (ours: `--km-editor-font-family`, `--km-editor-font-size`), which would win over those of

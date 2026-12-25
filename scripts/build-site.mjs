@@ -1,6 +1,7 @@
 // Builds the website (npm run build:site), published on GitHub Pages by .github/workflows/pages.yml: the landing page, the
 // playground and the block builder (site/), the lazy build of k-meleon and its themes, the block model and the French texts
-// that the block builder page imports, the example text types of the playground (examples/text-types/), and the integration
+// that the block builder page imports, the example text types of the playground (examples/text-types/) and the example block type of the block builder page
+// (examples/blocks/), and the integration
 // examples, built with a relative base path.
 //
 //   node scripts/build-site.mjs [--skip-build] [--skip-examples] [--out site/dist]
@@ -65,6 +66,20 @@ await build({
   },
 });
 
+// The example block type of the block builder page, the same way, over the block model of the built package.
+await build({
+  root,
+  configFile: false,
+  logLevel: 'warn',
+  publicDir: false,
+  resolve: { alias: [{ find: /^k-meleon\/blocks$/, replacement: join(root, 'dist/blocks/index.js') }] },
+  build: {
+    outDir: join(out, 'blocks'),
+    emptyOutDir: false,
+    lib: { entry: join(sourceDir, 'blocks/types.js'), formats: ['es'], fileName: () => 'types.js' },
+  },
+});
+
 // The script tag integration: the lazy build, with its chunks beside the entry, and the themes.
 cpSync(join(root, 'dist/k-meleon'), join(out, 'k-meleon'), { recursive: true });
 mkdirSync(join(out, 'css'), { recursive: true });
@@ -75,6 +90,7 @@ for (const file of ['dist/css/k-meleon.css', 'node_modules/dot-stash/dist/css/de
 // The block model and the French texts, which the block builder page imports (k-meleon/blocks, k-meleon/labels/fr).
 cpSync(join(root, 'dist/blocks'), join(out, 'blocks-model'), { recursive: true });
 cpSync(join(root, 'dist/labels'), join(out, 'labels'), { recursive: true });
+cpSync(join(root, 'examples/blocks/callout.css'), join(out, 'blocks/callout.css'));
 
 // Courier Prime, the optional font of the screenplay type, which the playground loads.
 cpSync(join(root, 'dist/fonts'), join(out, 'css/fonts'), { recursive: true });

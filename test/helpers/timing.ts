@@ -58,3 +58,24 @@ export const expectLinearTime = <T>(input: (size: number) => T, run: (value: T) 
   base = Math.max(base, FLOOR);
   expect(time / base, `${label}: ${base.toFixed(0)} ms, then ${time.toFixed(0)} ms for four times the input`).toBeLessThan(MAX_GROWTH);
 };
+
+/** `expectLinearTime()` for work that ends with its promise: what comes after an `await` is timed too. */
+export const expectLinearTimeAsync = async <T>(input: (size: number) => T, run: (value: T) => Promise<unknown>, size: number, label = ''): Promise<void> => {
+  const timedAsync = async (value: T): Promise<number> => {
+    const start = performance.now();
+    await run(value);
+    return performance.now() - start;
+  };
+  const large = input(size);
+  let time = await timedAsync(large);
+  expect(time, `${label} (hang guard)`).toBeLessThan(CEILING);
+  if (time < FLOOR * MAX_GROWTH) return;
+  const small = input(Math.floor(size / 4));
+  let base = Infinity;
+  for (let i = 0; i < RUNS; i++) {
+    base = Math.min(base, await timedAsync(small));
+    if (time / Math.max(base, FLOOR) >= MAX_GROWTH) time = Math.min(time, await timedAsync(large));
+  }
+  base = Math.max(base, FLOOR);
+  expect(time / base, `${label}: ${base.toFixed(0)} ms, then ${time.toFixed(0)} ms for four times the input`).toBeLessThan(MAX_GROWTH);
+};

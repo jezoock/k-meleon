@@ -1,0 +1,19 @@
+/* The callout (callout.ts), in the static HTML (`<aside class="acme-callout …">`) and in the builder, where the classes are on
+   the element of the block and the box is its body. The colors are the bar only: the text keeps the colors of the page. */
+aside.acme-callout,
+.km-block-builder__block.acme-callout > .km-block-builder__body {
+  border-inline-start: 0.25rem solid var(--acme-callout-color, #2563eb);
+  padding-inline-start: 0.75rem;
+}
+
+.acme-callout--warning {
+  --acme-callout-color: #b45309;
+}
+
+.acme-callout--danger {
+  --acme-callout-color: #b91c1c;
+}
+
+.acme-callout__title {
+  font-weight: 600;
+}

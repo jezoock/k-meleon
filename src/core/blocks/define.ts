@@ -28,7 +28,8 @@ export class BlockTypeDefinitionError extends TypeError {
   }
 }
 
-const KEYS = ['name', 'label', 'description', 'groups', 'attrs', 'text', 'container', 'parents'];
+const KEYS = ['name', 'label', 'description', 'groups', 'attrs', 'text', 'container', 'parents', 'render'];
+const RENDER_FUNCTIONS = ['html', 'preview', 'classes'];
 const ATTR_KEYS = ['type', 'default', 'values', 'format'];
 const ATTR_TYPES = ['string', 'number', 'boolean', 'json'];
 const FORMATS = ['url', 'token', 'line'];
@@ -133,6 +134,21 @@ export const blockTypeProblems = (spec: unknown): BlockTypeIssue[] => {
       if (Number.isInteger(container.min) && Number.isInteger(container.max) && (container.min as number) > (container.max as number))
         report('container.max', `is less than min (${String(container.min)}).`);
       if (container.max === 0) report('container.max', 'is 0: the container could hold nothing. Make it a leaf.');
+    }
+  }
+  if (spec.render !== undefined) {
+    const render = spec.render;
+    if (!isPlainObject(render)) report('render', 'is not a plain object. Give { html?, preview?, classes?, orientation? }.');
+    else {
+      for (const [key, value] of Object.entries(render)) {
+        if (RENDER_FUNCTIONS.includes(key)) {
+          if (value !== undefined && typeof value !== 'function') report(`render.${key}`, 'is not a function.');
+        } else if (key !== 'orientation') report(`render.${key}`, `is not a property of a rendering (it has ${quoted([...RENDER_FUNCTIONS, 'orientation'])}).`);
+      }
+      if (render.orientation !== undefined && render.orientation !== 'vertical' && render.orientation !== 'horizontal')
+        report('render.orientation', 'is "vertical" or "horizontal".');
+      if (render.orientation !== undefined && spec.container === undefined) report('render.orientation', 'is for a container. Remove it.');
+      if (render.preview !== undefined && spec.text !== undefined) report('render.preview', 'is not for a text block, whose body is its editor. Remove it.');
     }
   }
   return issues;

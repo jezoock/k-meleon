@@ -32,6 +32,62 @@ export interface ContainerBlockSpec {
 }
 
 /**
+ * What a renderer of a block type returns: data, never markup. An element is a plain object, a string (or a number) a text,
+ * a list its items, and `false`, `null` and `undefined` nothing. Whatever it says goes through one allow-list of elements
+ * and attributes, with URLs checked and everything escaped (html/nodes.ts): no `script`, no `style`, no event handler.
+ */
+export type BlockHtml =
+  | string
+  | number
+  | false
+  | null
+  | undefined
+  | readonly BlockHtml[]
+  | {
+      readonly tag: string;
+      /** `class`, `href` and `title` (`a`), `src`, `alt`, `title`, `width` and `height` (`img`), `start` (`ol`). */
+      readonly attrs?: Readonly<Record<string, string | number | undefined>>;
+      readonly children?: readonly BlockHtml[];
+    };
+
+/** What a renderer gets of a block. */
+export interface BlockRenderingInput {
+  /** Every attribute of the type, each with a value the type allows: the block's, else the default. */
+  readonly attrs: BlockAttrs;
+}
+
+/** What `render.html` gets: the block, and the places where what it holds goes. */
+export interface BlockHtmlInput extends BlockRenderingInput {
+  /**
+   * What a container holds, or the text of a text block as blocks (`<p>`, lists…): put it where it goes, as a child. It is
+   * a placeholder, written once. `undefined` when there is nothing.
+   */
+  readonly content?: BlockHtml;
+  /** The text of a text block as inline content, for an element that holds text only (`<h3>`): instead of `content`. */
+  readonly inline?: BlockHtml;
+}
+
+/**
+ * How the blocks of a type of your own are drawn (docs/adr/0010-custom-block-types.md): pure functions of the block, without
+ * the DOM, so that a server writes the same HTML. The input is untrusted data. A function that throws, returns something
+ * that is not `BlockHtml`, returns too much or leaves out what the block holds is set aside for that block: it is drawn as
+ * one of a type without renderers.
+ */
+export interface BlockRendering {
+  /** The static HTML of a block (`renderBlocksToHtml()`). */
+  html?(block: BlockHtmlInput): BlockHtml;
+  /**
+   * In the builder, an inert preview: the body of a leaf, or what a container shows above its blocks. Links are not links
+   * there. Not for a text block, whose body is its editor. Nothing: the label of the type.
+   */
+  preview?(block: BlockRenderingInput): BlockHtml;
+  /** In the builder, more classes on the element of the block, for the stylesheet of the page. */
+  classes?(block: BlockRenderingInput): readonly string[];
+  /** In the builder, the direction of the blocks of a container: `vertical` (default) or `horizontal`. */
+  orientation?: 'vertical' | 'horizontal';
+}
+
+/**
  * A block type, as `defineBlockType()` takes it. A block type is a text block (`text`), a container (`container`), or a
  * leaf, with attributes only (neither).
  */
@@ -52,6 +108,8 @@ export interface BlockTypeSpec {
   container?: ContainerBlockSpec;
   /** The container types it may be in; `root` is the top level of the tree. Default: anywhere a container takes it, and the top level. */
   parents?: readonly BlockTypeName[];
+  /** How its blocks are drawn, in the static HTML and in the builder. Default: its text or its blocks in a `<div>`, a leaf not at all. */
+  render?: BlockRendering;
 }
 
 /** A block type checked and frozen by `defineBlockType()`. */
