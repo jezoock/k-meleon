@@ -399,8 +399,8 @@ export class KmBlockBuilder {
     }
     this.measure();
     this.stopListeningToTypes = onBlockTypeRegistered(() => this.blockTypesChanged());
-    // Moved in the page: a type may have been registered while it was out of it.
-    if (this.loaded) this.blockTypesChanged();
+    // A type may have been registered while it was not listening: after a value was set on it, before it was in the page.
+    this.blockTypesChanged();
   }
 
   /**

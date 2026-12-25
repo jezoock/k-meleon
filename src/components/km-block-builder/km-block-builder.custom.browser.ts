@@ -162,6 +162,16 @@ describe('a type registered after the builder', () => {
     expect(input).not.toHaveBeenCalled();
   });
 
+  it('reads them when registered between a value and its place in the page', async () => {
+    const builder = await mountBuilder(late('moved'));
+    builder.remove();
+    define('moved');
+    document.body.append(builder);
+    await settle(builder);
+    expect(item(builder, 0).querySelector('.km-block-builder__opaque')).toBeNull();
+    expect(builder.value).toBe(late('moved'));
+  });
+
   it('after a change, is offered in the menus, and its blocks wait for another value', async () => {
     const value = `${p('before')}\n${late('later')}`;
     const builder = await mountBuilder(value);
