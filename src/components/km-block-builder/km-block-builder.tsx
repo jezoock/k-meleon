@@ -421,7 +421,8 @@ export class KmBlockBuilder {
   componentWillRender() {
     const active = (this.hostContainer.getRootNode() as Document | ShadowRoot).activeElement;
     const id = active?.classList.contains('km-block-builder__action') ? this.blockOf(active) : undefined;
-    this.heldAction = active && id !== undefined ? { element: active, id } : undefined;
+    // Kept until componentDidRender: Stencil may draw again before it calls it (it waits for the editors), the button gone.
+    if (active && id !== undefined) this.heldAction = { element: active, id };
   }
 
   componentDidRender() {

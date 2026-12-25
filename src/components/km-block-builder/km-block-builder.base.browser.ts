@@ -8,8 +8,15 @@ import type { Builder } from '../../../test/helpers/block-builder';
 import { clipboardEvent, nextFrame } from '../../../test/helpers/browser';
 import type { BlockUpload, BlockUploadResult } from './upload';
 
+// With the theme of the package, as a page has it: its rules for `km-editor` are what the builder's own have to win over.
 beforeAll(async () => {
   await page.viewport(1280, 800);
+  const stylesheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/dist/css/k-meleon.css' });
+  await new Promise((resolve, reject) => {
+    stylesheet.onload = resolve;
+    stylesheet.onerror = reject;
+    document.head.appendChild(stylesheet);
+  });
 });
 
 const wrap = (name: string, content: string, attrs?: object) => `<!-- km:${name}${attrs ? ` ${JSON.stringify(attrs)}` : ''} -->\n${content}\n<!-- /km:${name} -->`;
@@ -82,6 +89,47 @@ describe('the base blocks: rendering', () => {
     // Without an upload of the host, an image takes a URL only.
     expect(builder.querySelector('.km-block-builder__file')).toBeNull();
     expect(action(item(builder, 6), 'upload')).toBeNull();
+  });
+
+  it('headings are sized by their level and code is monospace, over the font the theme gives every editor', async () => {
+    const builder = await mountBuilder([...[1, 2, 3, 4, 5, 6].map(level => wrap('heading', 'T', { level })), p('text'), wrap('code', 'x')].join('\n'));
+    const style = (index: number) => getComputedStyle(contentOf(item(builder, index)) as HTMLElement);
+    const sizes = [0, 1, 2, 3, 4, 5, 6].map(index => parseFloat(style(index).fontSize));
+    const text = sizes[6];
+    expect(sizes.slice(0, 6).map(size => Math.round((size / text) * 1000) / 1000)).toEqual([1.875, 1.5, 1.25, 1.125, 1, 0.875]);
+    expect(Number(style(0).fontWeight)).toBeGreaterThanOrEqual(600);
+    expect(style(7).fontFamily).toContain('monospace');
+    expect(style(6).fontFamily).not.toContain('monospace');
+    expect(parseFloat(style(7).fontSize)).toBeCloseTo(text * 0.875, 1);
+  });
+
+  it('an item of a list is as tall as its line, not as an empty field', async () => {
+    const builder = await mountBuilder(list('one', 'two'));
+    const [first, second] = childrenOf(item(builder, 0)).map(element => element.getBoundingClientRect());
+    const line = parseFloat(getComputedStyle(contentOf(childrenOf(item(builder, 0))[0]) as HTMLElement).lineHeight);
+    expect(second.top - first.top).toBeLessThan(2.5 * line);
+  });
+
+  it('names each column by its place among the columns, and moves it left and right', async () => {
+    const builder = await mountBuilder(columns(column(p('a')), column(p('b')), column(p('c'))));
+    const names = () => childrenOf(item(builder, 0)).map(element => element.getAttribute('aria-label'));
+    expect(names()).toEqual(['Column 1 of 3', 'Column 2 of 3', 'Column 3 of 3']);
+    await select(builder, childrenOf(item(builder, 0))[0]);
+    const move = (name: string) => toolbarButton(builder, name)?.getAttribute('aria-label');
+    expect([move('moveUp'), move('moveDown')]).toEqual(['Move left', 'Move right']);
+    await press(builder, toolbarButton(builder, 'moveDown'));
+    expect(status(builder)).toBe('Column 1 of 3 moved right, position 2 of 3.');
+    expect(builder.value).toBe(columns(column(p('b')), column(p('a')), column(p('c'))));
+    // From right to left, the first one is on the right: a step back goes right.
+    builder.dir = 'rtl';
+    await select(builder, childrenOf(item(builder, 0))[0]);
+    await select(builder, childrenOf(item(builder, 0))[1]);
+    expect([move('moveUp'), move('moveDown')]).toEqual(['Move right', 'Move left']);
+    // One under the other: up and down.
+    builder.dir = '';
+    builder.style.width = '360px';
+    await expect.poll(() => [move('moveUp'), move('moveDown')]).toEqual(['Move up', 'Move down']);
+    builder.style.width = '';
   });
 
   it('columns are side by side, and one under the other in a narrow builder', async () => {
@@ -191,6 +239,55 @@ describe('the base blocks: Enter and Backspace', () => {
     await keys(builder, '{Enter}{Enter}x');
     expect(typesOf(builder)).toEqual(['code']);
     expect(builder.value).toBe(wrap('code', '/\n\nx'));
+  });
+});
+
+describe('the base blocks: actions the rules refuse', () => {
+  const refused = async (value: string, path: (builder: Builder) => HTMLElement, name: 'delete' | 'duplicate', message: RegExp) => {
+    const builder = await mountBuilder(value);
+    await select(builder, path(builder));
+    expect(toolbarButton(builder, name)?.getAttribute('aria-disabled')).toBe('true');
+    await press(builder, toolbarButton(builder, name));
+    expect(status(builder)).toMatch(message);
+    expect(builder.value).toBe(value);
+    expect(builder.canUndo).toBe(false);
+  };
+
+  it('Delete on the only item of a list, or on one of two columns; Duplicate on one of four', async () => {
+    await refused(list('a'), builder => childrenOf(item(builder, 0))[0], 'delete', /^List item: a cannot be deleted here\.$/);
+    await refused(columns(column(p('a')), column(p('b'))), builder => childrenOf(item(builder, 0))[0], 'delete', /^Column 1 of 2 cannot be deleted here\.$/);
+    const four = columns(column(p('a')), column(p('b')), column(p('c')), column(p('d')));
+    await refused(four, builder => childrenOf(item(builder, 0))[3], 'duplicate', /^Column 4 of 4 cannot be duplicated here\.$/);
+  });
+});
+
+describe('the base blocks: allowedBlocks without the paragraph', () => {
+  it('Enter makes the first text type offered, also out of a list', async () => {
+    const builder = await mountBuilder(list('a'), 'allowed-blocks="heading list"');
+    await put(builder, childrenOf(item(builder, 0))[0]);
+    await across(builder, '{Enter}');
+    await across(builder, '{Enter}');
+    await keys(builder, 'T');
+    expect(builder.value).toBe(`${list('a')}\n${wrap('heading', 'T')}`);
+    await across(builder, '{Enter}');
+    expect(typesOf(builder)).toEqual(['list', 'heading', 'heading']);
+  });
+
+  it('an empty list offers nothing: Enter in a heading does nothing, at its end or within', async () => {
+    const builder = await mountBuilder(wrap('heading', 'Title'), 'allowed-blocks=""');
+    await press(builder, builder.querySelector<HTMLElement>(':scope > .km-block-builder__inserter .km-block-builder__insert'));
+    expect(menuLabels(builder)).toEqual(['No block can go here']);
+    await keys(builder, '{Escape}');
+    await put(builder, item(builder, 0));
+    await keys(builder, '{Enter}{ArrowLeft}{ArrowLeft}{Enter}');
+    expect(builder.value).toBe(wrap('heading', 'Title'));
+    builder.allowedBlocks = undefined;
+    await keys(builder, '{Enter}');
+    // Within the text of a heading, never a line end.
+    expect(builder.value).toBe(wrap('heading', 'Title'));
+    await put(builder, item(builder, 0));
+    await across(builder, '{Enter}');
+    expect(typesOf(builder)).toEqual(['heading', 'paragraph']);
   });
 });
 
@@ -381,6 +478,102 @@ describe('the upload of the host', () => {
     expect(calls[2].file.name).toBe('e.png');
   });
 
+  it('keeps the focus on the controls of the image as they change, and tells each outcome', async () => {
+    const { builder, calls } = await uploading();
+    const image = () => item(builder, 0);
+    await pick(builder, image(), file());
+    // From "Upload an image", which is gone.
+    expect(focused()).toBe(action(image(), 'cancel'));
+    calls[0].reject(new Error('offline'));
+    await settle(builder);
+    expect(focused()).toBe(action(image(), 'retry'));
+    expect(status(builder)).toBe('The upload of a.png failed.');
+    await press(builder, action(image(), 'retry'));
+    action(image(), 'cancel')?.focus();
+    calls[1].resolve(PICTURE);
+    await settle(builder);
+    expect(focused()).toBe(image());
+    await select(builder, image());
+    await pick(builder, image(), file('b.png'));
+    action(image(), 'cancel')?.focus();
+    builder.readonly = true;
+    await settle(builder);
+    expect(focused()).toBe(image());
+    expect(status(builder)).toBe('Upload cancelled.');
+    builder.readonly = false;
+    await settle(builder);
+    await pick(builder, image(), file('c.png'));
+    builder.disabled = true;
+    await settle(builder);
+    expect(calls[3].signal.aborted).toBe(true);
+    expect(status(builder)).toBe('Upload cancelled.');
+  });
+
+  it('pending, is aborted by undo and redo: what was undone can be redone', async () => {
+    const { builder, calls } = await uploading(`${p('A')}\n${leaf('image')}`);
+    await put(builder, item(builder, 0));
+    await keys(builder, 'B');
+    await pick(builder, item(builder, 1), file());
+    await undo(builder);
+    expect(calls[0].signal.aborted).toBe(true);
+    expect(status(builder)).toMatch(/^Undone: .* Upload cancelled\.$/);
+    calls[0].resolve(PICTURE);
+    await settle(builder);
+    expect(builder.canRedo).toBe(true);
+    await pick(builder, item(builder, 1), file());
+    await builder.redo();
+    await settle(builder);
+    expect(calls[1].signal.aborted).toBe(true);
+    expect(builder.value).toBe(`${p('AB')}\n${leaf('image')}`);
+  });
+
+  it('pending, makes the builder invalid, so that a form is not submitted without the picture', async () => {
+    const { builder, calls, upload } = await uploading();
+    const form = document.createElement('form');
+    builder.before(form);
+    form.append(builder);
+    await settle(builder);
+    builder.upload = upload;
+    const told: number[] = [];
+    builder.addEventListener('kmUploadChange', event => told.push((event as CustomEvent<{ pendingUploads: number }>).detail.pendingUploads));
+    let submissions = 0;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      submissions++;
+    });
+    expect([builder.pendingUploads, await builder.checkValidity()]).toEqual([0, true]);
+    await pick(builder, item(builder, 0), file());
+    expect(builder.pendingUploads).toBe(1);
+    // Nothing shows until it stops a submission.
+    expect(builder.classList.contains('--invalid')).toBe(false);
+    form.requestSubmit();
+    await settle(builder);
+    expect(submissions).toBe(0);
+    expect([builder.validity.customError, builder.validationMessage, builder.classList.contains('--invalid')]).toEqual([true, 'An image is still uploading.', true]);
+    calls[0].resolve(PICTURE);
+    await settle(builder);
+    expect([builder.pendingUploads, builder.validity.valid, builder.classList.contains('--invalid')]).toEqual([0, true, false]);
+    expect(told).toEqual([1, 0]);
+    form.requestSubmit();
+    expect(submissions).toBe(1);
+  });
+
+  it('takes images only from its file field, and says when a file finds no place', async () => {
+    const { builder, calls } = await uploading();
+    await pick(builder, item(builder, 0), file('a.txt', 'text/plain'));
+    expect(calls).toHaveLength(0);
+    builder.value = p('A');
+    builder.allowedBlocks = ['paragraph'];
+    await settle(builder);
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer(file('b.png')) });
+    contentOf(item(builder, 0))?.dispatchEvent(drop);
+    await settle(builder);
+    // Not left to the browser, which would open the file in place of the page.
+    expect(drop.defaultPrevented).toBe(true);
+    expect(status(builder)).toBe('Images cannot be added here.');
+    expect(calls).toHaveLength(0);
+  });
+
   it('is aborted when the builder is locked or its value replaced', async () => {
     const { builder, calls } = await uploading();
     await pick(builder, item(builder, 0), file());
@@ -400,6 +593,30 @@ describe('the upload of the host', () => {
 describe('the base blocks on a phone', () => {
   afterEach(async () => {
     await page.viewport(1280, 800);
+  });
+
+  it('leaves a text its width three containers deep', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query: string) =>
+      (query.includes('pointer: coarse') ? Object.assign(new EventTarget(), { matches: true, media: query }) : original.call(window, query)) as MediaQueryList;
+    try {
+      await page.viewport(390, 844);
+      const builder = await mountBuilder(columns(column(wrap('quote', list('a long enough item of a list, in a quote, in a column'))), column(p('B'))));
+      const columnBlock = childrenOf(item(builder, 0))[0];
+      const quoteBlock = childrenOf(columnBlock)[0];
+      const listBlock = childrenOf(quoteBlock)[0];
+      const itemBlock = childrenOf(listBlock)[0];
+      await expect.poll(() => editorOf(itemBlock).getBoundingClientRect().width).toBeGreaterThanOrEqual(180);
+      // The handle of a nested block shows on the selected one, above it.
+      const handle = () => itemBlock.querySelector<HTMLElement>(':scope > .km-block-builder__handle') as HTMLElement;
+      expect(getComputedStyle(handle()).display).toBe('none');
+      await put(builder, itemBlock);
+      expect(handle().getBoundingClientRect().bottom).toBeLessThanOrEqual(editorOf(itemBlock).getBoundingClientRect().top + 8);
+      expect(handle().getBoundingClientRect().height).toBeGreaterThanOrEqual(43.5);
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('targets of 44 pixels, columns one under the other, nothing to scroll sideways', async () => {
