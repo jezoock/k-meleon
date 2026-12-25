@@ -18,6 +18,9 @@
   --km-content-image-radius: #{ds-radius(sm)};
   --km-content-soft-break-color: var(--km-color-text-muted);
   --km-content-task-color: var(--km-color-accent);
+  --km-content-entity-color: var(--km-color-link);
+  --km-content-entity-background: var(--km-color-code-background);
+  --km-content-entity-radius: #{ds-radius(sm)};
 }
 
 .km-editor__content {
@@ -126,6 +129,15 @@
     text-underline-offset: 0.15em;
   }
 
+  // A linked entity (a mention): one piece, in the color of a link, on the background of code.
+  .km-entity {
+    padding: 0 0.2em;
+    color: var(--km-content-entity-color);
+    white-space: nowrap;
+    background: var(--km-content-entity-background);
+    border-radius: var(--km-content-entity-radius);
+  }
+
   hr {
     margin: ds-spacing(4) 0;
     border: 0;
@@ -196,6 +208,11 @@
 
     blockquote {
       border-inline-start-color: CanvasText;
+    }
+
+    .km-entity {
+      color: LinkText;
+      border: 1px solid CanvasText;
     }
 
     hr {

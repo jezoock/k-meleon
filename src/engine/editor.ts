@@ -19,6 +19,8 @@ import type {
   EditOperation,
   EditorContext,
   EditorMode,
+  EditorPlugin,
+  EditorUpdate,
   KeyBindings,
   KmDocument,
   PromptField,
@@ -42,6 +44,8 @@ import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from 
 import { splitAtSoftBreak } from './soft-breaks';
 import { splitItem, syncCheckboxes, taskItemView } from './task-item';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
+import { PluginRuntime } from './plugins';
+import type { PluginEntry } from './plugins';
 import { activeQuery, attrTargets, markAtSelection, matchesQuery } from './queries';
 import type { QueryState } from './queries';
 import { compileSchema } from './schema';
@@ -142,6 +146,8 @@ export interface EditorEngineOptions {
   host?: HTMLElement;
   /** The label of the checkboxes of task list items, the start of their accessible names (`refreshCheckboxes()`). Default `Completed`. */
   checkboxLabel?(): string;
+  /** The plugins of the host, before those of the type (`setPlugins()`). */
+  plugins?: readonly EditorPlugin[];
 }
 
 /** A collapsed or ranged selection as two positions of the document. */
@@ -264,12 +270,45 @@ const hasValue = (value: unknown): boolean => value !== undefined && value !== n
 const commandsOf = (type: TextType): Map<CommandId, CommandSpec> =>
   new Map([...(type.commands ?? []), ...(type.plugins ?? []).flatMap(plugin => plugin.commands ?? [])].map(command => [command.id, command]));
 
+/**
+ * The plugins that are active in an editor: the host's, then the type's, each name once. A plugin without a name, or with the name
+ * of one before it, is refused (and reported on the console): none of it applies, not its commands, keys, rules or setup.
+ */
+const activePlugins = (host: readonly EditorPlugin[], type: TextType): PluginEntry[] => {
+  const names = new Set<string>();
+  const entries: PluginEntry[] = [];
+  const candidates: PluginEntry[] = [...host.map(plugin => ({ plugin, host: true })), ...(type.plugins ?? []).map(plugin => ({ plugin, host: false }))];
+  for (const entry of candidates) {
+    const name = (entry.plugin as Partial<EditorPlugin> | null)?.name;
+    if (typeof name !== 'string' || !name) {
+      console.error('k-meleon: a plugin without a name was refused.', entry.plugin);
+      continue;
+    }
+    if (names.has(name)) {
+      console.error(
+        `k-meleon: the plugin "${name}" was refused: an active plugin has that name already${entry.host ? '' : ` (a plugin of the host, before those of the type "${type.name}")`}.`,
+      );
+      continue;
+    }
+    names.add(name);
+    entries.push(entry);
+  }
+  return entries;
+};
+
 export class EditorEngine {
   readonly textType: TextType;
   readonly schema: Schema;
   private state: EditorState;
   private view: EditorView | undefined;
-  private readonly commands: Map<CommandId, CommandSpec>;
+  private commands: Map<CommandId, CommandSpec>;
+  /** The plugins the host gave (`setPlugins()`), and the active ones: the host's, then the type's, each name once. */
+  private hostPlugins: readonly EditorPlugin[] = [];
+  private active: PluginEntry[] = [];
+  /** What runs the plugins while the view is mounted (src/engine/plugins.ts). */
+  private readonly runtime: PluginRuntime;
+  /** One history for every configuration of the plugins. */
+  private readonly historyPlugin = history();
   private readonly onChange: EditorEngineOptions['onChange'];
   private readonly onSelectionChange: EditorEngineOptions['onSelectionChange'];
   private readonly onContentDropped: EditorEngineOptions['onContentDropped'];
@@ -308,9 +347,29 @@ export class EditorEngine {
   private lastRead = '';
 
   constructor(options: EditorEngineOptions) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the getters of the runtime's host read the engine.
+    const engine = this;
     this.textType = options.textType;
     this.schema = compile(options.textType).schema;
-    this.commands = commandsOf(options.textType);
+    this.hostPlugins = [...(options.plugins ?? [])];
+    this.active = activePlugins(this.hostPlugins, options.textType);
+    this.commands = this.commandsOfPlugins();
+    this.runtime = new PluginRuntime({
+      get view() {
+        return engine.view;
+      },
+      get state() {
+        return engine.state;
+      },
+      get editable() {
+        return engine.editable;
+      },
+      context: () => this.liveContext(),
+      applyQuietly: tr => {
+        this.state = this.state.apply(tr);
+        this.view?.updateState(this.state);
+      },
+    });
     this.onChange = options.onChange;
     this.onSelectionChange = options.onSelectionChange;
     this.onContentDropped = options.onContentDropped;
@@ -433,10 +492,12 @@ export class EditorEngine {
     } else {
       state = this.createState(doc, keepSelection ? kept(doc) : undefined);
     }
+    const previous = this.state;
     this.state = state;
     this.source = value === undefined ? undefined : { doc: state.doc, value };
     this.view?.updateState(state);
     this.notify(state.doc, 'api', emit);
+    this.update(previous, 'api');
   }
 
   // What a host asks (the block builder)
@@ -477,7 +538,7 @@ export class EditorEngine {
     const atStart = plainBlock && caret.parentOffset === 0 && caret.before(1) === 0;
     const flows = !!behaviors?.blockFlow || !!behaviors?.indentation;
     const binds = (key: string) =>
-      [this.textType.keymap, ...(this.textType.plugins ?? []).map(plugin => plugin.keymap)].some(map => Object.keys(map ?? {}).some(chord => toEngineChord(chord) === key));
+      [this.textType.keymap, ...this.active.map(({ plugin }) => plugin.keymap)].some(map => Object.keys(map ?? {}).some(chord => toEngineChord(chord) === key));
     const only = doc.childCount === 1 ? doc.firstChild : null;
     let line: string | undefined;
     if (only && only.type.name === defaultBlockOf(this.textType)) {
@@ -487,7 +548,7 @@ export class EditorEngine {
     }
     return {
       selection: this.caretSelection,
-      atFreeEnd: atEnd && !flows && !binds('Enter') && !enterRuleMatches(this.schema, inputRulesOf(this.textType), this.state),
+      atFreeEnd: atEnd && !flows && !binds('Enter') && !enterRuleMatches(this.schema, this.inputRules(), this.state),
       atFreeStart: atStart && !binds('Backspace') && !undoInputRule(this.state),
       empty: this.isEmpty,
       line,
@@ -716,15 +777,17 @@ export class EditorEngine {
     const type = this.textType;
     const splitItems = listItemTypes(this.schema).map(item => splitItem(item));
     return [
+      // The key handlers of the active plugins (`onKey()`), before every key binding, and their decorations.
+      this.runtime.plugin,
       // Before the history, which would take the "Undo" of the browser itself.
       hostHistoryPlugin(() => this.isHostHistory),
-      history(),
-      // Conversions while typing (and Backspace right after one undoes it): the rules of the type and of its syntax, which follow
-      // the type, as the engine is made for it. The input rules of plugins are not wired yet.
-      ...inputRulesPlugins(this.schema, inputRulesOf(type), new Set(type.behaviors?.uppercase)),
+      this.historyPlugin,
+      // Conversions while typing (and Backspace right after one undoes it): the rules of the plugins (the host's, then the type's),
+      // then those of the type and of its syntax.
+      ...inputRulesPlugins(this.schema, this.inputRules(), new Set(type.behaviors?.uppercase)),
       ...(type.behaviors?.uppercase?.length ? [capitalsPlugin(type.behaviors.uppercase)] : []),
-      // The bindings of the type's plugins, of the type, of the core, then ProseMirror's base (Enter, Backspace…).
-      ...(type.plugins ?? []).filter(plugin => plugin.keymap).map(plugin => keymap(bindings(plugin.keymap as KeyBindings))),
+      // The bindings of the plugins (the host's, then the type's), of the type, of the core, then ProseMirror's base (Enter, Backspace…).
+      ...this.active.filter(({ plugin }) => plugin.keymap).map(({ plugin }) => keymap(bindings(plugin.keymap as KeyBindings))),
       keymap(bindings(type.keymap ?? {})),
       keymap(bindings(CORE_KEYMAP)),
       // Enter and Tab from a block to the next (screenplay elements), where no binding of the type says otherwise.
@@ -739,6 +802,24 @@ export class EditorEngine {
     ];
   }
 
+  /** The input rules of the active plugins (the host's, then the type's), then those of the type and of its syntax. */
+  private inputRules() {
+    return [...this.active.flatMap(({ plugin }) => plugin.inputRules ?? []), ...inputRulesOf(this.textType)];
+  }
+
+  /** The commands of the type and of its plugins, then those of the host's plugins: an id the type has is the type's. */
+  private commandsOfPlugins(): Map<CommandId, CommandSpec> {
+    const commands = commandsOf(this.textType);
+    for (const { plugin, host } of this.active) {
+      if (!host) continue;
+      for (const command of plugin.commands ?? []) {
+        if (commands.has(command.id)) console.error(`k-meleon: the command "${command.id}" of the plugin "${plugin.name}" was refused: the editor has one with that id.`);
+        else commands.set(command.id, command);
+      }
+    }
+    return commands;
+  }
+
   /** Applies a transaction of the user: from the view, a key binding or a command. */
   private dispatch = (tr: Transaction) => {
     const previous = this.state;
@@ -751,7 +832,15 @@ export class EditorEngine {
     if (changed.length) this.stepChange = changed.some(isStep);
     if (changed.length) this.notify(this.state.doc, 'user', true);
     if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
+    this.update(previous, 'user');
   };
+
+  /** Tells the active plugins of an update: the content or the selection changed since `previous`. */
+  private update(previous: EditorState, origin: EditorUpdate['origin']) {
+    const docChanged = !previous.doc.eq(this.state.doc);
+    const selectionChanged = !previous.selection.eq(this.state.selection);
+    if (docChanged || selectionChanged) this.runtime.notify({ docChanged, selectionChanged, origin });
+  }
 
   /**
    * Applies a command's transaction, as the user: an undo step of its own, which neither what was typed before nor what is
@@ -1007,7 +1096,10 @@ export class EditorEngine {
     return !!this.view;
   }
 
-  /** Shows the editor: its editable element is appended to `place`. Nothing happens when it is already mounted. */
+  /**
+   * Shows the editor: its editable element is appended to `place`, and the plugins start (their setups run). Nothing happens when
+   * it is already mounted.
+   */
   mount(place: HTMLElement): void {
     if (this.view) return;
     this.view = new EditorView(place, {
@@ -1019,6 +1111,37 @@ export class EditorEngine {
         ? { listItem: taskItemView({ label: () => this.checkboxLabel(), toggle: position => this.toggleCheckbox(position) }) }
         : {},
     });
+    this.runtime.start(this.active);
+  }
+
+  /**
+   * Gives the editor the plugins of the host (before those of its type): the plugins running stop, the key bindings, input rules and
+   * commands follow, and, while the editor is mounted, the plugins start again. The content, the selection and the history stay.
+   */
+  setPlugins(plugins: readonly EditorPlugin[]): void {
+    const next = [...(plugins ?? [])];
+    if (next.length === this.hostPlugins.length && next.every((plugin, index) => plugin === this.hostPlugins[index])) return;
+    const running = !!this.view;
+    this.runtime.stop();
+    this.hostPlugins = next;
+    this.active = activePlugins(next, this.textType);
+    this.commands = this.commandsOfPlugins();
+    this.plugins = this.createPlugins();
+    this.state = this.state.reconfigure({ plugins: this.plugins });
+    this.view?.updateState(this.state);
+    if (running) this.runtime.start(this.active);
+  }
+
+  /** The names of the active plugins, in order (the host's, then the type's): for tests. */
+  get pluginNames(): string[] {
+    return this.active.map(({ plugin }) => plugin.name);
+  }
+
+  /** The editor as a context for its plugins: reads of the state now, edits as the user's. */
+  private liveContext(): EditorContext {
+    const { context, close } = this.contextOf(this.state.tr, 0, true);
+    close();
+    return context;
   }
 
   /** Updates the checkboxes of the view: whether they can be used (the user can edit), and their name. */
@@ -1054,8 +1177,12 @@ export class EditorEngine {
     this.view?.updateState(this.state);
   }
 
-  /** Removes the view (its element and listeners); the content, selection and history stay, for a later `mount()`. */
+  /**
+   * Removes the view (its element and listeners) once the plugins have stopped (their disposers run); the content, selection and
+   * history stay, for a later `mount()`.
+   */
   unmount(): void {
+    if (this.view) this.runtime.stop();
     this.view?.destroy();
     this.view = undefined;
   }
@@ -1147,8 +1274,10 @@ export class EditorEngine {
   }
 
   private setSelectionQuietly(selection: Selection) {
+    const previous = this.state;
     this.state = this.state.apply(this.state.tr.setSelection(selection));
     this.view?.updateState(this.state);
+    this.update(previous, 'api');
   }
 
   /** Applies edit operations as one transaction (one undo step), as the user (but as code for the automatic capitals); `false`, changing nothing, when one does not apply. */

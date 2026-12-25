@@ -9,6 +9,8 @@ import type {
   EditorErrorDetail,
   EditorLabels,
   EditorMode,
+  EditorPlugin,
+  Entity,
   KmDocument,
   ModeChangeDetail,
   PrintOptions,
@@ -26,6 +28,7 @@ import type {
   ValueChangeDetail,
 } from '../../core';
 import { ConversionError } from '../../core/conversion';
+import { entitiesOf } from '../../core/entity';
 import { checkSchema, checkSyntax } from '../../core/format';
 import { SOURCE_TYPE, hasSourceView } from '../../core/source-view';
 import { getDefaultRegistry } from '../../default-registry';
@@ -216,6 +219,16 @@ export class KmEditor {
    */
   @Prop() labels: EditorLabels | string = {};
 
+  /**
+   * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md): behaviour in code, with commands, key bindings and input rules
+   * as data, and a `setup()` that runs while the plugin is active. A property only (no attribute): `editor.plugins = [mentions]`.
+   * They come before the plugins of the text type: their key handlers and bindings run first. A plugin is active while the rich
+   * view is shown: its setup runs when the editor connects, when its type changes and when this property is set, its disposer
+   * when the editor disconnects, the type changes, this property changes or the source view opens. A name is unique among the
+   * active plugins: a second plugin with the name of one before it is refused (a console error). Experimental in 0.5.0.
+   */
+  @Prop() plugins: EditorPlugin[] = [];
+
   /** The validity of the editor, as the `validity` of a native control (read-only; once the component is loaded). */
   @Prop() get validity(): ValidityState {
     return getValidity(this.internals);
@@ -397,6 +410,7 @@ export class KmEditor {
       host: this.hostContainer,
       checkboxLabel: () => this.labelText('taskCompleted', 'taskCompleted'),
       hostHistory: this.isHostHistory,
+      plugins: this.pluginList(),
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onPrompt: request => this.showPrompt(request),
@@ -457,6 +471,17 @@ export class KmEditor {
   @Watch('type')
   typeWatcher(name: TextTypeName) {
     this.requestType(name);
+  }
+
+  /** The plugins change: those running stop, and the new ones start where the rich view is shown (the source view keeps none). */
+  @Watch('plugins')
+  pluginsWatcher() {
+    this.richEngine?.setPlugins(this.pluginList());
+  }
+
+  /** The plugins of `plugins`: an array, else none. */
+  private pluginList(): EditorPlugin[] {
+    return Array.isArray(this.plugins) ? this.plugins : [];
   }
 
   @Watch('mode')
@@ -729,6 +754,16 @@ export class KmEditor {
     const engine = this.ensureEngine();
     // In the source view, the document is the typed source, read in the syntax of the type.
     return this.sourceEngine ? (this.richEngine as EditorEngine).parseValue(engine.getValue()) : engine.getDocument();
+  }
+
+  /**
+   * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text:
+   * `{ kind, id, label }`. In the source view, those of the typed source. Experimental in 0.5.0; `readEntities()` of `k-meleon`
+   * reads them from a value without an editor (in Node too).
+   */
+  @Method()
+  async getEntities(): Promise<Entity[]> {
+    return entitiesOf(await this.getDocument());
   }
 
   /**

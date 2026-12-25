@@ -92,6 +92,7 @@ const pairs: [string, string, number, string][] = [
   ['link', 'surface', 4.5, 'link'],
   ['link', 'surface-alt', 4.5, 'link on the alternative surface'],
   ['link', 'code-background', 4.5, 'link in a code block'],
+  ['link', 'code-background', 4.5, 'linked entity (a mention)'],
   ['link', 'readonly-background', 4.5, 'link in a read-only editor'],
   ['link', 'menu-background', 4.5, 'link in the dialog'],
   ['text', 'code-background', 4.5, 'code'],
