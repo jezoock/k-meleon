@@ -5,6 +5,7 @@
 
 import type { EditorLabels } from '../../core';
 import type { BlockType } from '../../core/blocks';
+import type { JsonValue } from '../../core/document';
 import { resolveText } from '../km-toolbar/labels';
 import type { LabelTable } from '../km-toolbar/labels';
 
@@ -81,6 +82,8 @@ export const BLOCK_BUILDER_LABELS = {
   blockInsertPrevious: 'Add a block before',
   // Enter and Backspace across blocks: `{label}` the block joined to the one before it.
   blockJoined: '{label} joined to the block before it.',
+  // `{label}` the block split at the caret.
+  blockSplit: '{label} split in two.',
   // The "/" menu: its name, and how many blocks the filter keeps.
   blockSlash: 'Blocks to add',
   blockSlashCount: '{count} blocks to add.',
@@ -131,6 +134,15 @@ export const builderText = (labels: EditorLabels, key: BlockBuilderLabelKey, val
  */
 export const typeLabel = (labels: EditorLabels, name: string, type: BlockType | undefined): string =>
   resolveText([`blockType.${name}`, name], [labels as LabelTable], type?.label || name);
+
+/**
+ * The label of a value of an enumeration (the settings of a block): the host's text for `<type>.<name>.<value>`, else for
+ * `<name>.<value>`, as for the label of the attribute; else the value as it is (`—` for none or an empty string).
+ */
+export const valueLabel = (labels: EditorLabels, type: string, name: string, value: JsonValue): string => {
+  const text = value === null ? '' : String(value);
+  return resolveText([`${type}.${name}.${text}`, `${name}.${text}`], [labels as LabelTable], text || '—');
+};
 
 /** The start of a text, on one line: what names a text block in the list (at most `max` characters, with an ellipsis). */
 export const excerpt = (text: string, max = 40): string => {

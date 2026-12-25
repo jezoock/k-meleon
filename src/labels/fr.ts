@@ -170,6 +170,7 @@ export const fr = {
   blockRedoneAll: 'Rétabli.',
   blockInsertPrevious: 'Ajouter un bloc avant',
   blockJoined: '{label} joint au bloc précédent.',
+  blockSplit: '{label} scindé en deux.',
   blockSlash: 'Blocs à ajouter',
   blockSlashCount: '{count} blocs à ajouter.',
   blockSettings: 'Réglages du bloc',

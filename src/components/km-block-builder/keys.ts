@@ -93,5 +93,8 @@ export const historyKey = (event: KeyInput, apple: boolean): 'undo' | 'redo' | u
   return key === 'y' && !event.shiftKey ? 'redo' : undefined;
 };
 
+/** Whether a key is pressed with Shift and no other modifier. */
+export const isShiftOnly = (event: KeyInput): boolean => !!event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+
 /** Whether a key is pressed alone: no modifier. */
 export const isPlainKey = (event: KeyInput): boolean => !hasModifier(event);

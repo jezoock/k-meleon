@@ -4,6 +4,7 @@ import 'dot-stash/components/ds-sortable.js';
 import type { ContentLoss, EditorErrorDetail, EditorLabels, PromptDetail, ValueChangeDetail } from '../../core';
 import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, BlockType, ContainerBlock, TextBlock } from '../../core/blocks';
+import { oneLine } from '../../core/attrs';
 import { isBaseBlockType } from '../../core/blocks/define';
 import { onBlockTypeRegistered } from '../../core/blocks/registry';
 import type { AttrSpec } from '../../core/schema';
@@ -34,8 +35,8 @@ import { columnCountOperations, columnsOf, removeColumnOperations } from './colu
 import { BlockDocument } from './document';
 import type { HistoryFocus } from './document';
 import { caretEdge, restoreOrder } from './dom';
-import { blockKeyStep, editorKeyAction, historyKey, isPlainKey, isToolbarShortcut, rovingIndex } from './keys';
-import { builderText, excerpt, sortableLabels, typeLabel } from './labels';
+import { blockKeyStep, editorKeyAction, historyKey, isPlainKey, isShiftOnly, isToolbarShortcut, rovingIndex } from './keys';
+import { builderText, excerpt, sortableLabels, typeLabel, valueLabel } from './labels';
 import type { BlockBuilderLabelKey } from './labels';
 import { blockRenderer } from './renderers';
 import type { BlockFileActions, BlockRenderContext, BlockRenderer, BlockRenderResult } from './renderers';
@@ -1238,8 +1239,9 @@ export class KmBlockBuilder {
     }
     if (this.isLocked || event.isComposing || event.keyCode === 229) return;
     if (this.slash?.id === id && this.slashKey(event)) return;
-    if (!isPlainKey(event) || (event.key !== 'Enter' && event.key !== 'Backspace')) return;
-    if (this.across(id, event.key)) {
+    // A heading holds one line: Shift-Enter does there what Enter does.
+    const takes = isPlainKey(event) ? event.key === 'Enter' || event.key === 'Backspace' : event.key === 'Enter' && isShiftOnly(event) && this.isSingleLine(id);
+    if (takes && this.across(id, event.key as 'Enter' | 'Backspace')) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -1257,9 +1259,14 @@ export class KmBlockBuilder {
     if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
       this.travel(event.inputType === 'historyUndo' ? 'undo' : 'redo', 'move');
       taken = true;
-    } else if (!event.isComposing && (event.inputType === 'insertParagraph' || event.inputType === 'deleteContentBackward')) {
+    } else if (!event.isComposing && ['insertParagraph', 'insertLineBreak', 'deleteContentBackward'].includes(event.inputType)) {
       const id = this.blockOf(target);
-      taken = id !== undefined && !!this.editorOf(id)?.contains(target) && this.across(id, event.inputType === 'insertParagraph' ? 'Enter' : 'Backspace');
+      // A line break is the editor's, but for a block of one line, where it is Enter.
+      taken =
+        id !== undefined &&
+        !!this.editorOf(id)?.contains(target) &&
+        (event.inputType !== 'insertLineBreak' || this.isSingleLine(id)) &&
+        this.across(id, event.inputType === 'deleteContentBackward' ? 'Backspace' : 'Enter');
     }
     if (taken) {
       event.preventDefault();
@@ -1267,18 +1274,27 @@ export class KmBlockBuilder {
     }
   }
 
-  /** Enter or Backspace in the editor of a text block: `true` when the builder took it (the caret was at an end of the block). */
+  /** Whether the text of a block is one line (a heading). */
+  private isSingleLine(id: string): boolean {
+    const block = this.placeOf(id)?.block;
+    return !!block && !!behaviorOf(this.typeOf(block)).singleLine;
+  }
+
+  /** Enter or Backspace in the editor of a text block: `true` when the builder took it (at an end of the block, or a split). */
   private across(id: string, key: 'Enter' | 'Backspace'): boolean {
     const editor = this.editorOf(id);
     const caret = editor ? portOf(editor)?.caret() : undefined;
     if (!caret) return false;
     const here: HistoryFocus = { kind: 'editor', id, selection: caret.selection };
     if (key === 'Enter') {
-      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret, this.offered());
+      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret, this.offered(), () => (editor ? portOf(editor)?.split() : undefined));
       if (plan === 'nothing') return true;
       if (!plan) return false;
-      const target: FocusTarget = { kind: 'editor', id: plan.block.id, at: 'start' };
-      return this.act(plan.operation, target, this.text('blockAdded', { label: this.typeName(plan.block.type) }), { undo: here, redo: { kind: 'editor', id: plan.block.id } });
+      const block = indexTree(this.doc.tree).places.get(id)?.block as Block;
+      const told = plan.splits ? this.text('blockSplit', { label: this.blockName(block) }) : this.text('blockAdded', { label: this.typeName(plan.block.type) });
+      // An empty block put before: the caret is where it was, after an undo and a redo too.
+      const target: FocusTarget = plan.stays ? { kind: 'editor', id } : { kind: 'editor', id: plan.block.id, at: 'start' };
+      return this.act(plan.operation, target, told, { undo: here, redo: plan.stays ? here : { kind: 'editor', id: plan.block.id } });
     }
     const plan = backspacePlan(this.doc.model, this.doc.tree, id, caret, this.offered());
     if (!plan) return false;
@@ -2081,7 +2097,7 @@ export class KmBlockBuilder {
         ...fields.map(field => ({
           ...field,
           label: this.word([`${block.type}.${field.name}`, field.name], humanize(field.name)),
-          choiceLabels: field.choices?.map(choice => (choice === null || choice === '' ? '—' : String(choice))),
+          choiceLabels: field.choices?.map(choice => valueLabel(this.labelTable(), block.type, field.name, choice)),
           error: this.settingsErrors[`${block.id}:${field.name}`],
         })),
       ],
@@ -2271,6 +2287,20 @@ export class KmBlockBuilder {
     event.preventDefault();
     event.stopPropagation();
     this.addImages(files, this.blockOf(event.target));
+  }
+
+  @Listen('paste', { capture: true })
+  linesPasteHandler(event: ClipboardEvent) {
+    const target = event.target;
+    if (this.isLocked || !(target instanceof HTMLElement) || !target.classList.contains('km-editor__content') || !this.owns(target)) return;
+    const id = this.blockOf(target);
+    const editor = id === undefined ? null : this.editorOf(id);
+    const text = event.clipboardData?.getData('text/plain').trim() ?? '';
+    // Several lines pasted into a block of one line: they are one, a space where each line ended.
+    if (!editor?.contains(target) || !this.isSingleLine(id as string) || !/[\r\n]/.test(text)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    portOf(editor)?.paste(oneLine(text));
   }
 
   @Listen('paste', { capture: true })
