@@ -79,6 +79,11 @@ export const setValueMissing = (internals: ElementInternals | undefined, host: H
   else internals.setValidity({});
 };
 
+/** Sets the validity: invalid for a reason of the component's own (`customError`), with its message. */
+export const setCustomError = (internals: ElementInternals | undefined, host: HTMLElement, message: string, anchor?: HTMLElement | null): void => {
+  if (isFormInternals(internals)) internals.setValidity({ customError: true }, message, anchor && host.contains(anchor) ? anchor : undefined);
+};
+
 /** Adds or removes a custom state of the element (`:state(<name>)`), where the browser has them. */
 export const setCustomState = (internals: ElementInternals | undefined, name: string, isOn: boolean): void => {
   const states = isFormInternals(internals) ? (internals.states as unknown as Set<string> | undefined) : undefined;

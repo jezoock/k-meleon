@@ -9,6 +9,7 @@
 @use './screenplay';
 @use './toolbar';
 @use './block-builder';
+@use './static-blocks';
 
 // The tokens the theme reads, so that it works on a page that does not load the theme of dot-stash. With :where() they have no
 // specificity: the theme of dot-stash, a configured copy of it or a rule of the page (`:root { --ds-color-primary-base: … }`)

@@ -3,6 +3,7 @@
 import type { BlockModel, BlockTree } from '../../core/blocks';
 import { createFrom } from './across';
 import { indexTree } from './structure';
+import type { Offered } from './structure';
 
 /** The longest filter typed after "/": past it, the text is text. */
 export const MAX_SLASH_QUERY = 40;
@@ -16,13 +17,17 @@ export interface SlashType {
   replace: boolean;
 }
 
-/** The block types that may take the place of a text block, or else go after it, in the order of the registry. */
-export const slashTypes = (model: BlockModel, tree: BlockTree, id: string): SlashType[] => {
+/**
+ * The block types that may take the place of a text block, or else go after it, in the order of the registry. A block that
+ * only goes in some containers (a list item) does not offer its own type: it would change nothing.
+ */
+export const slashTypes = (model: BlockModel, tree: BlockTree, id: string, offered: Offered = () => true): SlashType[] => {
   const place = indexTree(tree).places.get(id);
   if (!place || place.block.kind !== 'text') return [];
   const { textType } = place.block;
   const parent = place.parent?.id ?? null;
   return model.registry.names().flatMap((type): SlashType[] => {
+    if (!offered(type) || (type === place.block.type && model.registry.get(type)?.parents)) return [];
     const block = createFrom(model, type, textType);
     if (!block) return [];
     if (model.apply(tree, { op: 'replace', id, block }).ok) return [{ type, replace: true }];

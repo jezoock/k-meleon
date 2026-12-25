@@ -109,9 +109,50 @@ export const moveTargetsOf = (model: BlockModel, tree: BlockTree, id: string, na
   });
 };
 
+/** Which block types the menus may offer. */
+export type Offered = (name: string) => boolean;
+
+const all: Offered = () => true;
+
+/**
+ * The names of a list given as an array, as JSON, or separated by spaces or commas; `undefined` when no list is given at all
+ * (no attribute), which is not the empty list (`""`, `[]`).
+ */
+export const parseNames = (value: readonly string[] | string | null | undefined): readonly string[] | undefined => {
+  if (value === undefined || value === null) return undefined;
+  if (Array.isArray(value)) return value.map(String);
+  const text = String(value).trim();
+  if (text.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      // Not JSON: nothing is offered, which shows.
+      return [];
+    }
+  }
+  return text.split(/[\s,]+/).filter(Boolean);
+};
+
+/**
+ * The block types the menus of a builder offer: those of `allowed`, and those that only go in one of them (`list-item` with
+ * `list`, `column` with `columns`), which are useless without them. Without `allowed`, every type.
+ */
+export const offeredTypes = (model: BlockModel, allowed: readonly string[] | undefined): Offered => {
+  if (!allowed) return all;
+  const offered = new Set(allowed);
+  const names = model.registry.names();
+  for (let size = -1; size !== offered.size;) {
+    size = offered.size;
+    for (const name of names) if (model.registry.get(name)?.parents?.some(parent => offered.has(parent))) offered.add(name);
+  }
+  return name => offered.has(name);
+};
+
 /** The block types that a new block may have at a place (a parent, `null` at the top level, and an index), in the order of the registry. */
-export const insertableTypes = (model: BlockModel, tree: BlockTree, parent: string | null, index: number): string[] =>
+export const insertableTypes = (model: BlockModel, tree: BlockTree, parent: string | null, index: number, offered: Offered = all): string[] =>
   model.registry.names().filter(name => {
+    if (!offered(name)) return false;
     const created = model.createBlock(name);
     return created.ok && model.apply(tree, { op: 'insert', parent, index, block: created.block }).ok;
   });
@@ -130,14 +171,24 @@ export interface TransformOption {
   losses: readonly ContentLoss[];
 }
 
+/**
+ * Whether two leaves have nothing to do with each other: attributes, and none of the same name. One "transformed" into the
+ * other would lose all it is (an image into a separator).
+ */
+const unrelated = (from: Block, to: Block): boolean => {
+  if (from.kind !== 'leaf' || to.kind !== 'leaf') return false;
+  const names = Object.keys(to.attrs);
+  return (!!names.length || !!Object.keys(from.attrs).length) && !Object.keys(from.attrs).some(name => names.includes(name));
+};
+
 /** The types of the same kind a block can become where it is (`model.convert()`, then a `replace` that the rules accept). */
-export const transformOptions = (model: BlockModel, tree: BlockTree, id: string): TransformOption[] => {
+export const transformOptions = (model: BlockModel, tree: BlockTree, id: string, offered: Offered = all): TransformOption[] => {
   const block = indexTree(tree).places.get(id)?.block;
   if (!block || block.kind === 'opaque') return [];
   return model.registry.names().flatMap(name => {
-    if (name === block.type) return [];
+    if (name === block.type || !offered(name)) return [];
     const converted = model.convert(block, name);
-    if (!converted.ok) return [];
+    if (!converted.ok || unrelated(block, converted.block)) return [];
     const operation: BlockOperation = { op: 'replace', id, block: converted.block };
     return model.apply(tree, operation).ok ? [{ type: name, operation, losses: converted.losses }] : [];
   });

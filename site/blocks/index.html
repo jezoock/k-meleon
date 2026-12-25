@@ -13,7 +13,7 @@
     <script src="../assets/site.js"></script>
     <!-- The script tag integration, as the guide documents it: the lazy build of dist/, which defines every component. -->
     <script type="module" src="../k-meleon/k-meleon.esm.js"></script>
-    <!-- The block types of the page (with k-meleon/blocks), registered before the value is set. -->
+    <!-- Its value, and the static HTML of it (k-meleon/blocks). -->
     <script type="module" src="blocks.js"></script>
   </head>
   <body>
@@ -52,7 +52,8 @@
               </div>
               <km-block-builder id="builder" label="Page"></km-block-builder>
               <p class="hint">
-                The block types of this page (heading, separator, columns, column) are registered by its script with <code>k-meleon/blocks</code>; the builder brings the paragraph.
+                The builder brings the base blocks. It has no upload here, so an image takes an address; a host that gives one (<code>upload</code>) also lets files be dropped and
+                pasted.
               </p>
             </div>
 
@@ -62,10 +63,19 @@
                 <pre id="value" tabindex="0" aria-labelledby="value-title"></pre>
               </div>
               <div class="panel">
+                <h2 id="html-title" style="font-size: 1.15rem">Static HTML</h2>
+                <pre id="html" tabindex="0" aria-labelledby="html-title"></pre>
+              </div>
+              <div class="panel">
                 <h2 style="font-size: 1.15rem">Events</h2>
                 <ol id="log" role="log" aria-label="Events" tabindex="0"></ol>
               </div>
             </div>
+          </div>
+
+          <div class="panel">
+            <h2 id="rendered-title" style="font-size: 1.15rem">The page its HTML gives</h2>
+            <div id="rendered" role="region" aria-labelledby="rendered-title"></div>
           </div>
         </div>
       </section>

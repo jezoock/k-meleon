@@ -144,20 +144,20 @@ describe('km-block-builder: the "/" menu', () => {
     const builder = await empty();
     await typed(builder, '/');
     const content = contentOf(item(builder, 1)) as HTMLElement;
-    expect(options(builder).map(option => option.textContent)).toEqual(['Paragraph', 'Heading', 'Separator', 'Columns', 'Image']);
+    expect(options(builder).map(option => option.textContent)).toEqual(['Paragraph', 'Heading', 'Separator', 'Columns', 'Image', 'List', 'Quote', 'Code']);
     expect(menu(builder)?.getAttribute('role')).toBe('listbox');
     expect(menu(builder)?.getAttribute('aria-label')).toBe('Blocks to add');
     expect(content.getAttribute('role')).toBe('combobox');
     expect(content.getAttribute('aria-expanded')).toBe('true');
     expect(content.getAttribute('aria-controls')).toBe(menu(builder)?.id);
     expect(content.getAttribute('aria-activedescendant')).toBe(options(builder)[0].id);
-    expect(status(builder)).toBe('5 blocks to add.');
+    expect(status(builder)).toBe('8 blocks to add.');
     expect(focused()).toBe(content);
     await typed(builder, '{ArrowDown}{ArrowDown}');
     expect(active(builder)).toBe('Separator');
     expect(content.getAttribute('aria-activedescendant')).toBe(options(builder)[2].id);
     await typed(builder, '{ArrowUp}{ArrowUp}{ArrowUp}');
-    expect(active(builder)).toBe('Image');
+    expect(active(builder)).toBe('Code');
   });
 
   it('filters by what is typed, and Enter puts the block chosen in the place of the empty one', async () => {
@@ -213,7 +213,7 @@ describe('km-block-builder: the "/" menu', () => {
     const third = await empty();
     await typed(third, '/x');
     await typed(third, '{Backspace}');
-    expect(options(third).length).toBe(5);
+    expect(options(third).length).toBe(8);
   });
 
   it('not in a text that has something before the "/", nor when "/" is what is left of another text', async () => {

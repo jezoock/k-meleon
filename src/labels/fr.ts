@@ -7,8 +7,13 @@
 
 import type { EditorLabels } from '../core';
 
+// The labels of block types whose key needs quotes; `blockType.code` is apart from `code`, the inline mark of the editors.
+const blockNames = { 'list-item': 'Élément de liste', 'blockType.code': 'Code' };
+
 /** The French label table. */
 export const fr = {
+  // Names that are not identifiers, apart: the other keys of the table stay unquoted.
+  ...blockNames,
   // The editor.
   valueMissing: 'Veuillez renseigner ce champ.',
   // The toolbar and the commands of every editor.
@@ -123,9 +128,13 @@ export const fr = {
   blockHandle: 'Glisser pour déplacer',
   blockMoveUp: 'Monter',
   blockMoveDown: 'Descendre',
+  blockMoveLeft: 'Déplacer à gauche',
+  blockMoveRight: 'Déplacer à droite',
   blockMoveTo: 'Déplacer vers…',
   blockDuplicate: 'Dupliquer',
   blockDelete: 'Supprimer',
+  blockDuplicateRefused: 'Impossible de dupliquer {label} ici.',
+  blockDeleteRefused: 'Impossible de supprimer {label} ici.',
   blockTransform: 'Transformer en…',
   blockInsertAfter: 'Ajouter un bloc après',
   blockInsert: 'Ajouter un bloc',
@@ -135,6 +144,7 @@ export const fr = {
   blockTopLevel: 'Premier niveau',
   blockNumbered: '{type} {index}',
   blockIn: '{block} de {parent}',
+  blockColumnNumbered: '{type} {index} sur {count}',
   blockNoTarget: 'Nulle part où le déplacer',
   blockNoTransform: 'Aucun autre type',
   blockUnknown: 'Bloc inconnu «\u00a0{type}\u00a0»',
@@ -143,6 +153,8 @@ export const fr = {
   blockMoved: '{label} déplacé vers {target}.',
   blockMovedUp: '{label} monté, position {index} sur {count}.',
   blockMovedDown: '{label} descendu, position {index} sur {count}.',
+  blockMovedLeft: '{label} déplacé à gauche, position {index} sur {count}.',
+  blockMovedRight: '{label} déplacé à droite, position {index} sur {count}.',
   blockDuplicated: '{label} dupliqué.',
   blockDeleted: '{label} supprimé.',
   blockTransformed: '{label} transformé en {type}.',
@@ -166,6 +178,33 @@ export const fr = {
   blockSettingsNone: 'Ce bloc n’a aucun réglage.',
   blockTextType: 'Type de texte',
   blockSettingInvalid: 'Cette valeur n’est pas autorisée.',
+  blockColumnCount: 'Nombre de colonnes',
+  blockColumnsChanged: '{label}\u00a0: {count} colonnes.',
+  blockImageEmpty: 'Pas encore d’image.',
+  blockImageSource: 'Saisir l’adresse d’une image',
+  blockImageUpload: 'Téléverser une image',
+  blockImageReplace: 'Remplacer l’image',
+  blockUploading: 'Téléversement de {name}…',
+  blockUploaded: '{name} téléversé.',
+  blockUploadCancel: 'Annuler le téléversement',
+  blockUploadCancelled: 'Téléversement annulé.',
+  blockUploadFailed: 'Le téléversement de {name} a échoué.',
+  blockUploadRefused: 'L’adresse donnée par le téléversement de {name} n’est pas autorisée.',
+  blockUploadRetry: 'Réessayer',
+  blockUploadDismiss: 'Ignorer',
+  blockUploadPending: 'Une image est encore en cours de téléversement.',
+  blockImageNotAllowed: 'Impossible d’ajouter des images ici.',
+  // The base block types and their attributes (those that the texts above do not name).
+  list: 'Liste',
+  quote: 'Citation',
+  separator: 'Séparateur',
+  columns: 'Colonnes',
+  column: 'Colonne',
+  ordered: 'Numérotée',
+  citation: 'Source de la citation',
+  caption: 'Légende',
+  width: 'Largeur',
+  height: 'Hauteur',
 } satisfies EditorLabels;
 
 export default fr;

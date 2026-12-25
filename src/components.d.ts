@@ -6,17 +6,19 @@
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
 import { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
-import { BlockHistoryDetail } from "./components/km-block-builder/km-block-builder";
+import { BlockUpload } from "./components/km-block-builder/upload";
+import { BlockHistoryDetail, BlockUploadDetail } from "./components/km-block-builder/km-block-builder";
 import { BlockDocumentJson } from "./core/blocks";
 import { EditorEngine } from "./engine";
 export { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
-export { BlockHistoryDetail } from "./components/km-block-builder/km-block-builder";
+export { BlockUpload } from "./components/km-block-builder/upload";
+export { BlockHistoryDetail, BlockUploadDetail } from "./components/km-block-builder/km-block-builder";
 export { BlockDocumentJson } from "./core/blocks";
 export { EditorEngine } from "./engine";
 export namespace Components {
     /**
      * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
-     * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+     * blocks of the block types of the page and the base ones: headings, lists, quotes, code, images, separators, columns), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
      * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
      * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
      * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
@@ -24,6 +26,10 @@ export namespace Components {
      * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
      */
     interface KmBlockBuilder {
+        /**
+          * The block types the builder offers in "+", "/" and "Transform to…": a list of names, or the names separated by spaces (`allowed-blocks="paragraph heading image"`). The types that only go in one of them come with it (`list-item` with `list`, `column` with `columns`). Default: every registered type. The blocks a value already has are kept and edited whatever their type.
+         */
+        "allowedBlocks"?: readonly string[] | string;
         /**
           * Whether there is an undone change to redo (read-only).
           * @readonly
@@ -60,6 +66,11 @@ export namespace Components {
          */
         "name": string;
         /**
+          * How many uploads of images are pending (read-only; `kmUploadChange` says when it changes). While one is, the builder is invalid (`validity.customError`), so that a form is not submitted without the picture.
+          * @readonly
+         */
+        "pendingUploads": number;
+        /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */
         "readonly": boolean;
@@ -87,6 +98,10 @@ export namespace Components {
           * Undoes the last change of the blocks (a run of typing is one change); `false` when there is none. It emits `kmInput`, as the change it takes back did, and works while the builder is `readonly` or disabled, as for `<km-editor>`.
          */
         "undo": () => Promise<boolean>;
+        /**
+          * The upload of the host, for the files the user picks, drops or pastes into an image: it stores the file and resolves with the URL it is served at (or `{ url, alt, width, height }`); `signal` is aborted when the upload is cancelled or no longer wanted. Only a URL `isSafeUrl()` accepts is kept, never a `data:` or `blob:` one. Without it, an image takes a URL only.
+         */
+        "upload"?: BlockUpload;
         /**
           * The message of an invalid builder (read-only): `labels.valueMissing`, else the browser's own.
           * @readonly
@@ -310,11 +325,12 @@ declare global {
         "kmBlur": void;
         "kmError": EditorErrorDetail;
         "kmPrompt": PromptDetail;
+        "kmUploadChange": BlockUploadDetail;
         "kmHistoryChange": BlockHistoryDetail;
     }
     /**
      * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
-     * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+     * blocks of the block types of the page and the base ones: headings, lists, quotes, code, images, separators, columns), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
      * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
      * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
      * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
@@ -394,7 +410,7 @@ declare global {
 declare namespace LocalJSX {
     /**
      * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
-     * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+     * blocks of the block types of the page and the base ones: headings, lists, quotes, code, images, separators, columns), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
      * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
      * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
      * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
@@ -402,6 +418,10 @@ declare namespace LocalJSX {
      * `value`. Light DOM, as every component of dot-stash: the theme styles it from the page.
      */
     interface KmBlockBuilder {
+        /**
+          * The block types the builder offers in "+", "/" and "Transform to…": a list of names, or the names separated by spaces (`allowed-blocks="paragraph heading image"`). The types that only go in one of them come with it (`list-item` with `list`, `column` with `columns`). Default: every registered type. The blocks a value already has are kept and edited whatever their type.
+         */
+        "allowedBlocks"?: readonly string[] | string;
         /**
           * Whether there is an undone change to redo (read-only).
           * @readonly
@@ -462,6 +482,15 @@ declare namespace LocalJSX {
          */
         "onKmPrompt"?: (event: KmBlockBuilderCustomEvent<PromptDetail>) => void;
         /**
+          * `pendingUploads` changed: an upload started, ended or was cancelled.
+         */
+        "onKmUploadChange"?: (event: KmBlockBuilderCustomEvent<BlockUploadDetail>) => void;
+        /**
+          * How many uploads of images are pending (read-only; `kmUploadChange` says when it changes). While one is, the builder is invalid (`validity.customError`), so that a form is not submitted without the picture.
+          * @readonly
+         */
+        "pendingUploads"?: number;
+        /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */
         "readonly"?: boolean;
@@ -469,6 +498,10 @@ declare namespace LocalJSX {
           * The builder must have content for its form to be submitted (`valueMissing`): a block that is not an empty text block.
          */
         "required"?: boolean;
+        /**
+          * The upload of the host, for the files the user picks, drops or pastes into an image: it stores the file and resolves with the URL it is served at (or `{ url, alt, width, height }`); `signal` is aborted when the upload is cancelled or no longer wanted. Only a URL `isSafeUrl()` accepts is kept, never a `data:` or `blob:` one. Without it, an image takes a URL only.
+         */
+        "upload"?: BlockUpload;
         /**
           * The message of an invalid builder (read-only): `labels.valueMissing`, else the browser's own.
           * @readonly
@@ -656,6 +689,8 @@ declare namespace LocalJSX {
         "required": boolean;
         "label": string;
         "labels": EditorLabels | string;
+        "allowedBlocks": readonly string[] | string;
+        "pendingUploads": number;
         "canUndo": boolean;
         "canRedo": boolean;
         "validationMessage": string;
@@ -697,7 +732,7 @@ declare module "@stencil/core" {
         interface IntrinsicElements {
             /**
              * A block builder: a page as a list of blocks (paragraphs and other text blocks, each edited by its own `<km-editor>`, and the
-             * blocks of the block types of the page), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
+             * blocks of the block types of the page and the base ones: headings, lists, quotes, code, images, separators, columns), which the user adds, reorders (drag and drop, the keyboard, a toolbar), moves into and
              * out of containers ("Move to…"), duplicates, transforms and deletes; "/" in an empty block chooses its type, a panel holds the
              * settings of a block, and one history undoes and redoes every change. Its content is `value`, a string with each block between
              * comment delimiters (docs/blocks.md); `getDocument()` gives it as JSON. Each change by the user emits `kmInput`. It is a form
