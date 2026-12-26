@@ -113,6 +113,10 @@ export class PluginRuntime {
   private observer: MutationObserver | undefined;
   private focusTarget: HTMLElement | undefined;
   private readonly onFocus = () => this.raise();
+  /** A popover or a dialog of the page that opened (`toggle` does not bubble: heard in the capture phase). */
+  private readonly onToggle = (event: Event) => {
+    if (event.target !== this.overlay && (event as Event & { newState?: string }).newState === 'open') this.raise();
+  };
 
   readonly plugin: Plugin;
 
@@ -211,6 +215,7 @@ export class PluginRuntime {
     this.observer?.disconnect();
     this.observer = undefined;
     this.focusTarget?.removeEventListener('focusin', this.onFocus);
+    this.focusTarget?.ownerDocument.removeEventListener('toggle', this.onToggle, true);
     this.focusTarget = undefined;
     this.overlay?.remove();
     this.overlay = undefined;
@@ -343,8 +348,8 @@ export class PluginRuntime {
       place.appendChild(overlay);
       this.overlay = overlay;
       // The top layer stacks in the order things were shown: a dialog or a popover the page opens after the layer covers it.
-      // So the layer is raised again when what it holds changes (a list shown, moved, filled) and when the content gets the
-      // focus (back in a dialog opened again).
+      // So the layer is raised again when what it holds changes (a list shown, moved, filled), when the content gets the focus
+      // (back in a dialog opened again), and when a popover or a dialog of the page opens (where the browser tells it).
       this.observer?.disconnect();
       const Observer = view.dom.ownerDocument.defaultView?.MutationObserver;
       if (hasPopover(overlay) && Observer) {
@@ -352,8 +357,10 @@ export class PluginRuntime {
         this.observer.observe(overlay, { subtree: true, childList: true, attributes: true, characterData: true });
       }
       this.focusTarget?.removeEventListener('focusin', this.onFocus);
+      this.focusTarget?.ownerDocument.removeEventListener('toggle', this.onToggle, true);
       this.focusTarget = view.dom as HTMLElement;
       this.focusTarget.addEventListener('focusin', this.onFocus);
+      this.focusTarget.ownerDocument.addEventListener('toggle', this.onToggle, true);
     }
     return this.overlay;
   }

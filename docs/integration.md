@@ -129,7 +129,7 @@ It uses `ds-sortable` of dot-stash, which the lazy build defines with it and `de
 
 ## Plugins and linked entities
 
-`plugins` (a property, experimental in 0.5.0) gives an editor the host's plugins, before those of its text type: code that watches the text at the caret, decorates it, takes keys and shows a list in the editor's overlay layer, as an autocompletion does. Set a new array to change them; a plugin runs while the rich view is in the page. See [Editor plugins](guides/plugins.md).
+`plugins` (a property, experimental in 0.5.0) gives an editor the host's plugins, before those of its text type: code that watches the text at the caret, decorates it, takes keys and shows a list in the editor's overlay layer, as an autocompletion does. Give an array of other plugin objects to change them (the same objects in a new array keep running); a plugin runs while the rich view is in the page. See [Editor plugins](guides/plugins.md).
 
 ```js
 import { mentions } from './mentions.js';

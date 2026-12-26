@@ -5,6 +5,7 @@ import type { InputRule, MatchGroup } from './commands';
 import type { PrefixBlockRule, SyntaxDefinition, Template } from './syntax';
 import { SchemaDefinitionError } from './render';
 import type { TextType } from './text-type';
+import { regexpError } from './regexp';
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 
@@ -134,12 +135,12 @@ export const inputRuleProblems = (type: TextType, rules: readonly InputRule[] = 
   rules.flatMap((rule, index) => {
     const found: InputRuleProblem[] = [];
     const fail = (reason: string) => found.push({ index, match: rule.match, reason });
-    try {
-      new RegExp(rule.match, rule.ignoreCase ? 'i' : '');
-      if ('notFollowedBy' in rule && rule.notFollowedBy) new RegExp(rule.notFollowedBy, 'u');
-    } catch {
+    if (
+      typeof rule.match !== 'string' ||
+      regexpError(rule.match, rule.ignoreCase ? 'i' : '') !== undefined ||
+      ('notFollowedBy' in rule && rule.notFollowedBy && regexpError(rule.notFollowedBy, 'u') !== undefined)
+    )
       fail('is not a valid regular expression.');
-    }
     const blocks = type.schema.blocks;
     const names = 'setBlock' in rule ? [rule.setBlock] : 'wrap' in rule ? [rule.wrap] : 'setWrapper' in rule ? [rule.setWrapper] : [];
     for (const name of names) if (!(name in blocks)) fail(`names the block "${name}", which the schema does not have.`);

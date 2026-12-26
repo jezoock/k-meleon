@@ -443,3 +443,164 @@ describe('linked entities in the editor', () => {
     expect(await editor.getEntities()).toEqual([]);
   });
 });
+
+/** A plugin that shows a list in the overlay layer once something is typed, as an autocompletion does. */
+const lister = () => {
+  const list = Object.assign(document.createElement('ul'), { className: 'listed', textContent: 'suggestion', hidden: true });
+  Object.assign(list.style, { margin: '0', padding: '8px', width: '160px', height: '60px', background: 'red' });
+  const plugin: EditorPlugin = {
+    name: 'lister',
+    setup(context) {
+      context.mount(list);
+      context.onUpdate(update => {
+        if (!update.docChanged) return;
+        const { left, bottom } = context.coordsAt(context.selection.head);
+        Object.assign(list.style, { left: `${left}px`, top: `${bottom}px` });
+        list.hidden = false;
+      });
+    },
+  };
+  // Whether the list is what the pointer would hit at its middle: painted over everything.
+  const onTop = () => {
+    const rect = list.getBoundingClientRect();
+    return !list.hidden && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === list;
+  };
+  return { plugin, list, onTop };
+};
+
+describe('plugins: the overlay layer over what the page opens later', () => {
+  it('stays over a modal dialog opened after it, and opened again', async () => {
+    await mount('<dialog><km-editor type="markdown"></km-editor></dialog>');
+    const dialog = document.querySelector('dialog') as HTMLDialogElement;
+    const editor = dialog.querySelector('km-editor') as Editor;
+    await vi.waitFor(() => expect(editor.classList.contains('km-editor--markdown')).toBe(true));
+    const { plugin, onTop } = lister();
+    editor.plugins = [plugin];
+    dialog.showModal();
+    await editor.setFocus();
+    await userEvent.keyboard('hi @');
+    await nextFrame();
+    await vi.waitFor(() => expect(onTop()).toBe(true));
+    dialog.close();
+    dialog.showModal();
+    await editor.setFocus({ at: 'end' });
+    await nextFrame();
+    await vi.waitFor(() => expect(onTop()).toBe(true));
+    dialog.close();
+  });
+
+  it('stays over a popover of the page opened after it', async () => {
+    await mount('<div popover="auto" style="padding: 40px"><km-editor type="markdown"></km-editor></div>');
+    const panel = document.querySelector('[popover]') as HTMLElement;
+    if (typeof panel.showPopover !== 'function') return;
+    const editor = panel.querySelector('km-editor') as Editor;
+    await vi.waitFor(() => expect(editor.classList.contains('km-editor--markdown')).toBe(true));
+    const { plugin, onTop } = lister();
+    editor.plugins = [plugin];
+    panel.showPopover();
+    await editor.setFocus();
+    await userEvent.keyboard('hi @');
+    await nextFrame();
+    await vi.waitFor(() => expect(onTop()).toBe(true));
+    // The panel stays open: showing the layer is no light dismiss.
+    expect(panel.matches(':popover-open')).toBe(true);
+    panel.hidePopover();
+  });
+});
+
+describe('plugins: review fixes', () => {
+  it('keep their decorations through a value from code that is the same, and hear of one that is not', async () => {
+    const editor = await editorOf('markdown', 'find me');
+    const updates: EditorUpdate[] = [];
+    editor.plugins = [
+      {
+        name: 'finder',
+        setup(context) {
+          context.setDecorations([{ kind: 'inline', from: 1, to: 5, class: 'hit' }]);
+          context.onUpdate(update => updates.push(update));
+        },
+      },
+    ];
+    expect(editor.querySelectorAll('.hit')).toHaveLength(1);
+    await editor.setValue('find me');
+    await editor.setDocument(await editor.getDocument());
+    expect(editor.querySelectorAll('.hit')).toHaveLength(1);
+    expect(updates.filter(update => update.docChanged)).toEqual([]);
+    await editor.setValue('other');
+    expect(updates.filter(update => update.docChanged)).toEqual([expect.objectContaining({ docChanged: true, origin: 'api' })]);
+  });
+
+  it('refuse a plugin with data the editor cannot use, before and after it connects, and keep the others running', async () => {
+    const errors = consoleErrors();
+    const bad = { name: 'bad', keymap: { 'Ctlr-x': 'bold' } } as EditorPlugin;
+    const early = document.createElement('km-editor');
+    early.type = 'markdown';
+    early.value = 'kept';
+    early.plugins = [bad];
+    document.body.appendChild(early);
+    await vi.waitFor(() => expect(content(early)?.textContent).toBe('kept'));
+    const editor = await editorOf('markdown', 'a');
+    const good = recorder('good');
+    editor.plugins = [good.plugin];
+    editor.plugins = [good.plugin, bad];
+    editor.plugins = [good.plugin, { name: 'rules', inputRules: [null] } as unknown as EditorPlugin];
+    expect(good.log).toEqual(['setup markdown rich']);
+    expect(errors().filter(message => message.startsWith('k-meleon: the plugin "bad" was refused:'))).toHaveLength(2);
+    expect(errors().some(message => message.startsWith('k-meleon: the plugin "rules" was refused:'))).toBe(true);
+  });
+
+  it('follow a setup that sets plugins once the setups are done', async () => {
+    const editor = await editorOf('markdown', 'a');
+    const log: string[] = [];
+    const named = (name: string, more?: () => void): EditorPlugin => ({
+      name,
+      setup() {
+        log.push(`setup ${name}`);
+        more?.();
+        return () => void log.push(`dispose ${name}`);
+      },
+    });
+    const inner = named('inner');
+    editor.plugins = [named('outer', () => (editor.plugins = [inner])), named('other')];
+    expect(log).toEqual(['setup outer', 'setup other', 'dispose other', 'dispose outer', 'setup inner']);
+    editor.plugins = [];
+    expect(log.at(-1)).toBe('dispose inner');
+  });
+
+  it('emit kmInput for what a setup applies when the rich view shows again', async () => {
+    const editor = await editorOf('markdown', 'y');
+    editor.mode = 'source';
+    await vi.waitFor(() => expect(editor.mode).toBe('source'));
+    editor.plugins = [{ name: 'signer', setup: context => void context.apply([{ op: 'replace', from: 1, to: 1, content: [{ type: 'text', text: 'Z' }] }]) }];
+    const inputs: string[] = [];
+    editor.addEventListener('kmInput', event => inputs.push(event.detail.value));
+    editor.mode = 'rich';
+    await vi.waitFor(() => expect(inputs).toEqual(['Zy']));
+    expect(editor.value).toBe('Zy');
+  });
+
+  it('keep Enter for a host plugin that binds it, in an editor of the block builder', async () => {
+    const builder = await mountBuilder(p('abcd'));
+    const editor = builder.querySelector('km-editor') as Editor;
+    editor.plugins = [{ name: 'enter', commands: [{ id: 'bang', run: [{ op: 'insertText', text: '!' }] }], keymap: { Enter: 'bang' } }];
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{Enter}');
+    await settle(builder);
+    expect(builder.querySelectorAll('km-editor')).toHaveLength(1);
+    expect(builder.value).toContain('ab!cd');
+    // At the end too: no new block.
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
+    expect(builder.querySelectorAll('km-editor')).toHaveLength(1);
+    expect(builder.value).toContain('ab!cd!');
+  });
+
+  it('read an entity pasted with a label a formatter wrapped', async () => {
+    const editor = await editorOf('markdown', '');
+    const data = new DataTransfer();
+    data.setData('text/html', '<p>\n  <span data-km-entity="user" data-id="42">\n    @Léa\n  </span>\n</p>');
+    content(editor).dispatchEvent(clipboardEvent('paste', data));
+    expect(editor.value).toBe('[@Léa](km:user/42)');
+  });
+});

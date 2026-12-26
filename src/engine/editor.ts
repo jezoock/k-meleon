@@ -1203,9 +1203,15 @@ export class EditorEngine {
     if (next.length === this.hostPlugins.length && next.every((plugin, index) => plugin === this.hostPlugins[index])) return;
     // The new key bindings, rules and commands first: if they cannot be made, the plugins running go on.
     const before = { hostPlugins: this.hostPlugins, active: this.active, commands: this.commands, plugins: this.plugins };
+    const active = activePlugins(next, this.textType);
+    // The same plugins active (another one given was refused): they keep running.
+    if (active.length === before.active.length && active.every((entry, index) => entry.plugin === before.active[index].plugin)) {
+      this.hostPlugins = next;
+      return;
+    }
     try {
       this.hostPlugins = next;
-      this.active = activePlugins(next, this.textType);
+      this.active = active;
       this.commands = this.commandsOfPlugins();
       this.plugins = this.createPlugins();
     } catch (error) {

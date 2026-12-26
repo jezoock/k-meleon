@@ -28,6 +28,7 @@ import { SyntaxDefinitionError } from './errors';
 import { SchemaModel } from './model';
 import type { BlockInfo } from './model';
 import { CompiledTemplate, Escapes, escapeRegExp, failer, placeholderNames } from './templates';
+import { regexpError } from '../regexp';
 
 /** A separator, compiled: the form written, and how it is read. */
 export interface CompiledSeparator {
@@ -406,11 +407,8 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
   ) => {
     const fail = failer(name, where);
     for (const [placeholder, pattern] of Object.entries(options.patterns ?? {})) {
-      try {
-        new RegExp(pattern, 'u');
-      } catch (error) {
-        fail(`the pattern of {${placeholder}} is not a valid regular expression (${(error as Error).message})`);
-      }
+      const error = regexpError(pattern, 'u');
+      if (error !== undefined) fail(`the pattern of {${placeholder}} is not a valid regular expression (${error})`);
     }
     for (const placeholder of placeholderNames(value)) {
       if (!(placeholder in (options.reserved ?? {})) && !attrNames.includes(placeholder))

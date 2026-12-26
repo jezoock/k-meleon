@@ -28,7 +28,7 @@ export interface Rect {
 /**
  * Something shown over the content without changing the document: classes on a range of text (syntax highlighting, a
  * search match, an autocompletion query), classes on a block, or an element at a position (a widget). A block decoration
- * goes on the innermost block around `at` (between blocks, the one after it). A decoration out of the document, or an inline
+ * goes on the innermost block around `at` (between blocks, in the document, a list or a quote, the one after it). A decoration out of the document, or an inline
  * one that is empty, is left out.
  * @experimental
  */
@@ -72,7 +72,8 @@ export interface PluginContext extends EditorContext {
   /**
    * Shows an element in the overlay layer of the editor: a layer over the viewport (`position: fixed`, in the top layer where
    * the browser has popovers), so that no overflow or stacking context of the page clips it. Place the element with
-   * `position: absolute` and the coordinates of `coordsAt()`. The layer lets clicks through; the element takes them.
+   * `position: absolute` and the coordinates of `coordsAt()`. The layer lets clicks through; the element takes them. It is
+   * raised again over a dialog or a popover the page opens later, when what it holds changes or the content gets the focus.
    */
   mount(element: HTMLElement): Dispose;
 }
@@ -93,7 +94,8 @@ export interface EditorPlugin {
   /**
    * Runs when the plugin becomes active in an editor: the rich view shows (the editor connects, leaves the source view), its
    * text type changes to one that has it, or the host sets plugins that have it. The function it returns runs when it stops
-   * being active. A setup that throws is reported on the console and stopped; the other plugins go on.
+   * being active. A setup that throws (or, from JavaScript, an `async` one that rejects) is reported on the console and stopped;
+   * the other plugins go on.
    */
   setup?(context: PluginContext): Dispose | void;
 }

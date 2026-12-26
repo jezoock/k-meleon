@@ -28,7 +28,7 @@ export const pluginProblem = (plugin: EditorPlugin, type: TextType): string | un
       try {
         toEngineChord(chord);
       } catch (error) {
-        return `its key binding "${chord}": ${(error as Error).message}`;
+        return `its key binding "${chord}": ${(error as Error).message.replace(/\.$/, '')}`;
       }
       const command = isObject(binding) ? binding.command : binding;
       if (typeof command !== 'string' || !command) return `its key binding "${chord}" names no command`;
@@ -39,7 +39,7 @@ export const pluginProblem = (plugin: EditorPlugin, type: TextType): string | un
     for (const [i, rule] of inputRules.entries()) if (!isObject(rule) || typeof rule.match !== 'string') return `its input rule ${i + 1} has no match`;
     try {
       const [problem] = inputRuleProblems(type, inputRules as InputRule[]);
-      if (problem) return `its input rule ${problem.index + 1} (${problem.match}) ${problem.reason}`;
+      if (problem) return `its input rule ${problem.index + 1} (${problem.match}) ${problem.reason.replace(/\.$/, '')}`;
     } catch (error) {
       return `its input rules: ${(error as Error).message}`;
     }

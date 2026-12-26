@@ -104,6 +104,14 @@ for (const name of ['html', 'markdown', 'plain', 'rtf', 'screenplay']) {
   const type = await import('k-meleon/types/' + name);
   check(Object.keys(type).length > 0, 'import of k-meleon/types/' + name + ': no export');
 }
+// A pattern that does not compile is refused in the built code too (a minifier once removed the check).
+let refused = false;
+try {
+  core.defineTextType({ name: 'pattern-check', label: 'x', schema: { blocks: { paragraph: {} } }, inputRules: [{ match: '(', text: 'x' }] });
+} catch {
+  refused = true;
+}
+check(refused, 'defineTextType of k-meleon: an input rule whose pattern does not compile is accepted');
 // The entities of a stored value, read in Node (a server that notifies the people mentioned).
 const { markdown } = await import('k-meleon/types/markdown');
 const entities = core.readEntities?.(markdown, 'hi [@L\u00e9a](km:user/a%2Fb)');
