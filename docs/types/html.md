@@ -58,7 +58,7 @@ A mention, a tag or any other reference to a record of the application is an `en
 <p>Ask <span data-km-entity="user" data-id="42">@Léa</span> about it.</p>
 ```
 
-- **`data-km-entity`**, the kind: 1 to 32 characters, `a` to `z`, digits and `-`, starting with a letter. **`data-id`**: 1 to 256 characters, any (escaped as attribute values are). **The text**: the label, 1 to 256 characters on one line; markup inside the span is read as its text (`<b>@</b>Léa` is the label `@Léa`).
+- **`data-km-entity`**, the kind: 1 to 32 characters, `a` to `z`, digits and `-`, starting with a letter. **`data-id`**: 1 to 256 characters, any but control characters (escaped as attribute values are). **The text**: the label, 1 to 256 characters on one line, without control characters (they are removed, a tab is a space); markup inside the span is read as its text (`<b>@</b>Léa` is the label `@Léa`).
 - Only that span is an entity: a span without both attributes, or whose values do not fit, is unwrapped (its content stays), and its other attributes (`class`, `style`, handlers) are never read. It is one piece in the editor, written back as the same span; a document given with one that does not fit is written with its label only.
 - Copy writes it as that span, so pasting between editors keeps it; pasted HTML from elsewhere keeps only the exact span. The Markdown form is `[@Léa](km:user/42)` ([Markdown](markdown.md#linked-entities)), and converting between the two keeps entities without a loss; to `plain`, `rtf` or `screenplay` an entity becomes its label, and the report says so.
 - `getEntities()` of the editor and `readEntities(html, value)` of `k-meleon` list them; an autocompletion plugin inserts them ([Editor plugins](../guides/plugins.md)).

@@ -5,7 +5,7 @@
 // it holds the query, case and accents aside (src/core/fold.ts).
 
 import { entityAttrProblem, normalizeEntity } from '../core/entity';
-import { foldedMatch } from '../core/fold';
+import { fold, foldedMatch } from '../core/fold';
 import type { Suggestion } from '../core';
 
 /** The most entries of an answer read: a provider that gives thousands costs no more than this. */
@@ -78,4 +78,18 @@ const toOption = (given: unknown, query: string, idPrefix: string, labelPrefix: 
     if (found) option.highlight = [found];
   }
   return option;
+};
+
+/**
+ * The options of an answer that still hold a new query (case and accents aside), marked where they hold it: what the list
+ * shows while the answer for that query is pending. All of them for an empty query.
+ */
+export const stillMatching = (options: readonly SuggestionOption[], query: string): SuggestionOption[] => {
+  if (!fold(query)) return [...options];
+  const kept: SuggestionOption[] = [];
+  for (const option of options) {
+    const found = foldedMatch(option.label, query);
+    if (found) kept.push({ ...option, highlight: [found] });
+  }
+  return kept;
 };

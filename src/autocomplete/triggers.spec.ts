@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AutocompleteTrigger } from '../core';
 import { expectLinearTime } from '../../test/helpers/timing';
-import { compileTrigger, matchTrigger, MAX_QUERY_LENGTH } from './triggers';
+import { compileTrigger, describeTrigger, matchTrigger, MAX_QUERY_LENGTH } from './triggers';
 
 // The triggers of the autocompletion (src/autocomplete/triggers.ts): their checks and defaults, and where each kind matches the
 // text before the caret, in linear time.
@@ -173,5 +173,15 @@ describe('matchTrigger: time', () => {
         'pattern',
       );
     }
+  });
+});
+
+describe('describeTrigger', () => {
+  it('names a trigger as messages do', () => {
+    const provider = { search: () => [] };
+    expect(describeTrigger(compileTrigger({ trigger: '@', kind: 'user', provider }, 0))).toBe('"@"');
+    expect(describeTrigger(compileTrigger({ trigger: '[[', close: ']]', kind: 'page', provider }, 0))).toBe('"[[" … "]]"');
+    expect(describeTrigger(compileTrigger({ pattern: /:(\w+)$/, insert: 'text', provider }, 0))).toBe('the pattern /:(\\w+)$/');
+    expect(describeTrigger(compileTrigger({ block: 'character', insert: 'text', provider }, 0))).toBe('the textblocks "character"');
   });
 });

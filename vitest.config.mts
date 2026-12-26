@@ -90,6 +90,31 @@ const mouse: BrowserCommand<[action: 'move' | 'down' | 'up', x?: number, y?: num
   }
 };
 
+/**
+ * The media features of the page of the tests (Playwright's `emulateMedia()`): forced colors, the color scheme; `null` gives the
+ * browser's back. Forced colors are emulated by Chromium only.
+ */
+const emulateMedia: BrowserCommand<[media: { forcedColors?: 'active' | 'none' | null; colorScheme?: 'light' | 'dark' | null }]> = async ({ page }, media) => {
+  await page.emulateMedia(media);
+};
+
+/**
+ * An input method in the focused element (CDP: Chromium only): each text of `steps` composed in turn, then `commit` inserted in
+ * their place, as pinyin (`n`, `ni`, then `你`) or a dead key (`´`, then `é`).
+ */
+const compose: BrowserCommand<[steps: string[], commit: string]> = async ({ page }, steps, commit) => {
+  const session = await page.context().newCDPSession(page);
+  try {
+    for (const text of steps) {
+      await session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+      await page.waitForTimeout(50);
+    }
+    await session.send('Input.insertText', { text: commit });
+  } finally {
+    await session.detach();
+  }
+};
+
 /** The browsers of the browser tests, as Playwright names them. */
 const BROWSERS = ['chromium', 'firefox', 'webkit'] as const;
 
@@ -166,7 +191,7 @@ export default defineVitestConfig({
             instances: browsers.map(browser => ({ browser, provider: provider(browser) })),
             viewport: { width: 1280, height: 800 },
             // The accessibility tree of Chromium (test/helpers/browser.ts: accessibleNode()), which the tests call in Chromium only.
-            commands: { accessibleNode, mouse },
+            commands: { accessibleNode, mouse, emulateMedia, compose },
             // No screenshot files in the repository: the error and the DOM say what failed.
             screenshotFailures: false,
           },

@@ -800,6 +800,25 @@ km-block-builder.--disabled {
   .km-block-builder__block.--selected {
     border-color: Highlight;
   }
+
+  // The letters of the "/" menu that match its filter: in the color of the text, and of the active option there (the browser
+  // would paint them as <mark>, or lose them on the forced background).
+  .km-block-builder__slash .ds-suggestions__mark {
+    color: CanvasText;
+    background-color: Canvas;
+  }
+
+  .km-block-builder__slash .ds-suggestions__option.--active {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background-color: Highlight;
+    outline-color: HighlightText;
+
+    .ds-suggestions__mark {
+      color: HighlightText;
+      background-color: Highlight;
+    }
+  }
 }
 
 // The images of the icons drawn above, as custom properties on :root.

@@ -16,6 +16,7 @@ import { Decoration as PmDecoration, DecorationSet } from 'prosemirror-view';
 import type { EditorView } from 'prosemirror-view';
 import type { Decoration, Dispose, EditableAttributes, EditorContext, EditorPlugin, EditorUpdate, KeyChord, PluginContext, Rect } from '../core';
 import { toEngineChord } from './keymap';
+import { applyOperations } from './operations';
 import { editableAttributeProblem } from './plugin-check';
 
 /** The class of the overlay layer, in the element the view is mounted in. */
@@ -504,6 +505,14 @@ export class PluginRuntime {
           return { left, top, right, bottom };
         } catch {
           return zero;
+        }
+      },
+      canApply: operations => {
+        if (!owner.alive) return false;
+        try {
+          return applyOperations(host.state.tr, operations);
+        } catch {
+          return false;
         }
       },
       setAttributes: (attributes: EditableAttributes) => {

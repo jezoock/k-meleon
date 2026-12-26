@@ -445,6 +445,8 @@ export class KmEditor {
 
   /** Whether a plugin showed a list of the editable element, as told last (`PLUGIN_EXPANDED_EVENT`). */
   private pluginExpanded = false;
+  /** The attributes a list of the host sets on the editable element (the "/" menu of the block builder: `setListAttributes()`). */
+  private hostList: Record<string, string> | undefined;
 
   /** The plugins changed the attributes of the editable element: a component that holds the editor hears when one opens or closes a list. */
   private pluginAttributesHandler = () => {
@@ -1460,6 +1462,10 @@ export class KmEditor {
       // The plugins run in the rich view only.
       pluginKey: event => !this.sourceEngine && engine.pluginKey(event),
       pluginExpanded: () => !this.sourceEngine && engine.pluginExpanded,
+      setListAttributes: attributes => {
+        this.hostList = attributes && { ...attributes };
+        this.syncContent();
+      },
     };
   }
 
@@ -1618,6 +1624,11 @@ export class KmEditor {
     if (this.required && !isDisabled) attributes['aria-required'] = 'true';
     // Invalid but not shown yet: "false", as the browser would tell assistive technologies it is invalid from the start.
     if (isMissing) attributes['aria-invalid'] = this.isValidityShown ? 'true' : 'false';
+    // A list of the block builder around it (its "/" menu): the combobox pattern, under what the plugins set (the engine).
+    if (this.hostList && !this.isSource) {
+      if (this.hostList.role && this.hostList.role !== attributes.role) delete attributes['aria-multiline'];
+      Object.assign(attributes, this.hostList);
+    }
 
     const text = JSON.stringify(attributes);
     if (text !== this.contentAttributes) {

@@ -91,11 +91,23 @@
       border-color: CanvasText;
     }
 
+    // The marks of the query: in the color of the text (the browser would paint them as <mark>, MarkText on Mark, or lose them
+    // on the forced background); in that of the active option there.
+    .ds-suggestions__mark {
+      color: CanvasText;
+      background-color: Canvas;
+    }
+
     .ds-suggestions__option.--active {
       forced-color-adjust: none;
       color: HighlightText;
       background-color: Highlight;
       outline-color: HighlightText;
+
+      .ds-suggestions__mark {
+        color: HighlightText;
+        background-color: Highlight;
+      }
     }
 
     .ds-suggestions__option.--disabled {

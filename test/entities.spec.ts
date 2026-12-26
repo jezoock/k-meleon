@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KmDocument, KmNode } from '../src/core';
 import { readValue, writeValue } from '../src/core/format';
-import { ENTITY_KIND, decodeEntityId, encodeEntityId, entitiesOf, entityAttrProblem, isEntity } from '../src/core/entity';
+import { ENTITY_KIND, decodeEntityId, encodeEntityId, entitiesOf, entityAttrProblem, isEntity, normalizeEntity } from '../src/core/entity';
 import { readEntities } from '../src/core/read-entities';
 import { prepareConversion } from '../src/core/conversion';
 import { sanitizeDocument } from '../src/core/sanitize';
@@ -46,6 +46,18 @@ describe('what an entity holds', () => {
     expect(decodeEntityId('%FF')).toBeNull();
     const samples = ['42', ' ', '%', '%25', '](km:x/y)', '\\', '[', '😀', 'line\nend', '\u0000', '中文', 'a&amp;b'];
     for (const id of samples) expect(decodeEntityId(encodeEntityId(id) as string)).toBe(id);
+  });
+
+  it('has no control character: an id with one is none, a label is read without them (a tab is a space)', () => {
+    for (const id of ['a\u0000b', '\u0001', 'a\tb', 'a\u001Fb', 'a\u007Fb']) expect(entityAttrProblem('id', id)).toBeDefined();
+    for (const label of ['@a\u0000b', 'a\tb', 'a\u007F']) expect(entityAttrProblem('label', label)).toBeDefined();
+    expect(normalizeEntity({ kind: 'user', id: '1', label: '@a\u0000b\u0007' }).label).toBe('@ab');
+    expect(normalizeEntity({ kind: 'user', id: '1', label: '@a\tb' }).label).toBe('@a b');
+    // Markdown and HTML read the same: neither keeps a NUL (HTML's parser would drop it where Markdown kept `%00`).
+    const nul = entity('user', '1', '@a\u0000b');
+    for (const type of [markdown, html]) expect(readEntities(type, writeValue(type, doc(nul)))).toEqual([{ kind: 'user', id: '1', label: '@ab' }]);
+    expect(readEntities(markdown, '[@a](km:user/x%00y)')).toEqual([]);
+    expect(readEntities(html, '<p><span data-km-entity="user" data-id="x&#1;y">@a</span></p>')).toEqual([]);
   });
 
   it('is never a link: the km: scheme is refused', () => {

@@ -3,7 +3,7 @@
 // them (`TextType.plugins`), and so does the host application (`<km-editor>.plugins`, before the type's). Experimental in
 // 0.5.0: the shape may change in a minor release (docs/adr/0006-plugins-and-entities.md, docs/guides/plugins.md).
 
-import type { CommandSpec, InputRule, KeyBindings, KeyChord } from './commands';
+import type { CommandSpec, EditOperation, InputRule, KeyBindings, KeyChord } from './commands';
 import type { EditorContext } from './context';
 import type { Position } from './document';
 
@@ -46,7 +46,15 @@ export interface EditorUpdate {
   selectionChanged: boolean;
   /** Whether the change came from the user (typing, pasting, a command) or from code (`value`, `setDocument()`). */
   origin: 'user' | 'api';
+  /**
+   * What made a change of the user, where the editor knows it: `paste`, `drop`, `cut`, `history` (undo, redo) or
+   * `composition` (an input method, a dead key). Left out for the rest: typing, deleting, a command, an edit of a plugin.
+   */
+  input?: EditorInput;
 }
+
+/** What made a change of the user (`EditorUpdate.input`). @experimental */
+export type EditorInput = 'paste' | 'drop' | 'cut' | 'history' | 'composition';
 
 /**
  * The attributes a plugin may set on the editable element (`PluginContext.setAttributes()`): those of the editable combobox
@@ -100,6 +108,11 @@ export interface PluginContext extends EditorContext {
    * host's plugins first).
    */
   setAttributes(attributes: EditableAttributes): void;
+  /**
+   * Whether `apply(operations)` would apply now, changing nothing: what the schema of the text type takes at a place (an
+   * entity, where the type has none, does not apply).
+   */
+  canApply(operations: readonly EditOperation[]): boolean;
 }
 
 /**

@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import type { DataProvider, SearchOptions, Suggestion, TextType } from '../core';
 import { defineBlockType, getBlockTypeRegistry } from '../core/blocks';
 import { registerTextType } from '../default-registry';
-import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../test/helpers/browser';
+import { accessibleNode, clipboardEvent, compose, emulateMedia, hasAccessibilityTree, hasChromiumInput, mount, nextFrame } from '../../test/helpers/browser';
 import { contentOf, item, mountBuilder, settle, texts } from '../../test/helpers/block-builder';
 import { markdown } from '../types/markdown';
 import { createAutocomplete } from './index';
@@ -74,6 +74,16 @@ const consoleErrors = () => {
 
 const undo = () => userEvent.keyboard('{Control>}z{/Control}');
 const redo = () => userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+
+/** The color a system color (`CanvasText`, `HighlightText`) is in the page now. */
+const systemColor = (name: string) => {
+  const probe = Object.assign(document.createElement('span'), { textContent: 'x' });
+  probe.style.color = name;
+  document.body.append(probe);
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+};
 
 describe('createAutocomplete: a mention', () => {
   it('@lé shows the list; the arrows move in it; Enter inserts the entity, in the Markdown value', async () => {
@@ -560,6 +570,195 @@ describe('createAutocomplete: its life', () => {
   });
 });
 
+describe('createAutocomplete: on typing only', () => {
+  it('a paste that ends with a trigger opens no list: Enter after it is a new line', async () => {
+    const editor = await editorOf('');
+    editor.plugins = [mentions()];
+    const data = new DataTransfer();
+    data.setData('text/plain', 'thanks @lé');
+    content(editor).dispatchEvent(clipboardEvent('paste', data));
+    await nextFrame();
+    expect(editor.value).toBe('thanks @lé');
+    expect(listOf(editor)?.open ?? false).toBe(false);
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).not.toContain('km:user');
+    expect(content(editor).children).toHaveLength(2);
+  });
+
+  it('undo after Escape opens no list, nor a forward Delete that leaves a trigger before the caret', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    // A pause: the next character is an undo step of its own.
+    await new Promise(resolve => setTimeout(resolve, 700));
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Escape}');
+    await undo();
+    expect(editor.value).toBe('Hi @l');
+    await nextFrame();
+    expect(listOf(editor)?.open).toBe(false);
+    // "@l" then a space and more: the caret after "@l", Delete takes the space.
+    await editor.setValue('Hi @l zz');
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{Delete}');
+    expect(editor.value).toBe('Hi @lzz');
+    await nextFrame();
+    expect(listOf(editor)?.open).toBe(false);
+    // Typing there opens it.
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(true));
+  });
+
+  it.runIf(hasChromiumInput)('an input method or a dead key that replaces its text keeps the list open (Chromium)', async () => {
+    const editor = await editorOf('');
+    editor.plugins = [mentions(people([...PEOPLE, { id: '3', label: '你好' }]))];
+    await userEvent.keyboard('@');
+    await compose(['n', 'ni'], '你');
+    expect(editor.value).toBe('@你');
+    await vi.waitFor(() => expect(isOpen(editor) && labelsOf(editor)).toEqual(['你好']));
+    await editor.setValue('');
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('@l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await compose(['´'], 'é');
+    expect(editor.value).toBe('@lé');
+    await vi.waitFor(() => expect(isOpen(editor) && labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('[@Léa Martin](km:user/42)');
+  });
+
+  it('a choice that leaves its query before the caret closes the list (insert: text, a block trigger, no space): Enter is the editor’s again', async () => {
+    const editor = await editorOf('');
+    const chosen: string[] = [];
+    const names: DataProvider = { search: query => ['ALICE', 'ALBERT'].filter(name => name.startsWith(query.toUpperCase())).map(name => ({ id: name, label: name })) };
+    editor.plugins = [createAutocomplete({ triggers: [{ block: 'paragraph', insert: 'text', provider: names, onChoose: suggestion => chosen.push(suggestion.id) }] })];
+    await userEvent.keyboard('AL');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('ALICE');
+    await nextFrame();
+    expect(listOf(editor)?.open).toBe(false);
+    expect(content(editor).getAttribute('aria-expanded')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(content(editor).children).toHaveLength(2);
+    expect(chosen).toEqual(['ALICE']);
+    // A prefix inserted as text without a space: "#ta" gives "#tagada", and the list stays closed.
+    const tags = await editorOf('');
+    tags.plugins = [
+      createAutocomplete({ triggers: [{ trigger: '#', insert: 'text', keepTrigger: true, space: false, provider: { search: () => [{ id: 't', label: 'tagada' }] } }] }),
+    ];
+    await userEvent.keyboard('#ta');
+    await vi.waitFor(() => expect(isOpen(tags)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(tags.value).toBe('#tagada');
+    await nextFrame();
+    expect(listOf(tags)?.open).toBe(false);
+  });
+
+  it('while the answer of a new query is pending, only the suggestions that hold it stay, and Enter never inserts another one', async () => {
+    const editor = await editorOf();
+    const { provider, answer } = deferred();
+    editor.plugins = [mentions(provider)];
+    await userEvent.keyboard(' @');
+    answer('');
+    await vi.waitFor(() => expect(isOpen(editor) && labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand', 'Paul Roux']));
+    // "lé": its answer is not there; Léa and Léon hold it, Paul does not.
+    await userEvent.keyboard('lé');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']));
+    // "lézz": none holds it: nothing is shown, and Enter is a new line, no mention.
+    await userEvent.keyboard('zz');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual([]));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).not.toContain('km:user');
+    expect(content(editor).children).toHaveLength(2);
+  });
+
+  it('an entity trigger does not open where the text type has no entity (plain), and says so once; insert: text does', async () => {
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    onTestFinished(() => warnings.mockRestore());
+    const editor = await mount<Editor>('<km-editor></km-editor>');
+    await editor.setFocus({ at: 'end' });
+    editor.plugins = [mentions()];
+    await userEvent.keyboard('@l');
+    await nextFrame();
+    expect(listOf(editor)?.open ?? false).toBe(false);
+    expect(content(editor).getAttribute('role')).toBe('textbox');
+    await userEvent.keyboard('{Enter}@l');
+    expect(editor.value).toBe('@l\n@l');
+    expect(warnings.mock.calls.filter(call => String(call[0]).includes('does not take'))).toHaveLength(1);
+    editor.plugins = [mentions(people(), { insert: 'text' })];
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('@l\n@Léa Martin ');
+  });
+
+  it('no space after a block an insert() gives (a heading, a rule)', async () => {
+    const editor = await editorOf('x');
+    editor.plugins = [
+      createAutocomplete({
+        triggers: [{ trigger: '@', provider: people(), insert: () => [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'T' }] }] }],
+      }),
+    ];
+    await userEvent.keyboard(' @');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('x\n\n## T');
+    expect(Array.from(content(editor).children, child => child.tagName)).toEqual(['P', 'H2']);
+  });
+
+  it('takes its decorations away when the editor is disabled, also by a fieldset', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(editor.querySelector('.km-autocomplete-query')).not.toBeNull());
+    editor.disabled = true;
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+    await nextFrame();
+    expect(editor.querySelector('.km-autocomplete-query')).toBeNull();
+    editor.disabled = false;
+    const fieldset = document.createElement('fieldset');
+    editor.replaceWith(fieldset);
+    fieldset.append(editor);
+    await vi.waitFor(() => expect(content(editor).getAttribute('contenteditable')).toBe('true'));
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(editor.querySelector('.km-autocomplete-query')).not.toBeNull());
+    fieldset.disabled = true;
+    await vi.waitFor(() => expect(content(editor).getAttribute('contenteditable')).toBe('false'));
+    await nextFrame();
+    expect(editor.querySelector('.km-autocomplete-query')).toBeNull();
+  });
+
+  it.runIf(hasChromiumInput)('in forced colors, the marks of the query are in the color of their option, active or not (Chromium)', async () => {
+    await emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+    onTestFinished(() => emulateMedia({ forcedColors: null, colorScheme: null }));
+    // The styles of k-meleon alone: without the theme of dot-stash, which the tests load.
+    const dotStash = document.querySelector<HTMLLinkElement>('link[href*="dot-stash"]');
+    if (dotStash) dotStash.disabled = true;
+    onTestFinished(() => {
+      if (dotStash) dotStash.disabled = false;
+    });
+    // The theme of k-meleon, which styles the list (the tests have dot-stash's).
+    const theme = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/dist/css/k-meleon.css' });
+    await new Promise(resolve => {
+      theme.onload = resolve;
+      document.head.append(theme);
+    });
+    onTestFinished(() => theme.remove());
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor) && listOf(editor)?.querySelectorAll('.ds-suggestions__mark').length).toBe(2));
+    for (const option of optionsOf(editor)) {
+      const mark = option.querySelector('.ds-suggestions__mark') as HTMLElement;
+      // CanvasText (white in a dark theme) on Canvas, HighlightText on Highlight in the active option.
+      expect(getComputedStyle(mark).color).toBe(systemColor(option.classList.contains('--active') ? 'HighlightText' : 'CanvasText'));
+    }
+  });
+});
+
 describe('createAutocomplete: placement', () => {
   it('goes under the start of the trigger, and stays above a bar docked at the bottom', async () => {
     const editor = await editorOf();
@@ -651,18 +850,69 @@ describe('createAutocomplete: in a block of the block builder', () => {
     expect(builder.value).toBe(value('Hi [@Paul Roux](km:user/9)'));
   });
 
-  it('and the "/" menu do not fight: while the list is open, no "/" menu', async () => {
-    setUp();
-    const builder = await mountBuilder(value(''));
+  it('and the "/" menu do not fight: while its list is open on a line that starts with "/", no "/" menu, and the combobox is the list’s', async () => {
+    // A trigger that opens on "/para…", where the "/" menu also would: a text type of commands.
+    const commands = 'command-text';
+    const commandBlock = 'command-block';
+    const { provider, answer } = deferred([{ id: 'p', label: 'PARAGRAPHE' }]);
+    const words: DataProvider = { search: (query, options) => provider.search(query, options) };
+    const plugin = createAutocomplete({ triggers: [{ pattern: new RegExp('^/(?<query>para\\w*)$'), insert: 'text', debounce: 0, cache: false, provider: words }] });
+    registerTextType({ ...markdown, name: commands, plugins: [plugin] } as TextType);
+    const registry = getBlockTypeRegistry();
+    if (!registry.has(commandBlock)) registry.register(defineBlockType({ name: commandBlock, label: 'Command', text: { defaultType: commands, types: [commands] } }));
+    const builder = await mountBuilder(`<!-- km:${commandBlock} -->\n\n<!-- /km:${commandBlock} -->`);
     const editor = editorIn(builder, 0);
     await editor.setFocus({ at: 'end' });
-    await userEvent.keyboard('/');
+    // "/par": the "/" menu, the combobox of its list.
+    await userEvent.keyboard('/par');
     await vi.waitFor(() => expect(builder.querySelector('.km-block-builder__slash')).not.toBeNull());
-    await userEvent.keyboard('{Backspace}@');
+    await vi.waitFor(() => expect(content(editor).getAttribute('aria-controls')).toBe(builder.querySelector<List>('.km-block-builder__slash')?.listId));
+    // "/para": the plugin's list opens once its answer comes; the menu closes, and the text is the combobox of the plugin's list.
+    await userEvent.keyboard('a');
+    await vi.waitFor(() => answer('para'));
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     await vi.waitFor(() => expect(builder.querySelector('.km-block-builder__slash')).toBeNull());
+    const listId = listOf(editor)?.listId;
+    expect(content(editor).getAttribute('role')).toBe('combobox');
+    expect(content(editor).getAttribute('aria-expanded')).toBe('true');
+    expect(content(editor).getAttribute('aria-controls')).toBe(listId);
+    expect(document.getElementById(content(editor).getAttribute('aria-activedescendant') ?? '')).not.toBeNull();
+    // "/parag": still the plugin's list; the "/" menu, whose filter matches, stays closed.
+    await userEvent.keyboard('g');
+    await vi.waitFor(() => answer('parag'));
+    await vi.waitFor(() => expect(isOpen(editor) && labelsOf(editor)).toEqual(['PARAGRAPHE']));
+    await nextFrame();
     await nextFrame();
     expect(builder.querySelector('.km-block-builder__slash')).toBeNull();
+    expect(content(editor).getAttribute('aria-controls')).toBe(listId);
+    // Escape: no list, the editor's own attributes.
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(content(editor).getAttribute('role')).toBe('textbox'));
+    expect(content(editor).getAttribute('aria-expanded')).toBeNull();
+    expect(content(editor).getAttribute('aria-controls')).toBeNull();
+  });
+
+  it('and the "/" menu do not fight: "/" typed in an empty block while the list of a plugin is open there opens no "/" menu', async () => {
+    // A trigger on the whole text of the block, from an empty one on (minLength 0): its list stays open while the block is
+    // emptied, and "/" is typed in an empty block with it open.
+    const lines = 'command-line-text';
+    const lineBlock = 'command-line-block';
+    const commands: DataProvider = { search: () => [{ id: 'c', label: '/clear' }] };
+    const plugin = createAutocomplete({ triggers: [{ block: 'paragraph', minLength: 0, insert: 'text', provider: commands }] });
+    registerTextType({ ...markdown, name: lines, plugins: [plugin] } as TextType);
+    const registry = getBlockTypeRegistry();
+    if (!registry.has(lineBlock)) registry.register(defineBlockType({ name: lineBlock, label: 'Command line', text: { defaultType: lines, types: [lines] } }));
+    const builder = await mountBuilder(`<!-- km:${lineBlock} -->\n\n<!-- /km:${lineBlock} -->`);
+    const editor = editorIn(builder, 0);
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('x{Backspace}');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    expect(texts(builder)).toEqual(['']);
+    await userEvent.keyboard('/');
+    await settle(builder);
+    await nextFrame();
     expect(isOpen(editor)).toBe(true);
+    expect(builder.querySelector('.km-block-builder__slash')).toBeNull();
+    expect(content(editor).getAttribute('aria-controls')).toBe(listOf(editor)?.listId);
   });
 });

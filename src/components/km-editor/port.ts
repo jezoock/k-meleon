@@ -34,6 +34,11 @@ export interface EditorPort {
   pluginKey(event: KeyboardEvent): boolean;
   /** Whether a plugin shows a list of the editable element now (an autocompletion): the host keeps its own list closed. */
   pluginExpanded(): boolean;
+  /**
+   * The attributes of the combobox pattern of a list of the host on the editable element (the "/" menu): over the editor's own,
+   * under those of its plugins, so that neither takes the other's away; `undefined` gives the editor's own back. Rich view only.
+   */
+  setListAttributes(attributes: Readonly<Record<string, string>> | undefined): void;
 }
 
 /** The port of a loaded editor; `undefined` before it is. */

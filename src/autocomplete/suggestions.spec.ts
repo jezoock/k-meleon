@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_ENTITY_LABEL_LENGTH } from '../core';
 import { foldedMatch } from '../core/fold';
 import { expectLinearTime } from '../../test/helpers/timing';
-import { optionId, toOptions } from './suggestions';
+import { optionId, stillMatching, toOptions } from './suggestions';
 
 // The answers of a provider made into options (src/autocomplete/suggestions.ts): what cannot make an entity is left out, the
 // rest given to ds-suggestions as it is, the query marked accents aside.
@@ -90,5 +90,22 @@ describe('foldedMatch', () => {
       200_000,
       'foldedMatch',
     );
+  });
+});
+
+describe('stillMatching', () => {
+  it('keeps the options whose label holds a new query, accents and case aside, marked there; all for an empty query', () => {
+    const options = toOptions(
+      [
+        { id: '1', label: 'Léa Martin' },
+        { id: '2', label: 'Paul Roux' },
+      ],
+      'l',
+      8,
+      'p',
+    ) as NonNullable<ReturnType<typeof toOptions>>;
+    expect(stillMatching(options, 'LÉ').map(option => [option.label, option.highlight])).toEqual([['Léa Martin', [[0, 2]]]]);
+    expect(stillMatching(options, 'zzz')).toEqual([]);
+    expect(stillMatching(options, '')).toEqual(options);
   });
 });

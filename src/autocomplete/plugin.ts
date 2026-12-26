@@ -5,16 +5,18 @@
 // in the history of the editor or of the block builder around it. The list is `<ds-suggestions>` of dot-stash, which the
 // editor defines in both builds (src/components/km-editor/suggestion-list.ts); docs/adr/0011-autocomplete.md.
 //
-// The list opens on typing only: an edit of the user at the caret (a character typed or deleted) that leaves a trigger with
-// its query before the caret. A move of the caret keeps it open while it stays in the query, and closes it when it leaves;
-// an edit that is no typing (undo, redo, a paste over the query, a change of the value) closes it. Escape closes it until the
-// query changes or the trigger is typed again.
+// The list opens on typing only: an edit of the user before the caret, from the trigger on (a character typed or deleted, the
+// text of an input method or a dead key), that leaves a trigger with its query before the caret. A move of the caret keeps it
+// open while it stays in the query, and closes it when it leaves; an edit that is no typing (a paste, a drop, undo, redo, a
+// forward Delete, a change of the value) closes it, as `EditorUpdate.input` and the text before the caret tell. Escape closes
+// it until the query changes or the trigger is typed again. An entity trigger opens only where the text type takes an entity
+// (`canApply()`): the list of a plain editor would choose nothing.
 
 import type { AutocompleteMatch, AutocompleteOptions, Dispose, EditableAttributes, EditorPlugin, EditorUpdate, KmNode, PluginContext, Rect, Suggestion } from '../core';
 import { autocompleteLabels } from './labels';
 import { Search, type SearchState } from './search';
-import type { SuggestionOption } from './suggestions';
-import { compileTrigger, matchTrigger, type CompiledTrigger } from './triggers';
+import { stillMatching, type SuggestionOption } from './suggestions';
+import { compileTrigger, describeTrigger, matchTrigger, type CompiledTrigger } from './triggers';
 
 const LIST_TAG = 'ds-suggestions';
 /** The class of the list, which the theme styles (scss/themes/default/_autocomplete.scss). */
@@ -25,6 +27,8 @@ export const QUERY_CLASS = 'km-autocomplete-query';
 const LIST_KEYS = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Enter', 'Tab', 'Escape'] as const;
 /** What, right after a choice, needs no space before it: a space, or a punctuation mark. */
 const NO_SPACE_BEFORE = /^[\s\p{P}]/u;
+/** The nodes a choice may end with to get a space after it: text, and the entity. A block (a heading, a rule) gets none. */
+const INLINE_ENDS = new Set(['text', 'entity']);
 
 /** A trigger before the caret, in the positions of the document. */
 interface Found {
@@ -87,6 +91,8 @@ class Autocompletion {
   private activeId: string | null = null;
   private readonly disposers: Dispose[] = [];
   private stopped = false;
+  /** While a choice is applied: the update it makes is no typing, whatever text it leaves before the caret. */
+  private choosing = false;
   private reported = new Set<string>();
 
   constructor(
@@ -149,32 +155,48 @@ class Autocompletion {
   }
 
   /**
-   * Whether an edit is typing at the caret: the text before it is the one of the last update with characters added at its end,
-   * or taken from it, and nothing else changed. Both texts end at the caret, at most `window` characters long.
+   * Where the text before the caret changed since the last update, in positions of the document: `undefined` when it did not
+   * (a move of the caret, a forward Delete, an edit after the caret). Both texts end at the caret, at most `window` long; an
+   * edit before what they hold is told as a change at their start.
    */
-  private isTyping(text: string, head: number): boolean {
+  private changeStart(text: string, head: number): number | undefined {
     const { text: before, head: was } = this.last;
-    const added = head - was;
-    if (added === 0) return text === before;
-    const [longer, shorter, count] = added > 0 ? [text, before, added] : [before, text, -added];
-    const kept = longer.length - count;
-    if (kept < 0) return false;
-    const length = Math.min(kept, shorter.length);
-    return longer.slice(kept - length, kept) === shorter.slice(shorter.length - length);
+    const from = Math.max(was - before.length, head - text.length);
+    const a = before.slice(from - (was - before.length));
+    const b = text.slice(from - (head - text.length));
+    const length = Math.min(a.length, b.length);
+    let same = 0;
+    while (same < length && a.charCodeAt(same) === b.charCodeAt(same)) same++;
+    return same === a.length && same === b.length && was === head ? undefined : from + same;
+  }
+
+  /**
+   * Whether an edit is typing for a trigger: an edit of the user, neither a paste, a drop, a cut nor undo or redo, that changed
+   * the text before the caret from the start of the trigger on (an input method that replaces its text counts).
+   */
+  private isTyping(update: EditorUpdate, text: string, head: number, found: Found): boolean {
+    if (update.origin !== 'user' || (update.input !== undefined && update.input !== 'composition')) return false;
+    const start = this.changeStart(text, head);
+    return start !== undefined && start >= found.from;
   }
 
   private updated(update: EditorUpdate): void {
     if (this.stopped) return;
     const current = this.textAtCaret();
-    const typing = update.docChanged && update.origin === 'user' && this.isTyping(current.text, current.head);
-    this.last = current;
+    // The edit of a choice: `choose()` closed the list, and says what stays closed.
+    if (this.choosing) {
+      this.last = current;
+      return;
+    }
     const found = this.find(current.text);
+    const typing = !!found && update.docChanged && this.isTyping(update, current.text, current.head, found);
+    this.last = current;
     if (!found) {
       this.dismissed = undefined;
       this.close();
       return;
     }
-    // Undo, redo, a paste over the query, a new value: not typing.
+    // A paste, undo, redo, a forward Delete, a new value: not typing.
     if (update.docChanged && !typing) return this.close();
     // A move of the caret keeps the list open in the query it is in, and opens none.
     if (!update.docChanged && !sameMatch(found, this.match)) return this.close();
@@ -182,7 +204,22 @@ class Autocompletion {
     const dismissed = this.dismissed;
     if (dismissed && dismissed.trigger === found.trigger && dismissed.from === found.from && dismissed.query === found.query) return this.close();
     this.dismissed = undefined;
+    if (!sameMatch(found, this.match) && !this.takesChoice(found)) return this.close();
     this.show(found);
+  }
+
+  /** Whether the editor takes what the trigger inserts there: an entity, in a text type (or a textblock) that has one. */
+  private takesChoice(found: Found): boolean {
+    const { trigger } = found;
+    if (trigger.insert !== 'entity') return true;
+    const probe: KmNode = { type: 'entity', attrs: { kind: trigger.entityKind!, id: 'probe', label: 'probe' } };
+    if (this.context.canApply([{ op: 'replace', from: found.from, to: found.to, content: [probe] }])) return true;
+    this.reportOnce(
+      `no-entity-${trigger.index}`,
+      `k-meleon: the autocompletion of ${describeTrigger(trigger)} inserts entities, which the text type "${this.context.textType}" does not take here: it does not open. Use a type with entities (markdown, html), or insert: 'text'.`,
+      'warn',
+    );
+    return false;
   }
 
   //#endregion
@@ -209,6 +246,12 @@ class Autocompletion {
       this.options = list.options = [];
       this.answered = false;
       list.open = true;
+    }
+    if (changed && !opening && this.options.length) {
+      // Until the answer for the new query comes, the list keeps only the suggestions of the last one that hold it, so that Enter
+      // never inserts one for another query (`@a`, then `@zzz`: not "alice"). A synchronous or cached answer replaces them at once.
+      this.options = list.options = stillMatching(this.options, found.query);
+      this.answered = false;
     }
     if (changed) this.search.run(found.trigger, found.query, opening);
     this.syncAttributes();
@@ -383,12 +426,25 @@ class Autocompletion {
     }
     this.close();
     if (content === undefined || content.length === 0) return;
-    // A space after it, unless one follows already, or a punctuation mark.
-    if (trigger.space && !NO_SPACE_BEFORE.test(context.textBetween(to, to + 1))) {
+    // A space after it, unless one follows already, or a punctuation mark; none after a block (a heading, a rule).
+    const inline = typeof content === 'string' || INLINE_ENDS.has(content[content.length - 1]?.type);
+    if (trigger.space && inline && !NO_SPACE_BEFORE.test(context.textBetween(to, to + 1))) {
       content = typeof content === 'string' ? `${content} ` : [...content, { type: 'text', text: ' ' }];
     }
-    if (!context.apply([{ op: 'replace', from: match.from, to, content }])) {
-      this.reportOnce('insert', `k-meleon: the autocompletion could not insert its choice here (the text type "${context.textType}" may have no entity).`);
+    // Its update is no typing: what it leaves before the caret does not open the list again (`dismissed`, below).
+    this.choosing = true;
+    let applied: boolean;
+    try {
+      applied = context.apply([{ op: 'replace', from: match.from, to, content }]);
+    } finally {
+      this.choosing = false;
+    }
+    if (!applied) {
+      const what = typeof content === 'string' ? 'a text' : content.map(node => node.type).join(', ');
+      this.reportOnce(
+        `insert-${trigger.index}`,
+        `k-meleon: the editor (text type "${context.textType}") refused what the autocompletion of ${describeTrigger(trigger)} inserts (${what}) at its trigger: nothing was inserted.`,
+      );
       return;
     }
     // What the choice left before the caret may be a trigger again (a text inserted in a `block` trigger): it is not reopened.
@@ -404,10 +460,10 @@ class Autocompletion {
 
   //#endregion
 
-  private reportOnce(key: string, message: string): void {
+  private reportOnce(key: string, message: string, level: 'error' | 'warn' = 'error'): void {
     if (this.reported.has(key)) return;
     this.reported.add(key);
-    console.error(message);
+    console[level](message);
   }
 }
 

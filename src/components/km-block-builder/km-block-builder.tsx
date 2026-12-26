@@ -345,7 +345,7 @@ export class KmBlockBuilder {
   private pendingSync: { before: BlockTree; focus?: HistoryFocus } | undefined;
   /** The block whose "/" the user closed the menu of (Escape): it stays text. */
   private slashDismissed: string | undefined;
-  /** The editable element that has the ARIA attributes of the "/" menu. */
+  /** The editor whose editable element has the ARIA attributes of the "/" menu (set through its port, as its plugins' are). */
   private slashOwner: HTMLElement | undefined;
   /** The list of the "/" menu, while it is drawn. */
   private slashList: HTMLDsSuggestionsElement | undefined;
@@ -1962,23 +1962,26 @@ export class KmBlockBuilder {
     });
   }
 
-  /** The editable element of the menu's block gets the attributes of the combobox pattern while the menu shows options. */
-  private syncSlashOwner(owner: HTMLElement | undefined) {
-    if (this.slashOwner && this.slashOwner !== owner) {
-      for (const name of ['aria-expanded', 'aria-controls', 'aria-activedescendant', 'aria-autocomplete', 'aria-haspopup']) this.slashOwner.removeAttribute(name);
-      this.slashOwner.setAttribute('role', 'textbox');
-      this.slashOwner.setAttribute('aria-multiline', 'true');
-    }
+  /**
+   * The editable element of the menu's block gets the attributes of the combobox pattern while the menu shows options. They are
+   * set through the editor (its port), under those its plugins set: a list of a plugin that opens keeps its own, and the menu
+   * closing takes away only the menu's.
+   */
+  private syncSlashOwner(owner: HTMLElement | undefined, list?: HTMLDsSuggestionsElement) {
+    if (this.slashOwner && this.slashOwner !== owner) portOf(this.slashOwner)?.setListAttributes(undefined);
     this.slashOwner = owner;
+    if (!owner || !list) return;
+    const attributes: Record<string, string> = { 'role': 'combobox', 'aria-expanded': 'true', 'aria-haspopup': 'listbox', 'aria-autocomplete': 'list' };
+    // The id of the listbox is known once the list is loaded (with the first menu).
+    if (list.listId) attributes['aria-controls'] = list.listId;
+    if (list.listId && this.slashActive) attributes['aria-activedescendant'] = this.slashActive;
+    portOf(owner)?.setListAttributes(attributes);
   }
 
   /** The editable element of the menu points to its active option (`aria-activedescendant`), as the list tells it. */
   private slashActiveHandler = (event: CustomEvent<{ id: string | null }>) => {
     this.slashActive = event.detail.id;
-    const owner = this.slashOwner;
-    if (!owner) return;
-    if (this.slashActive) owner.setAttribute('aria-activedescendant', this.slashActive);
-    else owner.removeAttribute('aria-activedescendant');
+    if (this.slashOwner) this.syncSlashOwner(this.slashOwner, this.slashList);
   };
 
   private slashSelectedHandler = (event: CustomEvent<{ option: SlashOption }>) => {
@@ -2000,22 +2003,15 @@ export class KmBlockBuilder {
     const item = this.slash && options.length ? this.itemOf(this.slash.id) : null;
     const list = item?.querySelector<HTMLDsSuggestionsElement>(':scope > .km-block-builder__body > .km-block-builder__slash') ?? undefined;
     this.slashList = list;
-    const owner = (this.slash && list ? this.editorOf(this.slash.id)?.querySelector<HTMLElement>('.km-editor__content') : undefined) ?? undefined;
-    this.syncSlashOwner(owner);
+    const owner = (this.slash && list ? this.editorOf(this.slash.id) : undefined) ?? undefined;
+    this.syncSlashOwner(owner, list);
     if (!owner || !list || !this.slash) return;
     if (this.slashFirst) {
       this.slashFirst = false;
       void list.componentOnReady?.().then(() => list.isConnected && list.first());
     }
-    owner.setAttribute('role', 'combobox');
-    owner.removeAttribute('aria-multiline');
-    owner.setAttribute('aria-expanded', 'true');
-    owner.setAttribute('aria-haspopup', 'listbox');
-    owner.setAttribute('aria-autocomplete', 'list');
     void list.componentOnReady?.().then(() => {
-      if (this.slashOwner !== owner || !list.isConnected) return;
-      owner.setAttribute('aria-controls', list.listId);
-      if (this.slashActive) owner.setAttribute('aria-activedescendant', this.slashActive);
+      if (this.slashOwner === owner && list.isConnected) this.syncSlashOwner(owner, list);
     });
     const anchor = (list.parentElement as HTMLElement).getBoundingClientRect();
     const docked = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar.--docked');

@@ -319,6 +319,7 @@ const LAZY_PAGE = `<!doctype html>
   </head>
   <body>
     <km-editor id="mentions"></km-editor>
+    <km-block-builder id="blocks" value="<!-- km:paragraph -->&#10;&#10;<!-- /km:paragraph -->"></km-block-builder>
     <script type="module">
       import { createAutocomplete } from './node_modules/k-meleon/dist/autocomplete/index.js';
       await customElements.whenDefined('km-editor');
@@ -454,7 +455,7 @@ const checkLazyBuild = async project => {
     page.on('pageerror', error => problems.push(`error: ${error.message}`));
     page.on('console', message => message.type() === 'error' && problems.push(`console: ${message.text()}`));
     await page.goto(`${server.url}lazy.html`, { waitUntil: 'networkidle' });
-    const failures = [...(await checkAutocompletion(page)), ...problems];
+    const failures = [...(await checkAutocompletion(page)), ...problems, ...(await checkFirstLists(browser, server.url))];
     if (failures.length) {
       throw new Error(`the autocompletion with the lazy build of the installed package:\n${failures.join('\n')}`);
     }
@@ -462,6 +463,62 @@ const checkLazyBuild = async project => {
     await browser?.close();
     await server.close();
   }
+};
+
+/**
+ * The first list of a page, before the code of ds-suggestions is there (the lazy build loads it with the first list; here it
+ * comes 1.5 s late): "/sep" then Tab at once in the block builder must add a separator, and "@l" then Enter at once in the
+ * editor must insert the first person, as once it is loaded. Each in a page of its own. What failed, if anything.
+ */
+const checkFirstLists = async (browser, url) => {
+  const failures = [];
+  const slowPage = async () => {
+    const page = await browser.newPage();
+    const state = { served: false };
+    await page.route('**/*.js', async route => {
+      const response = await route.fetch();
+      const body = await response.text();
+      if (body.includes('ds-suggestions__status')) {
+        await new Promise(done => setTimeout(done, 1500));
+        state.served = true;
+      }
+      await route.fulfill({ response, body });
+    });
+    page.on('pageerror', error => failures.push(`error: ${error.message}`));
+    await page.goto(`${url}lazy.html`);
+    return { page, state };
+  };
+  const ready = (page, selector) =>
+    page.waitForFunction(selector => !!document.querySelector(`${selector} [contenteditable="true"]`) && document.querySelector('#mentions')?.dataset.ready === 'true', selector, {
+      timeout: 15000,
+    });
+  {
+    const { page, state } = await slowPage();
+    await ready(page, '#blocks');
+    await page.click('#blocks [contenteditable="true"]');
+    await page.keyboard.type('/sep');
+    await page.keyboard.press('Tab');
+    const early = !state.served;
+    await page.waitForTimeout(2000);
+    const value = await page.evaluate(() => document.querySelector('#blocks')?.value);
+    if (!early) failures.push('the code of ds-suggestions came before Tab: the first "/" menu was not checked');
+    if (!/km:separator/.test(value ?? '') || /\/sep/.test(value ?? '')) failures.push(`"/sep" and Tab in the first "/" menu give the value ${JSON.stringify(value)}`);
+    await page.close();
+  }
+  {
+    const { page, state } = await slowPage();
+    await ready(page, '#mentions');
+    await page.click('#mentions [contenteditable="true"]');
+    await page.keyboard.type('@l');
+    await page.keyboard.press('Enter');
+    const early = !state.served;
+    await page.waitForTimeout(2000);
+    const value = await page.evaluate(() => document.querySelector('#mentions')?.value);
+    if (!early) failures.push('the code of ds-suggestions came before Enter: the first autocompletion was not checked');
+    if (value !== '@L\u00e9a ') failures.push(`"@l" and Enter in the first autocompletion give the value ${JSON.stringify(value)}`);
+    await page.close();
+  }
+  return failures;
 };
 
 /** Packs the package into a folder; the path of the archive. */
@@ -520,7 +577,7 @@ export const checkPackage = async archive => {
     console.log('Custom elements, lazy text type and autocompletion (Vite production build, Chromium): ok');
 
     await checkLazyBuild(project);
-    console.log('Autocompletion with the lazy build (k-meleon.esm.js, Chromium): ok');
+    console.log('Autocompletion and the first lists before ds-suggestions loads, with the lazy build (k-meleon.esm.js, Chromium): ok');
     return file;
   } finally {
     await server?.close();

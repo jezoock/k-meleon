@@ -56,6 +56,13 @@ export interface CompiledTrigger {
   readonly window: number;
 }
 
+/** A trigger as messages name it: `"@"`, `"[[" … "]]"`, `the pattern /…/`, `the textblocks "character"`. */
+export const describeTrigger = (trigger: CompiledTrigger): string => {
+  if (trigger.kind === 'pattern') return `the pattern ${String(trigger.pattern)}`;
+  if (trigger.kind === 'block') return `the textblocks "${trigger.block}"`;
+  return trigger.close ? `"${trigger.open}" … "${trigger.close}"` : `"${trigger.open}"`;
+};
+
 /** A trigger found before the caret: `start` is where it starts in the text read, `query` what the provider is asked. */
 export interface TextMatch {
   start: number;
