@@ -39,18 +39,17 @@ describe('km-block-builder: the keys of the text types', () => {
     expect(itemsOf(rootList(builder)).length).toBe(2);
   });
 
-  it('an RTF block: Enter at its end makes an RTF paragraph; Backspace does not rewrite the block before', async () => {
+  it('an RTF block: Backspace merges the two documents; Enter splits them again', async () => {
     const builder = await mountBuilder(`${text('{\\rtf1\\ansi A}', 'rtf')}\n${text('{\\rtf1\\ansi B}', 'rtf')}`);
-    const value = builder.value;
     await put(builder, item(builder, 1), 'start');
     await typed(builder, '{Backspace}');
-    expect(builder.value).toBe(value);
+    expect(itemsOf(rootList(builder)).length).toBe(1);
+    expect(editorOf(item(builder, 0)).value).toContain('AB\\par');
     expect(focused()).toBe(contentOf(item(builder, 0)));
     await typed(builder, '{Enter}');
-    expect(itemsOf(rootList(builder)).length).toBe(3);
+    expect(itemsOf(rootList(builder)).length).toBe(2);
     expect(editorOf(item(builder, 1)).type).toBe('rtf');
     expect(focused()).toBe(contentOf(item(builder, 1)));
-    await typed(builder, '{Backspace}');
-    expect(builder.value).toBe(value);
+    expect(editorOf(item(builder, 1)).value).toContain('B\\par');
   });
 });

@@ -49,6 +49,7 @@ describe('the callout example', () => {
   });
 
   it('has French texts for its label and its attributes', () => {
-    expect(Object.keys(calloutLabelsFr)).toEqual(['blockType.acme/callout', ...Object.keys(callout.attrs).map(name => `acme/callout.${name}`)]);
+    const values = callout.attrs.tone.values.map(value => `acme/callout.tone.${value}`);
+    expect(Object.keys(calloutLabelsFr)).toEqual(['blockType.acme/callout', ...Object.keys(callout.attrs).map(name => `acme/callout.${name}`), ...values]);
   });
 });

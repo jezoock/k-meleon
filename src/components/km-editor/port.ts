@@ -1,7 +1,7 @@
 // What a component that holds editors (the block builder) asks one, synchronously: it dispatches `kmPort` on the element
 // (not bubbling), and the editor puts its port in the detail. Internal: not part of the API of km-editor.
 
-import type { CaretContext, CaretSelection, JoinedContent } from '../../engine';
+import type { CaretContext, CaretSelection, JoinedContent, SplitContent } from '../../engine';
 
 /** The event that asks an editor for its port. */
 export const PORT_EVENT = 'kmPort';
@@ -15,6 +15,10 @@ export interface EditorPort {
   isStep(): boolean;
   /** The content of the editor followed by another value of its type (`EditorEngine.joinWith()`); `undefined` in the source view. */
   join(value: string): JoinedContent | undefined;
+  /** The content split in two at the caret (`EditorEngine.splitContent()`); `undefined` in the source view. */
+  split(): SplitContent | undefined;
+  /** Pastes a text at the caret, for a host that took a paste to change it. */
+  paste(text: string): void;
   /** Puts back a value and a selection the host kept, without `kmInput`. */
   restore(value: string | undefined, selection?: CaretSelection): void;
 }

@@ -1431,11 +1431,13 @@ export class KmEditor {
       caret: () => {
         const context = (this.sourceEngine ?? engine).caretContext();
         // The source is raw text: no key and no "/" is the host's there.
-        return this.sourceEngine ? { ...context, atFreeEnd: false, atFreeStart: false, line: undefined } : context;
+        return this.sourceEngine ? { ...context, atFreeEnd: false, atFreeStart: false, line: undefined, split: undefined } : context;
       },
       selection: () => (this.sourceEngine ?? engine).caretSelection,
       isStep: () => (this.sourceEngine ?? engine).isStepChange,
       join: value => (this.sourceEngine ? undefined : engine.joinWith(value)),
+      split: () => (this.sourceEngine ? undefined : engine.splitContent()),
+      paste: text => (this.sourceEngine ?? engine).pasteText(text),
       restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
     };
   }

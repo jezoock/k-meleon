@@ -5,6 +5,8 @@ import { markdown } from '../types/markdown';
 import { plain } from '../types/plain';
 import { rtf } from '../types/rtf';
 import { screenplay } from '../types/screenplay';
+import { bbcode } from '../../examples/text-types/bbcode';
+import { wiki } from '../../examples/text-types/wiki';
 import { EditorEngine } from './editor';
 
 // What the block builder asks of an editor (`caretContext`, `joinWith`, `restore`): whether Enter and Backspace at the ends of
@@ -106,13 +108,8 @@ describe('two texts joined into one', () => {
   });
 
   it('keeps each string as it is, whatever its writing', () => {
-    const result = join(markdown, 'Some __bold__', '\nand * a star');
-    expect(result?.value.startsWith('Some __bold__')).toBe(true);
-    expect(result?.value.endsWith('and * a star')).toBe(true);
-  });
-
-  it('HTML: the paragraphs stay two, the strings end to end', () => {
-    expect(join(html, '<p>One</p>', '<p>Two</p>')?.value).toMatch(/^<p>One<\/p>\n*<p>Two<\/p>$/);
+    // Two blocks that stay two: nothing is written again.
+    expect(join(markdown, '# __Title__', '* a')?.value).toBe('# __Title__\n* a');
   });
 
   it('with an empty text, the other one', () => {
@@ -126,8 +123,26 @@ describe('two texts joined into one', () => {
     expect(join(html, '<p>body</p>', '<!-- a note -->')).toBeUndefined();
   });
 
-  it('none for RTF, whose value is one document', () => {
-    expect(join(rtf, '{\\rtf1\\ansi One}', '{\\rtf1\\ansi Two}')).toBeUndefined();
+  it('RTF: one document, merged and written by the type', () => {
+    const result = join(rtf, '{\\rtf1\\ansi One}', '{\\rtf1\\ansi Two}');
+    expect(result?.value).toContain('OneTwo\\par');
+  });
+
+  it.each([
+    ['plain', plain, 'One', 'Two', 'OneTwo', 'One'],
+    ['markdown, marks of each side', markdown, '**bo**', '**ld** end', '**bold** end', 'bo'],
+    ['markdown, two marks at the seam', markdown, '**one**', '*two*', '**one***two*', 'one'],
+    ['markdown, a heading', markdown, '## Ti', '## tle', '## Title', 'Ti'],
+    ['HTML, paragraphs', html, '<p>One</p>', '<p>Two</p>', '<p>OneTwo</p>', 'One'],
+    ['HTML, a mark across', html, '<p><strong>bo</strong></p>', '<p><strong>ld</strong> end</p>', '<p><strong>bold</strong> end</p>', 'bo'],
+    ['HTML, a heading', html, '<h2>Ti</h2>', '<h2>tle</h2>', '<h2>Title</h2>', 'Ti'],
+    ['HTML, only the lines at the seam', html, '<p>a</p><p>b</p>', '<p>c</p><p>d</p>', '<p>a</p><p>bc</p><p>d</p>', 'a\nb'],
+    ['a type of a host', bbcode, '[b]bo[/b]', '[b]ld[/b] end', '[b]bold[/b] end', 'bo'],
+    ['another type of a host', wiki, "'''bo'''", "'''ld''' end", "'''bold''' end", 'bo'],
+  ])('merges the textblocks at the seam: %s', (_label, type, first, second, value, before) => {
+    const result = joined(type, first, second);
+    expect(result?.value.replace(/>\n+</g, '><')).toBe(value);
+    expect(result?.before).toBe(before);
   });
 });
 
@@ -159,5 +174,57 @@ describe('the history of a host', () => {
     expect([engine.canExec('undo'), engine.undo(), engine.getValue()]).toEqual([false, false, '- abc']);
     hosted = false;
     expect([engine.undo(), engine.getValue()]).toEqual([true, 'abc']);
+  });
+});
+
+describe('a text split in two at the caret', () => {
+  const split = (type: TextType, value: string, anchor: number, head = anchor) => {
+    const engine = new EditorEngine({ textType: type, value });
+    engine.restore(undefined, { anchor, head });
+    return engine.splitContent();
+  };
+
+  it.each([
+    ['plain keeps the spaces around the caret', plain, 'One two', 4, 'One', ' two'],
+    ['plain, between two lines', plain, 'One\nTwo', 4, 'One', 'Two'],
+    ['plain, between two lines, from the start of the second', plain, 'One\nTwo', 6, 'One', 'Two'],
+    ['markdown drops the space it cannot keep', markdown, 'One two', 4, 'One', 'two'],
+    ['markdown keeps the marks on both sides', markdown, '**bold text** end', 3, '**bo**', '**ld text** end'],
+    ['markdown, after a space in a mark', markdown, '**bold text** and *it*', 6, '**bold**', '**text** and *it*'],
+    ['markdown escapes what would start a list', markdown, 'go - now', 3, 'go', '\\- now'],
+    ['markdown escapes what would start a title', markdown, 'n # one', 2, 'n', '\\# one'],
+    ['markdown, a soft break goes', markdown, 'a\nb', 2, 'a', 'b'],
+    ['markdown, a hard break goes', markdown, 'a\\\nb', 3, 'a', 'b'],
+    ['markdown, a heading gives two', markdown, '## Title', 3, '## Ti', '## tle'],
+    ['markdown, a link gives two', markdown, '[link](/u)', 3, '[li](/u)', '[nk](/u)'],
+    ['HTML', html, '<p><strong>bold</strong> x</p>', 3, '<p><strong>bo</strong></p>', '<p><strong>ld</strong> x</p>'],
+  ] as const)('%s', (_label, type, value, position, before, after) => {
+    expect(split(type, value, position)).toEqual({ before, after });
+  });
+
+  it('removes a selection first', () => {
+    expect(split(plain, 'One two', 2, 5)).toEqual({ before: 'O', after: 'two' });
+  });
+
+  it('writes two documents for RTF', () => {
+    const parts = split(rtf, '{\\rtf1\\ansi One}', 2);
+    expect(parts?.before).toContain('O\\par');
+    expect(parts?.after).toContain('ne\\par');
+  });
+
+  it('not inside a list, a quote or code, nor across two lines', () => {
+    expect(split(markdown, '- one', 4)).toBeUndefined();
+    expect(split(markdown, '> said', 4)).toBeUndefined();
+    expect(split(markdown, '```\ncode\n```', 3)).toBeUndefined();
+    expect(split(plain, 'One\nTwo', 2, 7)).toBeUndefined();
+  });
+
+  it('is told by the caret: at the very start of a text, or within it; not where Enter is the type’s', () => {
+    expect(context(plain, 'One', 1).split).toBe('start');
+    expect(context(plain, 'One', 2).split).toBe('within');
+    expect(context(plain, 'One\nTwo', 6).split).toBe('within');
+    expect(context(markdown, '- one', 4).split).toBeUndefined();
+    expect(context(screenplay, 'INT. ROOM - DAY', 3).split).toBeUndefined();
+    expect(context(markdown, '```\ncode\n```', 3).split).toBeUndefined();
   });
 });

@@ -43,4 +43,8 @@ export const calloutLabelsFr = {
   'blockType.acme/callout': 'Encadré',
   'acme/callout.tone': 'Ton',
   'acme/callout.title': 'Titre',
+  // The values of the tone, as the settings list them.
+  'acme/callout.tone.info': 'Information',
+  'acme/callout.tone.warning': 'Avertissement',
+  'acme/callout.tone.danger': 'Danger',
 };

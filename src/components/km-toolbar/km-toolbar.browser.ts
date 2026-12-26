@@ -537,7 +537,10 @@ describe('km-toolbar in a browser', () => {
       const { toolbar } = await create();
       menuButton(toolbar).focus();
       await userEvent.keyboard('{ArrowDown}');
-      await vi.waitFor(() => expect(menu(toolbar)).not.toBeNull());
+      // The menu is drawn, and takes the focus, with the next frame: waited for as frames, not as time, which a busy runner
+      // stretches past the second a `waitFor` gives.
+      await settle();
+      expect(menu(toolbar)).not.toBeNull();
       const items = Array.from((menu(toolbar) as HTMLElement).querySelectorAll<HTMLElement>('[role^="menuitem"]'));
       expect(document.activeElement).toBe(items[0]);
       await userEvent.keyboard('{ArrowDown}');
@@ -557,18 +560,24 @@ describe('km-toolbar in a browser', () => {
       document.addEventListener('keydown', escape);
       await userEvent.keyboard('{Escape}');
       document.removeEventListener('keydown', escape);
-      await vi.waitFor(() => expect(menu(toolbar)).toBeNull());
-      expect(menuButton(toolbar).getAttribute('aria-expanded')).toBe('false');
+      // Escape was for the menu alone: the page around does not see it.
+      expect(escape).not.toHaveBeenCalled();
+      // The focus is back at once (the key was taken); the menu goes with the next frame.
       expect(document.activeElement).toBe(menuButton(toolbar));
+      await settle();
+      expect(menu(toolbar)).toBeNull();
+      expect(menuButton(toolbar).getAttribute('aria-expanded')).toBe('false');
 
       // ArrowUp opens it on its last item.
       await userEvent.keyboard('{ArrowUp}');
-      await vi.waitFor(() => expect(menu(toolbar)).not.toBeNull());
+      await settle();
+      expect(menu(toolbar)).not.toBeNull();
       const again = Array.from((menu(toolbar) as HTMLElement).querySelectorAll<HTMLElement>('[role^="menuitem"]'));
       expect(document.activeElement).toBe(again[2]);
       // Tab leaves the menu: it closes.
       await userEvent.keyboard('{Tab}');
-      await vi.waitFor(() => expect(menu(toolbar)).toBeNull());
+      await settle();
+      expect(menu(toolbar)).toBeNull();
     });
 
     it('runs the command of the item chosen, closes, and gives the focus to the editor; the button shows the active item', async () => {
