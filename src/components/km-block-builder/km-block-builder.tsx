@@ -1915,6 +1915,15 @@ export class KmBlockBuilder {
       else if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
       return stop();
     }
+    // The list is drawn a frame after the text changes: a key typed sooner ("/sep" and Tab at once) would go to the options of
+    // the filter before. They are given to it at once, the first one active, as after any new filter.
+    if (list.options !== (options as unknown)) {
+      list.options = options as unknown as HTMLDsSuggestionsElement['options'];
+      if (this.slashFirst) {
+        this.slashFirst = false;
+        list.active = 0;
+      }
+    }
     if (event.key === 'ArrowUp' && list.active <= 0) {
       void list.last();
       return stop();

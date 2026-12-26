@@ -612,9 +612,10 @@ describe('createAutocomplete: in a block of the block builder', () => {
     const editor = editorIn(builder, 0);
     await editor.setFocus({ at: 'end' });
     await userEvent.keyboard(' @l');
-    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    // The options of "l" (those of "" may show first: new options make the first one active again).
+    await vi.waitFor(() => expect(isOpen(editor) && labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']));
     await userEvent.keyboard('{ArrowDown}');
-    expect(activeLabel(editor)).toBe('Léon Durand');
+    await vi.waitFor(() => expect(activeLabel(editor)).toBe('Léon Durand'));
     expect(document.activeElement).toBe(contentOf(item(builder, 0)));
     await userEvent.keyboard('{ArrowUp}{Escape}');
     expect(listOf(editor)?.open).toBe(false);
@@ -659,6 +660,9 @@ describe('createAutocomplete: in a block of the block builder', () => {
     await vi.waitFor(() => expect(builder.querySelector('.km-block-builder__slash')).not.toBeNull());
     await userEvent.keyboard('{Backspace}@');
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await vi.waitFor(() => expect(builder.querySelector('.km-block-builder__slash')).toBeNull());
+    await nextFrame();
     expect(builder.querySelector('.km-block-builder__slash')).toBeNull();
+    expect(isOpen(editor)).toBe(true);
   });
 });
