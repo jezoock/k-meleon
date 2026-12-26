@@ -14,10 +14,14 @@ describe('the package root', () => {
     expectTypeOf(onPrompt).parameter(0).toExtend<CustomEvent<PromptDetail>>();
   });
 
-  it('is types only for the events: nothing more at run time than the registry, defineTextType() and the errors', () => {
+  it('is types only for the events: nothing more at run time than the registry, defineTextType(), readEntities() and the errors', () => {
     expect(Object.keys(api).sort()).toEqual([
       'CORE_COMMAND_IDS',
       'ConversionError',
+      'ENTITY_KIND',
+      'ENTITY_SCHEME',
+      'MAX_ENTITY_ID_LENGTH',
+      'MAX_ENTITY_LABEL_LENGTH',
       'MAX_URL_LENGTH',
       'SAFE_URL_SCHEMES',
       'TEXT_TYPE_NAME',
@@ -27,6 +31,7 @@ describe('the package root', () => {
       'defineTextType',
       'inputRulesOf',
       'isSafeUrl',
+      'readEntities',
       'registerTextType',
       'resolveTextType',
       'syntaxInputRules',

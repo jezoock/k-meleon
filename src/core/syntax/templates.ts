@@ -2,6 +2,7 @@
 // source and filled when written, and how text is escaped and unescaped in each context (text, attribute, raw).
 
 import type { EscapeRules, Template } from '../syntax';
+import { decodeEntityId, encodeEntityId } from '../entity';
 import { MAX_URL_LENGTH } from '../url';
 import { SyntaxDefinitionError } from './errors';
 import { entityAt } from './entities';
@@ -223,6 +224,8 @@ export interface TemplateOptions {
   reserved?: Readonly<Record<string, string>>;
   /** The placeholders that hold a URL (attributes of `format: 'url'`): their value may be `MAX_URL_LENGTH` long, unescaped. */
   urls?: ReadonlySet<string>;
+  /** The placeholders whose value is percent-encoded (`TemplateAtomRule.percentEncoded`). */
+  percent?: ReadonlySet<string>;
   /** Called with a reason when the template cannot be honoured. */
   fail: (reason: string) => never;
 }
@@ -382,10 +385,12 @@ export class CompiledTemplate {
   /** The longest value of each placeholder, written (escaped). */
   private readonly bounds: ReadonlyMap<string, number>;
   private readonly urls: ReadonlySet<string>;
+  private readonly percent: ReadonlySet<string>;
 
   constructor(template: Template, options: TemplateOptions) {
-    const { patterns = {}, escapes, reserved = {}, urls = new Set<string>(), fail } = options;
+    const { patterns = {}, escapes, reserved = {}, urls = new Set<string>(), percent = new Set<string>(), fail } = options;
     this.source = template;
+    this.percent = percent;
     this.parts = templateParts(template);
     this.placeholders = this.parts.flatMap(part => ('placeholder' in part ? [part.placeholder] : []));
     this.escapes = escapes;
@@ -505,7 +510,9 @@ export class CompiledTemplate {
       if (step.kind === 'literal') continue;
       const start = found[index++];
       const end = found[index++];
-      const text = step.url ? this.readUrl(source, start, end, state, wide) : this.readValue(source, start, end, state, wide);
+      const read = step.url ? this.readUrl(source, start, end, state, wide) : this.readValue(source, start, end, state, wide);
+      // A percent-encoded value, decoded: a malformed escape is no value.
+      const text = read !== null && this.percent.has(step.name) ? decodeEntityId(read) : read;
       if (text === null) return null;
       values[step.name] = text;
     }
@@ -601,7 +608,9 @@ export class CompiledTemplate {
         continue;
       }
       const value = values[part.placeholder];
-      const text = value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+      const plain = value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+      const text = this.percent.has(part.placeholder) ? encodeEntityId(plain) : plain;
+      if (text === null) return null;
       if (this.urls.has(part.placeholder) && text.length > MAX_URL_LENGTH) return null;
       const escaped = this.escapes.write(text);
       if (escaped.length > (this.bounds.get(part.placeholder) as number)) return null;

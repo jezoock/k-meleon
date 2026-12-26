@@ -6,6 +6,7 @@ import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
 import { attrSpecsOf, attrValueProblem, firstToken, formatterOf, lineValue, withFormats } from '../core/attrs';
+import { ENTITY, entityAttrProblem, isEntity, normalizeEntity } from '../core/entity';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
@@ -150,16 +151,21 @@ const atomRenderings: Record<string, DefaultRendering> = {
       },
     ],
   },
+  // The class is the theme's (copy drops it); the two data attributes are what a paste reads back, and nothing else. A span
+  // that is not a valid entity (src/core/entity.ts) is read as its text.
   entity: {
-    toDOM: attrs => ['span', { 'data-km-entity': String(attrs.kind), 'data-id': String(attrs.id) }, String(attrs.label)],
+    toDOM: attrs => ['span', { 'class': 'km-entity', 'data-km-entity': String(attrs.kind), 'data-id': String(attrs.id) }, String(attrs.label)],
     parse: [
       {
         tag: 'span[data-km-entity]',
-        getAttrs: dom => ({
-          kind: (dom as HTMLElement).getAttribute('data-km-entity'),
-          id: (dom as HTMLElement).getAttribute('data-id') ?? '',
-          label: (dom as HTMLElement).textContent ?? '',
-        }),
+        getAttrs: dom => {
+          const attrs = normalizeEntity({
+            kind: (dom as HTMLElement).getAttribute('data-km-entity'),
+            id: (dom as HTMLElement).getAttribute('data-id') ?? '',
+            label: (dom as HTMLElement).textContent ?? '',
+          });
+          return isEntity(attrs) ? attrs : false;
+        },
       },
     ],
   },
@@ -304,15 +310,33 @@ const compileMark = (name: string, spec: MarkSpec): PmMarkSpec => {
   };
 };
 
+/** The attribute specs of an entity: those of its type, each value checked as an entity's too (src/core/entity.ts). */
+const entityAttrs = (attrs: Record<string, AttributeSpec> | undefined): Record<string, AttributeSpec> | undefined =>
+  attrs &&
+  Object.fromEntries(
+    Object.entries(attrs).map(([name, spec]) => [
+      name,
+      {
+        ...spec,
+        validate: (value: unknown) => {
+          (spec.validate as ((value: unknown) => void) | undefined)?.(value);
+          const problem = entityAttrProblem(name, value);
+          if (problem) throw new RangeError(`attribute "${name}" of an entity ${problem}`);
+        },
+      },
+    ]),
+  );
+
 const compileAtom = (name: string, spec: NonNullable<TextTypeSchema['atoms']>[string]): NodeSpec => {
   const render = rendering('atom', name, spec.render, true);
+  const attrs = compileAttrs(spec.attrs);
   return {
     inline: true,
     group: 'inline',
     atom: true,
     // The arrow keys go over a soft break as over a line end of text: it is never selected as a thing of its own.
     selectable: name !== SOFT_BREAK,
-    attrs: compileAttrs(spec.attrs),
+    attrs: name === ENTITY ? entityAttrs(attrs) : attrs,
     kmAttrs: spec.attrs,
     toDOM: (node: Node) => render.toDOM(node.attrs),
     parseDOM: guardParse(render.parse, spec.attrs) as TagParseRule[],

@@ -165,6 +165,29 @@ For brackets and other literal forms (BBCode, RTF), use `kind: 'template'`, for 
 
 A pattern runs from where its value starts and sees nothing before it: a lookbehind, `^` and `\b` see the start of the value. Make it stop at what ends the value, and leave out the first character of the opening where the value allows it: `[^\][]+` after `[url=` stops at `]` and at the next `[url=`, while `[^\]]+` runs over the openings that follow, and the template is tried again at each of them. Such a pattern costs up to 4,096 characters at each opening; what goes past that (a URL of more than 4,096 characters, an opening whose closing literal lies farther) shares a budget of 8 characters per character of the source, of which a document made of long links uses less than half. Once a source has spent it, its URLs of more than 4,096 characters are read as text. A URL's pattern runs within 4,097 characters first: a pattern that only matches once it sees the end of a longer value (`\S+\.pdf`) reads no URL longer than that.
 
+### Linked entities
+
+A type that keeps mentions and other references ([Editor plugins](plugins.md#entities)) declares the standard `entity` atom and writes it with a rule. Percent-encode the id with `percentEncoded`, so that any id reads back whatever characters it has, and restrict the kind to what an entity allows; a `km:` URL is never a link, so a link rule cannot take it:
+
+```ts
+schema: {
+  atoms: { entity: { attrs: { kind: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } }, text: '{label}', label: 'entity' } },
+},
+syntax: {
+  atoms: [
+    {
+      kind: 'template',
+      atom: 'entity',
+      template: '[mention={kind}/{id}]{label}[/mention]',
+      patterns: { kind: '[a-z][a-z0-9-]{0,31}', id: '[A-Za-z0-9%._~-]+', label: '[^\\[\\]\\n]+' },
+      percentEncoded: ['id'],
+    },
+  ],
+},
+```
+
+The editor checks the attributes of an `entity` (a kind of `[a-z][a-z0-9-]{0,31}`, an id and a one-line label of 1 to 256 characters): one that does not fit is not read as an entity, and a document's one is written as its label. A type without the atom keeps the label as text, and a conversion to it reports the loss. With `kind: 'tag'`, map the attributes as HTML does (`attrMap: { kind: 'data-km-entity', id: 'data-id' }, text: 'label'`).
+
 ## When rules are not enough: `codec`
 
 A format that rules cannot describe (tags read whatever their case, lists nested by repeating a marker) has a `codec`: `parse(source, context)` returns a `KmDocument`, `serialize(document, context)` a string. Implement one direction or both; the `syntax` does the other, and `context.syntax` lets a codec pre- or post-process what the rules read and write.

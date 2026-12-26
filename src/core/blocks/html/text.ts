@@ -5,6 +5,7 @@
 // the structure does not know keeps its text. Iterative: a document may nest deep.
 
 import type { Attrs, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode } from '../../document';
+import { isEntity } from '../../entity';
 import { fillTemplate } from '../../format';
 import { safeTag } from '../../render';
 import type { RenderSpec } from '../../schema';
@@ -49,8 +50,9 @@ const atomNode = (type: TextType, node: KmElementNode): HtmlNode => {
       const alt = text(attrs?.alt);
       return src && isSafeUrl(src) ? element('img', { src, alt, title: attrs?.title ? text(attrs.title) : undefined }) : alt;
     }
+    // Never a link: its kind and id as data, through the allow-list (an entity that is not one is its label).
     case 'entity':
-      return element('span', { class: 'km-entity' }, [text(attrs?.label)]);
+      return isEntity(attrs) ? element('span', { 'class': 'km-entity', 'data-km-entity': attrs.kind, 'data-id': attrs.id }, [attrs.label]) : text(attrs?.label);
   }
   const atom = own(type.schema.atoms, node.type);
   const content = atom?.text ? fillTemplate(atom.text, attrs) : '';

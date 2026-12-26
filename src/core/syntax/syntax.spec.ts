@@ -277,7 +277,7 @@ describe('comment rules and embedded documents (block builder)', () => {
 
 describe('mentions (template atoms)', () => {
   it('reads an entity before the link it looks like', () => {
-    expect(read(markdownWithMentions, 'hi [@Léa](user:42) and [site](https://x)')).toEqual(
+    expect(read(markdownWithMentions, 'hi [@Léa](km:user/42) and [site](https://x)')).toEqual(
       doc(
         p(t('hi '), { type: 'entity', attrs: { kind: 'user', id: '42', label: '@Léa' } }, t(' and '), {
           type: 'text',
@@ -286,7 +286,7 @@ describe('mentions (template atoms)', () => {
         }),
       ),
     );
-    expectStable(markdownWithMentions, 'hi [@Léa](user:42) and [site](https://x)');
+    expectStable(markdownWithMentions, 'hi [@Léa](km:user/42) and [site](https://x)');
   });
 });
 
@@ -594,9 +594,9 @@ describe('performance', () => {
   it('matches templates in linear time: no backtracking, each search remembered', () => {
     // Escapes that a pattern could read two ways (exponential: 30 of them would not end), then openings that never close (quadratic).
     const start = performance.now();
-    read(markdownWithMentions, '[' + '\\('.repeat(30) + '\n](user:1)');
+    read(markdownWithMentions, '[' + '\\('.repeat(30) + '\n](km:user/1)');
     expect(performance.now() - start).toBeLessThan(2000);
-    linear(markdownWithMentions, n => '[a](user:'.repeat(n), 22_000);
+    linear(markdownWithMentions, n => '[a](km:user/'.repeat(n), 22_000);
     linear(markdownWithMentions, n => '[' + ']('.repeat(n), 100_000);
     linear(markdownWithMentions, n => '['.repeat(n) + '](', 100_000);
   });

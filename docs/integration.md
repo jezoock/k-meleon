@@ -127,6 +127,26 @@ A Content Security Policy of the page needs `img-src` for the addresses the imag
 
 It uses `ds-sortable` of dot-stash, which the lazy build defines with it and `defineCustomElement()` of `k-meleon/components/km-block-builder.js` defines too. Its texts come from `labels` (`k-meleon/labels/fr` has them in French). See [the readme of km-block-builder](../src/components/km-block-builder/readme.md).
 
+## Plugins and linked entities
+
+`plugins` (a property, experimental in 0.5.0) gives an editor the host's plugins, before those of its text type: code that watches the text at the caret, decorates it, takes keys and shows a list in the editor's overlay layer, as an autocompletion does. Give an array of other plugin objects to change them (the same objects in a new array keep running); a plugin runs while the rich view is in the page. See [Editor plugins](guides/plugins.md).
+
+```js
+import { mentions } from './mentions.js';
+editor.plugins = [mentions];
+```
+
+What an autocompletion inserts is a linked entity (`kind`, `id`, `label`), kept in the value: `[@Léa](km:user/42)` in Markdown, `<span data-km-entity="user" data-id="42">@Léa</span>` in HTML, the label alone in the other types. On the server, list the entities of a stored value to notify the people mentioned, without a browser:
+
+```js
+import { readEntities } from 'k-meleon';
+import { markdown } from 'k-meleon/types/markdown';
+
+for (const { kind, id } of readEntities(markdown, stored)) if (kind === 'user') notify(id);
+```
+
+`editor.getEntities()` gives the same in the page. A `km:` URL is never a link, and an entity that does not fit its limits is not one ([Markdown](types/markdown.md#linked-entities), [HTML](types/html.md#linked-entities)). The overlay layer is fixed over the viewport, in the top layer where the browser has popovers; without them, `--km-editor-overlay-z-index` (1000) places it.
+
 ## Events and properties
 
 The value is the `value` property (also an attribute, for strings). Each change by the user emits `kmInput` with the new value in `detail.value`; `kmChange` comes when the focus leaves with another value, as the native `change`. A change from code (`value = …`, `setValue()`) emits nothing, and setting the value the editor already has does nothing, so writing back the value of each `kmInput` is safe: no loop, no caret jump. The event names are camelCase and case-sensitive.

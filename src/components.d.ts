@@ -5,12 +5,12 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
-import { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, ReplaceSelectionOptions, SelectedValue, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+import { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, EditorPlugin, Entity, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, ReplaceSelectionOptions, SelectedValue, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 import { BlockUpload } from "./components/km-block-builder/upload";
 import { BlockHistoryDetail, BlockUploadDetail } from "./components/km-block-builder/km-block-builder";
 import { BlockDocumentJson } from "./core/blocks";
 import { EditorEngine } from "./engine";
-export { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, ReplaceSelectionOptions, SelectedValue, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
+export { CommandArgs, CommandId, CommandState, ContentLoss, ConversionReport, ConvertOptions, EditorErrorDetail, EditorLabels, EditorMode, EditorPlugin, Entity, KmDocument, ModeChangeDetail, PrintOptions, PrintPreview, PromptDetail, ReplaceSelectionOptions, SelectedValue, SelectionChangeDetail, SetContentOptions, TextTypeName, ToolbarSpec, TypeChangeDetail, ValueChangeDetail } from "./core";
 export { BlockUpload } from "./components/km-block-builder/upload";
 export { BlockHistoryDetail, BlockUploadDetail } from "./components/km-block-builder/km-block-builder";
 export { BlockDocumentJson } from "./core/blocks";
@@ -162,6 +162,11 @@ export namespace Components {
          */
         "getDocument": () => Promise<KmDocument>;
         /**
+          * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text: `{ kind, id, label }`. In the source view, those of the typed source. Experimental in 0.5.0; `readEntities()` of `k-meleon` reads them from a value without an editor (in Node too).
+          * @experimental
+         */
+        "getEntities": () => Promise<Entity[]>;
+        /**
           * What is selected, in the syntax of the text type, or, in the source view, the source that is selected: `value`, `empty` (a caret) and `id`, for `replaceSelection()`. A part of a line (a paragraph, a heading, a list item) is its text without the mark of its block (`**bold** text`, no `# `, no `- `); several blocks are blocks (`- one`, `- two`). The spaces at the ends that the syntax cannot hold are left out, and stay in the document when the text is replaced. RTF gives a whole RTF document.
          */
         "getSelectedValue": () => Promise<SelectedValue>;
@@ -195,6 +200,12 @@ export namespace Components {
           * Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`). It is not part of the content: it is not in `value`, and the document does not have it.
          */
         "placeholder": string;
+        /**
+          * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md): behaviour in code, with commands, key bindings and input rules as data, and a `setup()` that runs while the plugin is active. A property only (no attribute): `editor.plugins = [mentions]`. They come before the plugins of the text type: their key handlers and bindings run first. A plugin is active while the rich view is shown: its setup runs when the editor connects, when its type changes and when this property is given other plugins, its disposer when the editor disconnects, the type changes, the plugins change or the source view opens. A new array of the same plugin objects, in the same order, changes nothing: they keep running. A name is unique among the active plugins: a second plugin with the name of one before it, or one whose data the editor cannot use (a chord that is none), is refused (a console error). Experimental in 0.5.0.
+          * @experimental 
+          * @default []
+         */
+        "plugins": EditorPlugin[];
         /**
           * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed, or when the editor left the document or another `print()` replaced this one before the dialog opened.
          */
@@ -607,6 +618,12 @@ declare namespace LocalJSX {
           * Text shown while the editor is empty (one empty block), and given to assistive technologies (`aria-placeholder`). It is not part of the content: it is not in `value`, and the document does not have it.
          */
         "placeholder"?: string;
+        /**
+          * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md): behaviour in code, with commands, key bindings and input rules as data, and a `setup()` that runs while the plugin is active. A property only (no attribute): `editor.plugins = [mentions]`. They come before the plugins of the text type: their key handlers and bindings run first. A plugin is active while the rich view is shown: its setup runs when the editor connects, when its type changes and when this property is given other plugins, its disposer when the editor disconnects, the type changes, the plugins change or the source view opens. A new array of the same plugin objects, in the same order, changes nothing: they keep running. A name is unique among the active plugins: a second plugin with the name of one before it, or one whose data the editor cannot use (a chord that is none), is refused (a console error). Experimental in 0.5.0.
+          * @experimental 
+          * @default []
+         */
+        "plugins"?: EditorPlugin[];
         /**
           * The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.
          */

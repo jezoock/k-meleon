@@ -40,6 +40,8 @@ const atoms = {
   hardBreak: { text: '\n', label: 'hardBreak' },
   // Its text is its alt text: what an image becomes when its URL is not safe.
   image: { attrs: { src: url, alt: text, title: text }, text: '{alt}', label: 'image' },
+  // A linked entity (`<span data-km-entity="user" data-id="42">@Léa</span>`): what a type without it keeps is its label.
+  entity: { attrs: { kind: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } }, text: '{label}', label: 'entity' },
 } satisfies Record<string, AtomSpec>;
 
 // What is written instead of a character that would read as markup. A carriage return is written as a reference, as the
@@ -73,6 +75,8 @@ const syntax = {
   atoms: [
     { kind: 'tag', atom: 'hardBreak', tag: 'br', void: true },
     { kind: 'tag', atom: 'image', tag: 'img', attrMap: { src: 'src', alt: 'alt', title: 'title' }, void: true },
+    // Only a span with both attributes, and a kind, id and text that fit an entity (src/core/entity.ts); any other span is its content.
+    { kind: 'tag', atom: 'entity', tag: 'span', attrMap: { kind: 'data-km-entity', id: 'data-id' }, text: 'label' },
   ],
   escapes: { text: { replace: escaped }, raw: { replace: escaped }, attribute: { replace: { ...escaped, '"': '&quot;' } } },
   whitespace: { collapse: true },
@@ -207,6 +211,7 @@ const labels = {
   links: 'Links',
   image: 'Image',
   hardBreak: 'Line break',
+  entity: 'Mention',
   formatting: 'Formatting',
   blockType: 'Block type',
   blocks: 'Blocks',

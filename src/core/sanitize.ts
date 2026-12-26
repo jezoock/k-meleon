@@ -1,10 +1,12 @@
 // Documents with attributes of a `format` (`AttrSpec`): what enters the editor must be safe. A URL (`'url'`) is checked with
 // `isSafeUrl()`: a mark whose URL is not safe is dropped, its text kept; an atom is replaced by its text (an image: its alt
 // text); a block gets the default of the attribute. A token (`'token'`) is cut to its first one, and a line (`'line'`) made one, else it takes its default.
+// An entity that is not one (src/core/entity.ts: a kind, an id, a label that do not fit) is replaced by its text, as an unsafe atom.
 // Used on what the readers of a type give (`readValue()`: syntax and codecs); the engine does the same for documents given
 // to it (src/engine/document.ts).
 
 import { attrSpecsOf, formatterOf, withFormats } from './attrs';
+import { ENTITY, isEntity, normalizeEntity } from './entity';
 import type { Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode } from './document';
 import type { AttrSpec, TextTypeSchema } from './schema';
 import { isSafeUrl } from './url';
@@ -21,6 +23,8 @@ interface FormatTable {
   marks: UrlAttrs;
   atoms: UrlAttrs;
   formatted: { blocks: FormattedAttrs; marks: FormattedAttrs; atoms: FormattedAttrs };
+  /** Whether the schema has the standard `entity` atom, whose attributes are checked as one. */
+  entity: boolean;
 }
 
 type Specs = Readonly<Record<string, { attrs?: Readonly<Record<string, AttrSpec>> }>> | undefined;
@@ -50,9 +54,10 @@ const formatTable = (schema: TextTypeSchema): FormatTable | null => {
       marks: urlNames(schema.marks),
       atoms: urlNames(schema.atoms),
       formatted: { blocks: formattedSpecs('blocks', schema.blocks), marks: formattedSpecs('marks', schema.marks), atoms: formattedSpecs('atoms', schema.atoms) },
+      entity: !!schema.atoms && Object.prototype.hasOwnProperty.call(schema.atoms, ENTITY),
     };
     const sizes = [found.blocks, found.marks, found.atoms, found.formatted.blocks, found.formatted.marks, found.formatted.atoms].map(map => map.size);
-    table = sizes.some(Boolean) ? found : null;
+    table = sizes.some(Boolean) || found.entity ? found : null;
     tables.set(schema, table);
   }
   return table;
@@ -104,10 +109,13 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
       const marks = marksOf(text.marks);
       return marks === text.marks ? child : { type: 'text', text: text.text, ...(marks ? { marks } : {}) };
     }
-    const element = child as KmElementNode;
+    const given = child as KmElementNode;
+    // An entity whose label is wrapped over lines is the entity with its label on one line, as every reader makes it.
+    const normal = table.entity && given.type === ENTITY && given.attrs ? normalizeEntity(given.attrs) : given.attrs;
+    const element: KmElementNode = normal === given.attrs ? given : { ...given, attrs: normal };
     const marks = marksOf(element.marks);
     const atomNames = table.atoms.get(element.type);
-    if (atomNames && unsafe(element.attrs, atomNames)) {
+    if ((atomNames && unsafe(element.attrs, atomNames)) || (table.entity && element.type === ENTITY && !isEntity(element.attrs))) {
       const text = atomText(schema, element.type, element.attrs);
       return text ? { type: 'text', text, ...(marks ? { marks } : {}) } : null;
     }
@@ -120,7 +128,7 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
       attrs = reset;
     }
     const content = element.content ? many(element.content) : element.content;
-    if (content === element.content && marks === element.marks && attrs === element.attrs) return child;
+    if (element === given && content === element.content && marks === element.marks && attrs === element.attrs) return child;
     const result: KmElementNode = { type: element.type };
     if (attrs) result.attrs = attrs;
     if (content) result.content = content;

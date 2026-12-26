@@ -5,7 +5,7 @@
 import type { Attrs, JsonValue } from './document';
 
 /**
- * Literal text with placeholders: `{name}` is the attribute `name` of the node (`<a href="{href}">`, `[{label}]({kind}:{id})`,
+ * Literal text with placeholders: `{name}` is the attribute `name` of the node (`<a href="{href}">`, `[{label}](km:{kind}/{id})`,
  * `h{level}`). A placeholder is a `{`, a name (a letter, then letters, digits, `_` or `-`) and a `}`: any other brace is
  * literal, so RTF's `{\b ` needs no escaping. Reserved names: `{n}`, the number of a list item (`{n}. `), and `{code}`, the
  * character code of a Unicode escape. A value is escaped with the `attribute` escapes of the syntax when written.
@@ -38,8 +38,8 @@ interface RuleBase {
 }
 
 /**
- * The constraints a value of a placeholder must meet to be read, by attribute: a regular expression source (`{ kind: 'user|tag' }`
- * so that only those entity kinds are read as entities, and `[text](https://…)` stays a link).
+ * The constraints a value of a placeholder must meet to be read, by attribute: a regular expression source (`{ kind: '[a-z]+' }`
+ * so that only lowercase kinds are read as entities). It applies to the text of the source, escaped.
  */
 export type PlaceholderPatterns = Readonly<Record<string, string>>;
 
@@ -335,7 +335,7 @@ export type MarkRule = DelimiterMarkRule | TagMarkRule | TemplateMarkRule;
 
 // Atoms
 
-/** An inline atom written as a template: a hard break (`'\\\n'`), an entity (`[{label}]({kind}:{id})`). */
+/** An inline atom written as a template: a hard break (`'\\\n'`), an entity (`[{label}](km:{kind}/{id})`). */
 export interface TemplateAtomRule extends RuleBase {
   kind: 'template';
   atom: string;
@@ -343,6 +343,14 @@ export interface TemplateAtomRule extends RuleBase {
   /** Other forms, read: a template, or one with `patterns` of its own. When writing, the first form that can be filled is written. */
   alternatives?: readonly (Template | { template: Template; patterns?: PlaceholderPatterns })[];
   patterns?: PlaceholderPatterns;
+  /**
+   * Placeholders whose value is percent-encoded in the source, as in a URL (the `id` of `km:{kind}/{id}`): written in UTF-8,
+   * every character but ASCII letters, digits and `-._~` as `%XX` (`a/b` → `a%2Fb`), so that the value holds no character of
+   * the syntax; read, the escapes are decoded (either case of hexadecimal digits). A malformed escape (`%zz`, bytes that are
+   * no UTF-8) is no value: the template is not read there. `patterns` apply to the encoded text.
+   * @experimental
+   */
+  percentEncoded?: readonly string[];
 }
 
 /** An inline atom written as a markup element: `<br>`, `<img src="…">`, `<span data-km-entity="user" data-id="42">@Léa</span>`. */

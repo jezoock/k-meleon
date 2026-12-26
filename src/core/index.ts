@@ -13,6 +13,9 @@ export type { TextTypeIssue } from './validate';
 export { TEXT_TYPE_NAME, createTextTypeRegistry, resolveTextType } from './registry';
 export { inputRulesOf, syntaxInputRules } from './input-rules';
 export { MAX_URL_LENGTH, SAFE_URL_SCHEMES, isSafeUrl } from './url';
+export { ENTITY_KIND, ENTITY_SCHEME, MAX_ENTITY_ID_LENGTH, MAX_ENTITY_LABEL_LENGTH } from './entity';
+export type { Entity } from './entity';
+export { readEntities } from './read-entities';
 
 export type { AutocompleteTrigger, CreateAutocomplete, DataProvider, Suggestion } from './autocomplete';
 export type {

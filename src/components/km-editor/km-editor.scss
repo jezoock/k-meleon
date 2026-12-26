@@ -11,6 +11,30 @@ km-editor {
   position: relative;
 }
 
+// The overlay layer of the plugins (`PluginContext.mount()`: a suggestion list next to the caret). It covers the viewport, in
+// the top layer where the browser has popovers (`popover="manual"`), so that no scrolling container, `overflow: hidden` or
+// stacking context around the editor clips or covers what is in it; its elements are placed with viewport coordinates
+// (`coordsAt()`). It takes no pointer: only its elements do.
+.km-editor__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--km-editor-overlay-z-index, 1000);
+  inline-size: auto;
+  block-size: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  color: inherit;
+  background: none;
+  border: 0;
+  pointer-events: none;
+
+  > * {
+    position: absolute;
+    pointer-events: auto;
+  }
+}
+
 // A disabled editor is dimmed: the theme may style `--disabled` (the class of dot-stash's disabled controls) instead.
 km-editor.--disabled {
   opacity: var(--km-editor-disabled-opacity, 0.5);

@@ -1,5 +1,5 @@
 // Linked entities (V4): Markdown and HTML with the standard `entity` atom, which autocompletion inserts. Each type writes
-// it in its syntax: `[@Léa](user:42)`, `<span data-km-entity="user" data-id="42">@Léa</span>`. Data only.
+// it in its syntax: `[@Léa](km:user/42)`, `<span data-km-entity="user" data-id="42">@Léa</span>`. Data only.
 
 import type { AtomSpec, TextType } from '../../../src/core';
 import { html } from './html';
@@ -20,8 +20,15 @@ export const markdownWithMentions = {
   syntax: {
     ...markdown.syntax,
     atoms: [
-      // Tried before the link mark; only the declared kinds are entities, so `[site](https://…)` stays a link.
-      { kind: 'template', atom: 'entity', template: '[{label}]({kind}:{id})', patterns: { kind: 'user|tag', id: '[^\\s)]+' }, priority: 2 },
+      // Tried before the link mark; only the reserved `km:` scheme makes entities, so `[site](https://…)` stays a link.
+      {
+        kind: 'template',
+        atom: 'entity',
+        template: '[{label}](km:{kind}/{id})',
+        patterns: { kind: '[a-z][a-z0-9-]{0,31}', id: '[\\w.~%-]+' },
+        percentEncoded: ['id'],
+        priority: 2,
+      },
       ...markdown.syntax.atoms,
     ],
   },

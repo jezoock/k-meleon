@@ -28,6 +28,7 @@ import { SyntaxDefinitionError } from './errors';
 import { SchemaModel } from './model';
 import type { BlockInfo } from './model';
 import { CompiledTemplate, Escapes, escapeRegExp, failer, placeholderNames } from './templates';
+import { regexpError } from '../regexp';
 
 /** A separator, compiled: the form written, and how it is read. */
 export interface CompiledSeparator {
@@ -402,15 +403,12 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     value: string,
     where: string,
     attrNames: readonly string[],
-    options: { patterns?: Readonly<Record<string, string>>; reserved?: Record<string, string>; specs?: Readonly<Record<string, AttrSpec>> } = {},
+    options: { patterns?: Readonly<Record<string, string>>; reserved?: Record<string, string>; specs?: Readonly<Record<string, AttrSpec>>; percent?: readonly string[] } = {},
   ) => {
     const fail = failer(name, where);
     for (const [placeholder, pattern] of Object.entries(options.patterns ?? {})) {
-      try {
-        new RegExp(pattern, 'u');
-      } catch (error) {
-        fail(`the pattern of {${placeholder}} is not a valid regular expression (${(error as Error).message})`);
-      }
+      const error = regexpError(pattern, 'u');
+      if (error !== undefined) fail(`the pattern of {${placeholder}} is not a valid regular expression (${error})`);
     }
     for (const placeholder of placeholderNames(value)) {
       if (!(placeholder in (options.reserved ?? {})) && !attrNames.includes(placeholder))
@@ -418,7 +416,8 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     }
     // The placeholders of URL attributes: a URL may be longer than another value.
     const urls = new Set(Object.entries(options.specs ?? {}).flatMap(([attr, spec]) => (spec.format === 'url' ? [attr] : [])));
-    return new CompiledTemplate(value, { patterns: options.patterns, escapes: escapes.attribute, reserved: options.reserved, urls, fail });
+    for (const placeholder of options.percent ?? []) if (urls.has(placeholder)) fail(`the placeholder {${placeholder}} is a URL: it cannot be percent-encoded as well`);
+    return new CompiledTemplate(value, { patterns: options.patterns, escapes: escapes.attribute, reserved: options.reserved, urls, percent: new Set(options.percent), fail });
   };
 
   const wrapper =
@@ -751,10 +750,14 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {}, readOnly: !!rule.readOnly };
     if (rule.kind === 'template') {
       textOnly(where, 'template');
+      const percent = rule.percentEncoded;
+      if (percent !== undefined && (!Array.isArray(percent) || percent.some(attr => typeof attr !== 'string'))) fail('percentEncoded must be a list of attribute names');
+      for (const attr of percent ?? []) if (!known.includes(attr)) fail(`the percent-encoded "${attr}" is not an attribute of the atom`);
       const forms = [rule.template, ...(rule.alternatives ?? [])].map(value => {
         const compiled = template(typeof value === 'string' ? value : value.template, where, known, {
           patterns: { ...rule.patterns, ...(typeof value === 'string' ? undefined : value.patterns) },
           specs: info.attrs,
+          percent: rule.percentEncoded,
         });
         if (!compiled.head) fail('an atom template must start with literal text');
         return compiled;

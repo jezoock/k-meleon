@@ -55,6 +55,8 @@ const atoms = {
   softBreak: { text: '\n' },
   // Its text is its alt text: what an image becomes when its URL is not safe.
   image: { attrs: { src: url, alt: { type: 'string', default: null }, title: { type: 'string', default: null } }, text: '{alt}', label: 'image' },
+  // A linked entity (`[@Léa](km:user/42)`): what a type without it keeps is its label.
+  entity: { attrs: { kind: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } }, text: '{label}', label: 'entity' },
 } satisfies Record<string, AtomSpec>;
 
 // The ASCII punctuation: what a backslash escapes.
@@ -90,6 +92,18 @@ const destinations = (href: string): { head: string; patterns: Record<string, st
   ];
   return forms;
 };
+
+/**
+ * A linked entity, `[@Léa](km:user/42)`: the label between the brackets, as plain text (escapes and character references read,
+ * no emphasis: `[**@Léa**](km:user/42)` has the label `**@Léa**`; a label wrapped over lines is one line, its line ends spaces),
+ * then the reserved scheme, the kind and the id, percent-encoded.
+ * The limits of the three are those of every entity (src/core/entity.ts); what does not fit is read by the link rule, as a link
+ * whose URL is not safe: its text.
+ */
+const ENTITY_LABEL = '(?:[^\\\\\\[\\]]|\\\\[^\\n])+';
+const ENTITY_ID = "(?:[A-Za-z0-9\\-._~!$'*+,;=:@]|%[0-9A-Fa-f]{2})+";
+/** The kinds of every entity (`ENTITY_KIND` of the core; a data module imports no value). */
+const ENTITY_KIND = '[a-z][a-z0-9-]{0,31}';
 
 const linkForms = destinations('href').map(form => ({ open: '[', close: `](${form.head}`, patterns: form.patterns }));
 const imageForms = destinations('src').map(form => ({ template: `![{alt}](${form.head}`, patterns: form.patterns }));
@@ -163,6 +177,15 @@ const syntax = {
     { kind: 'template', mark: 'link', open: '<', close: '>', content: 'raw', textAttr: 'href', textPrefix: 'mailto:', patterns: { href: EMAIL }, priority: 1 },
   ],
   atoms: [
+    // Before the link, which starts with a bracket too.
+    {
+      kind: 'template',
+      atom: 'entity',
+      template: '[{label}](km:{kind}/{id})',
+      patterns: { label: ENTITY_LABEL, kind: ENTITY_KIND, id: ENTITY_ID },
+      percentEncoded: ['id'],
+      priority: 1,
+    },
     { kind: 'template', atom: 'hardBreak', template: '\\\n', alternatives: ['  \n'] },
     { kind: 'template', atom: 'image', template: imageForms[0].template, patterns: imageForms[0].patterns, alternatives: imageForms.slice(1) },
   ],
@@ -305,6 +328,7 @@ const labels = {
   image: 'Image',
   hardBreak: 'Line break',
   softBreak: 'Soft line break',
+  entity: 'Mention',
   formatting: 'Formatting',
   blockType: 'Block type',
   blocks: 'Blocks',
