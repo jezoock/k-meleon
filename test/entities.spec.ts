@@ -162,7 +162,9 @@ describe('Markdown: [@Léa](km:user/42)', () => {
     expectLinearTime(n => '[x\\'.repeat(n) + '](km:user/1)', run, 50_000, 'backslashes');
     expectLinearTime(n => `[${'a \n '.repeat(n)}](km:user/1)`, run, 50_000, 'wrapped labels');
     expectLinearTime(n => `[${' '.repeat(n)}x](km:user/1)`, run, 100_000, 'spaces in a label');
-  });
+    // Growth, not speed, is tested: the nine sources together take about 2.5 s on a developer's machine, and came past the
+    // default 5 s on a loaded runner (as the pathological sources of src/core/syntax/syntax.spec.ts, which have 20 s too).
+  }, 20_000);
 });
 
 describe('HTML: <span data-km-entity="user" data-id="42">@Léa</span>', () => {
