@@ -10,15 +10,26 @@ import type { Attrs, KmDocument, KmNode } from './document';
 /** The name of the standard atom. */
 export const ENTITY = 'entity';
 
-/** The scheme of the entities written as URLs (`km:user/42`): reserved, never a link. */
+/** The scheme of the entities written as URLs (`km:user/42`): reserved, never a link. @experimental */
 export const ENTITY_SCHEME = 'km';
 
-/** What a `kind` is: a lowercase letter, then up to 31 lowercase letters, digits and `-` (`user`, `tag`, `jira-issue`). */
+/**
+ * What a `kind` is: a lowercase letter, then up to 31 lowercase letters, digits and `-` (`user`, `tag`, `jira-issue`). The source
+ * of a regular expression, not anchored, to put in a pattern: test a whole string with `new RegExp(`^${ENTITY_KIND}$`)`.
+ * @experimental
+ */
 export const ENTITY_KIND = '[a-z][a-z0-9-]{0,31}';
 
-/** The most UTF-16 code units of an `id` (once decoded), and of a `label`. */
+/** The most UTF-16 code units of an `id` (once decoded). @experimental */
 export const MAX_ENTITY_ID_LENGTH = 256;
+/** The most UTF-16 code units of a `label`. @experimental */
 export const MAX_ENTITY_LABEL_LENGTH = 256;
+
+/**
+ * The most characters of the text of an element read as a label, before its line ends are collapsed (`normalizeEntity()`): a
+ * reader stops collecting the text past it, so that nested elements cost a bounded amount each.
+ */
+export const MAX_ENTITY_LABEL_SOURCE = 4 * MAX_ENTITY_LABEL_LENGTH;
 
 /** A linked entity, as `getEntities()` and `readEntities()` give it. @experimental */
 export interface Entity {
@@ -49,6 +60,26 @@ export const entityAttrProblem = (name: string, value: unknown): string | undefi
     default:
       return undefined;
   }
+};
+
+/** A line end, to split a label wrapped by a formatter or in prose. */
+const LINE_ENDS = /\r\n?|[\n\u2028\u2029]/;
+
+/**
+ * The attributes of an entity as read: in a label, each line end and the white space around it become one space, and the label
+ * is trimmed, so that a label wrapped by an HTML formatter or by prose wrapping (`[@Léa\nDupont](km:user/42)`) is the
+ * label on one line. Other attributes, and attributes that are not strings, are left as they are.
+ */
+export const normalizeEntity = <T extends Readonly<Record<string, unknown>>>(attrs: T): T => {
+  const label = attrs.label;
+  if (typeof label !== 'string') return attrs;
+  // Line by line, as `trim()` is linear where a pattern of the spaces around a line end would backtrack over long runs of spaces.
+  const normal = label
+    .split(LINE_ENDS)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' ');
+  return normal === label ? attrs : { ...attrs, label: normal };
 };
 
 /** Whether attributes are those of a valid entity. */

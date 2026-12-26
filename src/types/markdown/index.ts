@@ -95,11 +95,12 @@ const destinations = (href: string): { head: string; patterns: Record<string, st
 
 /**
  * A linked entity, `[@Léa](km:user/42)`: the label between the brackets, as plain text (escapes and character references read,
- * no emphasis: `[**@Léa**](km:user/42)` has the label `**@Léa**`), then the reserved scheme, the kind and the id, percent-encoded.
+ * no emphasis: `[**@Léa**](km:user/42)` has the label `**@Léa**`; a label wrapped over lines is one line, its line ends spaces),
+ * then the reserved scheme, the kind and the id, percent-encoded.
  * The limits of the three are those of every entity (src/core/entity.ts); what does not fit is read by the link rule, as a link
  * whose URL is not safe: its text.
  */
-const ENTITY_LABEL = '(?:[^\\\\\\[\\]\\n]|\\\\[^\\n])+';
+const ENTITY_LABEL = '(?:[^\\\\\\[\\]]|\\\\[^\\n])+';
 const ENTITY_ID = "(?:[A-Za-z0-9\\-._~!$'*+,;=:@]|%[0-9A-Fa-f]{2})+";
 /** The kinds of every entity (`ENTITY_KIND` of the core; a data module imports no value). */
 const ENTITY_KIND = '[a-z][a-z0-9-]{0,31}';

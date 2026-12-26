@@ -6,7 +6,7 @@ import { Schema } from 'prosemirror-model';
 import type { AttributeSpec, DOMOutputSpec, MarkSpec as PmMarkSpec, Mark, Node, NodeSpec, ParseRule, TagParseRule } from 'prosemirror-model';
 import type { AttrSpec, Attrs, BlockSpec, MarkSpec, RenderSpec, TextType, TextTypeSchema } from '../core';
 import { attrSpecsOf, attrValueProblem, firstToken, formatterOf, lineValue, withFormats } from '../core/attrs';
-import { ENTITY, entityAttrProblem, isEntity } from '../core/entity';
+import { ENTITY, entityAttrProblem, isEntity, normalizeEntity } from '../core/entity';
 import { checkSchema, defaultBlockOf, fillTemplate } from '../core/format';
 import { listStart } from '../core/list-start';
 import { hasPlaceholder, isDangerousTag, isSafeRenderedAttribute, isTagName, safeTag } from '../core/render';
@@ -159,11 +159,11 @@ const atomRenderings: Record<string, DefaultRendering> = {
       {
         tag: 'span[data-km-entity]',
         getAttrs: dom => {
-          const attrs = {
+          const attrs = normalizeEntity({
             kind: (dom as HTMLElement).getAttribute('data-km-entity'),
             id: (dom as HTMLElement).getAttribute('data-id') ?? '',
             label: (dom as HTMLElement).textContent ?? '',
-          };
+          });
           return isEntity(attrs) ? attrs : false;
         },
       },

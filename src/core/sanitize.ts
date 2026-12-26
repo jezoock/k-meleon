@@ -6,7 +6,7 @@
 // to it (src/engine/document.ts).
 
 import { attrSpecsOf, formatterOf, withFormats } from './attrs';
-import { ENTITY, isEntity } from './entity';
+import { ENTITY, isEntity, normalizeEntity } from './entity';
 import type { Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode } from './document';
 import type { AttrSpec, TextTypeSchema } from './schema';
 import { isSafeUrl } from './url';
@@ -109,7 +109,10 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
       const marks = marksOf(text.marks);
       return marks === text.marks ? child : { type: 'text', text: text.text, ...(marks ? { marks } : {}) };
     }
-    const element = child as KmElementNode;
+    const given = child as KmElementNode;
+    // An entity whose label is wrapped over lines is the entity with its label on one line, as every reader makes it.
+    const normal = table.entity && given.type === ENTITY && given.attrs ? normalizeEntity(given.attrs) : given.attrs;
+    const element: KmElementNode = normal === given.attrs ? given : { ...given, attrs: normal };
     const marks = marksOf(element.marks);
     const atomNames = table.atoms.get(element.type);
     if ((atomNames && unsafe(element.attrs, atomNames)) || (table.entity && element.type === ENTITY && !isEntity(element.attrs))) {
@@ -125,7 +128,7 @@ export const sanitizeDocument = (schema: TextTypeSchema, document: KmDocument): 
       attrs = reset;
     }
     const content = element.content ? many(element.content) : element.content;
-    if (content === element.content && marks === element.marks && attrs === element.attrs) return child;
+    if (element === given && content === element.content && marks === element.marks && attrs === element.attrs) return child;
     const result: KmElementNode = { type: element.type };
     if (attrs) result.attrs = attrs;
     if (content) result.content = content;

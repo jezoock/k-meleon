@@ -399,3 +399,26 @@ export const textContent = (node: MarkupNode, skip?: (name: string) => boolean):
   }
   return out;
 };
+
+/**
+ * The text of a node as `textContent()` reads it, when it has at most `max` characters and at most `8 * max` nodes; else
+ * `undefined`, having read no more than that. For the text of an atom (a label): an element nested in another is read again
+ * for each, so each reading must cost a bounded amount.
+ */
+export const boundedTextContent = (node: MarkupNode, skip: ((name: string) => boolean) | undefined, max: number): string | undefined => {
+  let out = '';
+  let budget = 8 * max;
+  const pending: MarkupNode[] = [node];
+  while (pending.length) {
+    if (--budget < 0) return undefined;
+    const next = pending.pop() as MarkupNode;
+    if (next.kind === 'text') {
+      out += next.text;
+      if (out.length > max) return undefined;
+    } else if (skip?.(next.name)) continue;
+    else if (next.name === 'br') out += '\n';
+    else if (next.children.length > budget) return undefined;
+    else for (let i = next.children.length - 1; i >= 0; i--) pending.push(next.children[i]);
+  }
+  return out;
+};

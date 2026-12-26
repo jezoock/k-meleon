@@ -12,7 +12,7 @@ import { listStart } from '../list-start';
 import type { Attrs, JsonValue, KmElementNode, KmMark, KmNode, KmTextNode } from '../index';
 import type { CompiledAttrMapping, CompiledSyntax, CompiledTagAtomRule, CompiledTagBlockRule, CompiledTagMarkRule } from './compile';
 import type { BlockInfo, Draft } from './model';
-import { parseMarkup, textContent } from './markup-parser';
+import { boundedTextContent, parseMarkup, textContent } from './markup-parser';
 import type { MarkupElement, MarkupNode } from './markup-parser';
 
 /** The deepest nesting of elements read; deeper elements are read as their text. */
@@ -322,7 +322,8 @@ export class MarkupReader {
         continue;
       }
       const mark = this.mark(node);
-      out.push(...this.inline(node.children, mark ? [...marks, mark] : marks, depth + 1));
+      // One by one: an element may hold more children than a spread can pass as arguments.
+      for (const draft of this.inline(node.children, mark ? [...marks, mark] : marks, depth + 1)) out.push(draft);
     }
     return out;
   }
@@ -351,9 +352,17 @@ export class MarkupReader {
         const value = mappedValue(element, mapping);
         if (value !== undefined) values[mapping.attr] = value;
       }
-      if (rule.text) values[rule.text] = this.text(element);
       const info = this.syntax.model.atoms.get(rule.atom);
+      // The mapped attributes first: an element that cannot be the atom costs no reading of its text, which nested elements would
+      // each read again (spans in spans).
       if (!info || !this.syntax.model.validAttrs(info.attrs, values)) continue;
+      if (info.validAttr && !Object.entries(values).every(([name, value]) => info.validAttr?.(name, value))) continue;
+      if (rule.text) {
+        const text = info.textLimit === undefined ? this.text(element) : boundedTextContent(element, this.skipped, info.textLimit);
+        if (text === undefined) continue;
+        values[rule.text] = text;
+        if (!this.syntax.model.validAttrs(info.attrs, { [rule.text]: text })) continue;
+      }
       const attrs = this.syntax.model.atomAttrs(info, { ...rule.attrs, ...values });
       if (attrs) return { type: rule.atom, attrs };
     }

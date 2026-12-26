@@ -90,6 +90,15 @@ describe('Markdown: [@Léa](km:user/42)', () => {
     expect(write(read('[**@Léa**](km:user/42)'))).toBe('[**@Léa**](km:user/42)');
   });
 
+  it('reads a label wrapped over lines as one line, its line ends and the spaces around them one space', () => {
+    expect(read('[@Léa\nDupont](km:user/42)')).toEqual(doc(entity('user', '42', '@Léa Dupont')));
+    expect(read('see [@Léa  \n   Dupont](km:user/42) now')).toEqual(doc(t('see '), entity('user', '42', '@Léa Dupont'), t(' now')));
+    expect(read('[ @Léa ](km:user/42)')).toEqual(doc(lea));
+    expect(write(read('[@Léa\nDupont](km:user/42)'))).toBe('[@Léa Dupont](km:user/42)');
+    // A blank line ends the paragraph: no entity across it.
+    expect(JSON.stringify(read('[@Léa\n\nDupont](km:user/42)'))).not.toContain('"entity"');
+  });
+
   it('keeps the marks around an entity', () => {
     const document = doc(entity('user', '42', '@Léa', [{ type: 'bold' }]), t(' x'));
     expect(write(document)).toBe('**[@Léa](km:user/42)** x');
@@ -139,6 +148,8 @@ describe('Markdown: [@Léa](km:user/42)', () => {
     expectLinearTime(n => '[@a](km:user/1) '.repeat(n), run, 20_000, 'entities');
     expectLinearTime(n => `[${'\\]'.repeat(n)}](km:user/1)`, run, 50_000, 'escaped brackets');
     expectLinearTime(n => '[x\\'.repeat(n) + '](km:user/1)', run, 50_000, 'backslashes');
+    expectLinearTime(n => `[${'a \n '.repeat(n)}](km:user/1)`, run, 50_000, 'wrapped labels');
+    expectLinearTime(n => `[${' '.repeat(n)}x](km:user/1)`, run, 100_000, 'spaces in a label');
   });
 });
 
@@ -150,6 +161,22 @@ describe('HTML: <span data-km-entity="user" data-id="42">@Léa</span>', () => {
     expect(read('<p>hi <span data-km-entity="user" data-id="42" class="x" style="color:red" onclick="x()">@Léa</span></p>')).toEqual(doc(t('hi '), lea));
     expect(write(doc(t('hi '), lea))).toBe('<p>hi <span data-km-entity="user" data-id="42">@Léa</span></p>');
     expect(read('<p><span data-km-entity="user" data-id="42"><b>@</b>Léa</span></p>')).toEqual(doc(lea));
+  });
+
+  it('reads a label that a formatter wrapped: its line ends and the white space around them one space, trimmed', () => {
+    expect(read('<p><span data-km-entity="user" data-id="42">\n  @Léa\n</span></p>')).toEqual(doc(lea));
+    expect(read('<p><span data-km-entity="user" data-id="42">@Léa\n    Dupont</span></p>')).toEqual(doc(entity('user', '42', '@Léa Dupont')));
+    expect(read('<p><span data-km-entity="user" data-id="42">@Léa<br>Dupont</span></p>')).toEqual(doc(entity('user', '42', '@Léa Dupont')));
+    expect(readEntities(html, '<p>\n  <span data-km-entity="user" data-id="42">\n    @Léa\n  </span>\n</p>')).toEqual([{ kind: 'user', id: '42', label: '@Léa' }]);
+  });
+
+  it('reads nested spans in linear time, and a span of many children without throwing', () => {
+    const run = (value: string) => readEntities(html, value);
+    const nested = (open: string, inner: string) => (n: number) => '<p>' + open.repeat(200) + inner.repeat(n) + '</span>'.repeat(200) + '</p>';
+    expectLinearTime(nested('<span data-km-entity="X" data-id="1">', 'a<!---->'), run, 50_000, 'nested spans that are no entity');
+    expectLinearTime(nested('<span data-km-entity="user" data-id="1">', '<i>a</i>'), run, 50_000, 'nested entities with long labels');
+    expectLinearTime(nested('<span data-km-entity="user" data-id="1">', '<i></i>'), run, 50_000, 'nested entities of empty elements');
+    expect(run('<p><span>' + '<i>a</i>'.repeat(130_000) + '</span></p>')).toEqual([]);
   });
 
   it('escapes the values, and reads them back', () => {
@@ -187,6 +214,7 @@ describe('the types without entities, and conversions', () => {
 
   it('a document given with an entity that does not fit has its label instead', () => {
     expect(sanitizeDocument(markdown.schema, doc(entity('User', '1', '@a'), entity('user', '1', '@b')))).toEqual(doc(t('@a'), entity('user', '1', '@b')));
+    expect(sanitizeDocument(markdown.schema, doc(entity('user', '1', '\n  @a\n  b ')))).toEqual(doc(entity('user', '1', '@a b')));
   });
 });
 

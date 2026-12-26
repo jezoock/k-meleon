@@ -5,7 +5,7 @@
 
 import { attrSpecsOf, formatterOf } from '../attrs';
 import type { AttrSpec, Attrs, JsonValue, KmDocument, KmElementNode, KmMark, KmNode, KmTextNode, TextType } from '../index';
-import { ENTITY, isEntity } from '../entity';
+import { ENTITY, MAX_ENTITY_LABEL_SOURCE, entityAttrProblem, isEntity, normalizeEntity } from '../entity';
 import { SOFT_BREAK } from '../vocabulary';
 import { ContentMatcher } from './content';
 import type { ContentState } from './content';
@@ -44,6 +44,12 @@ export interface AtomInfo {
   text?: string;
   /** What its attributes must be besides their specs: those of a valid entity, for the standard `entity` (src/core/entity.ts). */
   valid?: (attrs: Attrs) => boolean;
+  /** Whether one attribute can be one of a valid atom: read before its text is, which costs more (the mapped attributes of a tag). */
+  validAttr?: (name: string, value: unknown) => boolean;
+  /** What its attributes are once read (a label wrapped over lines made one line), before they are checked. */
+  normalize?: <T extends Readonly<Record<string, unknown>>>(attrs: T) => T;
+  /** The most characters of an element's text read as one of its attributes: past it, the text is too long (and not read further). */
+  textLimit?: number;
 }
 
 /** A mark of the schema. */
@@ -54,6 +60,14 @@ export interface MarkInfo {
   /** `'all'`, or the names it excludes besides itself. */
   excludes: 'all' | ReadonlySet<string>;
 }
+
+/** What the standard `entity` atom must be (src/core/entity.ts). */
+const ENTITY_INFO: Pick<AtomInfo, 'valid' | 'validAttr' | 'normalize' | 'textLimit'> = {
+  valid: isEntity,
+  validAttr: (name, value) => entityAttrProblem(name, value) === undefined,
+  normalize: normalizeEntity,
+  textLimit: MAX_ENTITY_LABEL_SOURCE,
+};
 
 const INVALID = Symbol('invalid');
 
@@ -119,7 +133,7 @@ export class SchemaModel {
       const allowed = code ? new Set<string>() : spec.marks === 'none' ? new Set<string>() : spec.marks === 'all' || spec.marks === undefined ? null : new Set(spec.marks);
       this.blocks.set(name, { name, attrs: attrSpecsOf('blocks', name, spec.attrs) ?? {}, content, textblock, code, marks: allowed });
     }
-    for (const name of atomNames) this.atoms.set(name, { name, attrs: atoms[name].attrs ?? {}, text: atoms[name].text, ...(name === ENTITY ? { valid: isEntity } : {}) });
+    for (const name of atomNames) this.atoms.set(name, { name, attrs: atoms[name].attrs ?? {}, text: atoms[name].text, ...(name === ENTITY ? ENTITY_INFO : {}) });
     Object.entries(marks).forEach(([name, spec], rank) =>
       this.marks.set(name, { name, rank, attrs: spec.attrs ?? {}, excludes: spec.excludes === 'all' ? 'all' : new Set(spec.excludes ?? []) }),
     );
@@ -140,7 +154,7 @@ export class SchemaModel {
 
   /** The attributes of an atom, as `attrs()` gives them, and `null` too where the atom does not hold them (an entity whose id is too long). */
   atomAttrs(info: AtomInfo, raw: Draft['attrs']): Attrs | null {
-    const attrs = this.attrs(info.attrs, raw);
+    const attrs = this.attrs(info.attrs, raw && info.normalize ? info.normalize(raw) : raw);
     return attrs && (!info.valid || info.valid(attrs)) ? attrs : null;
   }
 
