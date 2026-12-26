@@ -41,7 +41,12 @@ export interface PluginEntry {
 /** The decorations of the plugins, as one set: each decoration knows the plugin it is of (`spec.owner`). */
 const decorationsKey = new PluginKey<DecorationSet>('km-plugin-decorations');
 
-type DecorationMeta = { kind: 'set'; owner: number; decorations: PmDecoration[] } | { kind: 'clear' };
+type DecorationMeta = { kind: 'set'; owner: number; decorations: PmDecoration[] } | { kind: 'clear' } | { kind: 'carry'; set: DecorationSet };
+
+/** The most updates the edits of one plugin's listeners may make in a row: past it, the plugin edits at every update, and stops. */
+const MAX_UPDATES_IN_A_ROW = 64;
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> => !!value && typeof (value as { then?: unknown }).then === 'function';
 
 interface KeyHandler {
   owner: ActivePlugin;
@@ -82,6 +87,9 @@ const guarded = <T>(owner: { name: string }, where: string, run: () => T, fallba
   }
 };
 
+/** Whether a value is a DOM node (of any window): what a widget may render. */
+const isNode = (value: unknown): value is globalThis.Node => !!value && typeof (value as { nodeType?: unknown }).nodeType === 'number';
+
 /** Whether the browser has popovers: the overlay layer is then in the top layer, over everything and clipped by nothing. */
 const hasPopover = (element: HTMLElement): boolean => typeof (element as { showPopover?: unknown }).showPopover === 'function';
 
@@ -94,9 +102,17 @@ export class PluginRuntime {
   /** The key handlers, in the order they run. */
   private keys: KeyHandler[] = [];
   private overlay: HTMLElement | undefined;
-  /** Updates that came while the listeners heard another one: each listener hears them in order. */
-  private readonly pending: EditorUpdate[] = [];
+  /** Updates that came while the listeners heard another one, and the plugin whose listener made each: heard in order. */
+  private readonly pending: { update: EditorUpdate; cause?: ActivePlugin }[] = [];
   private notifying = false;
+  /** The plugin whose listener is running, to know whose edit an update is. */
+  private listening: ActivePlugin | undefined;
+  /** Whether setups or disposers are running: a change of the plugins they make waits until they are done (`busy`). */
+  private changing = false;
+  /** Watches the overlay layer, to raise it over what the page showed since (`raise()`). */
+  private observer: MutationObserver | undefined;
+  private focusTarget: HTMLElement | undefined;
+  private readonly onFocus = () => this.raise();
 
   readonly plugin: Plugin;
 
@@ -110,6 +126,7 @@ export class PluginRuntime {
           let next = tr.docChanged ? set.map(tr.mapping, tr.doc) : set;
           const meta = tr.getMeta(decorationsKey) as DecorationMeta | undefined;
           if (meta?.kind === 'clear') next = DecorationSet.empty;
+          else if (meta?.kind === 'carry') next = meta.set;
           else if (meta?.kind === 'set') next = next.remove(next.find(undefined, undefined, spec => spec.owner === meta.owner)).add(tr.doc, meta.decorations);
           return next;
         },
@@ -126,37 +143,90 @@ export class PluginRuntime {
     return this.active.length > 0;
   }
 
+  /**
+   * Whether setups or disposers are running (`start()`, `stop()`): the editor then waits for them to be done before it changes
+   * the plugins, so that a setup that sets `plugins` does not start plugins inside the start of others.
+   */
+  get busy(): boolean {
+    return this.changing;
+  }
+
   /** Runs the setups of plugins, in order. */
   start(entries: readonly PluginEntry[]): void {
     this.stop();
-    for (const { plugin, host } of entries) {
-      const owner: ActivePlugin = { id: ++ownerCount, name: plugin.name, host, alive: true, listeners: new Set(), elements: new Set() };
-      this.active.push(owner);
-      if (!plugin.setup) continue;
-      const context = this.contextOf(owner);
-      let failed = false;
-      try {
-        owner.dispose = plugin.setup(context);
-      } catch (error) {
-        report(owner.name, 'its setup', error);
-        failed = true;
+    this.changing = true;
+    try {
+      for (const { plugin, host } of entries) {
+        const owner: ActivePlugin = { id: ++ownerCount, name: plugin.name, host, alive: true, listeners: new Set(), elements: new Set() };
+        this.active.push(owner);
+        if (typeof plugin.setup === 'function') this.setUp(owner, plugin.setup);
       }
-      // A setup that threw is stopped: what it registered before goes.
-      if (failed) this.end(owner, false);
+    } finally {
+      this.changing = false;
     }
+  }
+
+  /** Runs a setup. One that throws, or whose promise rejects (an `async` setup), is reported and stopped. */
+  private setUp(owner: ActivePlugin, setup: NonNullable<EditorPlugin['setup']>) {
+    let result: unknown;
+    try {
+      result = setup(this.contextOf(owner));
+    } catch (error) {
+      report(owner.name, 'its setup', error);
+      // What it registered before it threw goes.
+      this.end(owner, false);
+      return;
+    }
+    if (!isThenable(result)) {
+      owner.dispose = result as Dispose | void;
+      return;
+    }
+    // An `async` setup: its disposer comes later, and runs at once if the plugin stopped meanwhile.
+    result.then(
+      dispose => {
+        if (typeof dispose !== 'function') return;
+        if (owner.alive) owner.dispose = dispose as Dispose;
+        else guarded(owner, 'its disposer', dispose as Dispose, undefined);
+      },
+      error => {
+        report(owner.name, 'its setup', error);
+        this.end(owner, false);
+      },
+    );
   }
 
   /** Runs the disposers, last plugin first, and removes what each plugin registered, the overlay layer with them. */
   stop(): void {
     const active = this.active;
     this.active = [];
-    for (const owner of [...active].reverse()) this.end(owner, true);
+    const was = this.changing;
+    this.changing = true;
+    try {
+      for (const owner of [...active].reverse()) this.end(owner, true);
+    } finally {
+      this.changing = was;
+    }
     this.keys = [];
     this.pending.length = 0;
+    this.observer?.disconnect();
+    this.observer = undefined;
+    this.focusTarget?.removeEventListener('focusin', this.onFocus);
+    this.focusTarget = undefined;
     this.overlay?.remove();
     this.overlay = undefined;
     if (decorationsKey.getState(this.host.state) !== DecorationSet.empty)
       this.host.applyQuietly(this.host.state.tr.setMeta(decorationsKey, { kind: 'clear' } satisfies DecorationMeta));
+  }
+
+  /**
+   * The decorations of a state, to carry into a new state of the same document (`setValue()` with the value the editor has):
+   * a transaction that puts them back, or `undefined` when there are none.
+   */
+  carryDecorations(from: EditorState, to: EditorState): Transaction | undefined {
+    const set = decorationsKey.getState(from);
+    if (!set || set === DecorationSet.empty || !from.doc.eq(to.doc)) return undefined;
+    const decorations = set.find();
+    return to.tr.setMeta(decorationsKey, { kind: 'carry', set: DecorationSet.create(to.doc, decorations) } satisfies DecorationMeta);
   }
 
   /** Stops one plugin: its disposer (`dispose`), then what it registered. */
@@ -178,17 +248,36 @@ export class PluginRuntime {
   /** Tells the listeners of an update: once per transaction, in order, an update made by a listener after the one it heard. */
   notify(update: EditorUpdate): void {
     if (!this.running) return;
-    this.pending.push(update);
+    this.pending.push({ update, cause: this.listening });
     if (this.notifying) return;
     this.notifying = true;
+    // How many updates in a row each plugin's listeners made: one that edits at every update would never let the queue empty.
+    const made = new Map<ActivePlugin, number>();
     try {
       while (this.pending.length) {
-        const next = this.pending.shift() as EditorUpdate;
+        const { update: next, cause } = this.pending.shift() as { update: EditorUpdate; cause?: ActivePlugin };
+        if (cause?.alive) {
+          const count = (made.get(cause) ?? 0) + 1;
+          made.set(cause, count);
+          if (count > MAX_UPDATES_IN_A_ROW) {
+            report(cause.name, 'a listener of onUpdate()', new Error(`its listeners edited at each of ${MAX_UPDATES_IN_A_ROW} updates in a row: the plugin is stopped`));
+            this.end(cause, true);
+          }
+        }
         for (const owner of [...this.active])
-          for (const listener of [...owner.listeners]) if (owner.alive) guarded(owner, 'a listener of onUpdate()', () => listener({ ...next }), undefined);
+          for (const listener of [...owner.listeners]) {
+            if (!owner.alive) break;
+            this.listening = owner;
+            try {
+              guarded(owner, 'a listener of onUpdate()', () => listener({ ...next }), undefined);
+            } finally {
+              this.listening = undefined;
+            }
+          }
       }
     } finally {
       this.notifying = false;
+      this.listening = undefined;
     }
   }
 
@@ -218,16 +307,22 @@ export class PluginRuntime {
           result.push(PmDecoration.inline(decoration.from, decoration.to, attrsOf(decoration), spec));
       } else if (decoration?.kind === 'block') {
         if (!inDoc(decoration.at)) continue;
-        // The innermost block around the position; between blocks, the one after it.
+        // The innermost block around the position; between blocks (in the document, a list, a quote), the one after it.
         const $at = doc.resolve(decoration.at);
         const after = $at.nodeAfter;
-        const [from, node] = $at.depth > 0 ? [$at.before(), $at.parent] : [decoration.at, after];
+        const between = !$at.parent.inlineContent && !!after && !after.isInline;
+        const [from, node] = between || $at.depth === 0 ? [decoration.at, after] : [$at.before(), $at.parent];
         if (node && !node.isInline) result.push(PmDecoration.node(from, from + node.nodeSize, attrsOf(decoration), spec));
       } else if (decoration?.kind === 'widget') {
         if (!inDoc(decoration.at) || typeof decoration.render !== 'function') continue;
         const render = decoration.render;
         // A widget that cannot be drawn is an empty element: the view goes on.
-        const toDOM = (view: EditorView) => guarded(owner, 'the render of a widget', render, null) ?? view.dom.ownerDocument.createElement('span');
+        const toDOM = (view: EditorView) => {
+          const element: unknown = guarded(owner, 'the render of a widget', render, null);
+          if (isNode(element)) return element;
+          if (element !== null) report(owner.name, 'the render of a widget', new TypeError('it gave no element'));
+          return view.dom.ownerDocument.createElement('span');
+        };
         result.push(PmDecoration.widget(decoration.at, toDOM, { ...spec, side: decoration.side === -1 ? -1 : 1 }));
       }
     }
@@ -247,17 +342,37 @@ export class PluginRuntime {
       else overlay.hidden = true;
       place.appendChild(overlay);
       this.overlay = overlay;
+      // The top layer stacks in the order things were shown: a dialog or a popover the page opens after the layer covers it.
+      // So the layer is raised again when what it holds changes (a list shown, moved, filled) and when the content gets the
+      // focus (back in a dialog opened again).
+      this.observer?.disconnect();
+      const Observer = view.dom.ownerDocument.defaultView?.MutationObserver;
+      if (hasPopover(overlay) && Observer) {
+        this.observer = new Observer(() => this.raise());
+        this.observer.observe(overlay, { subtree: true, childList: true, attributes: true, characterData: true });
+      }
+      this.focusTarget?.removeEventListener('focusin', this.onFocus);
+      this.focusTarget = view.dom as HTMLElement;
+      this.focusTarget.addEventListener('focusin', this.onFocus);
     }
     return this.overlay;
   }
 
-  private showOverlay(overlay: HTMLElement) {
+  /**
+   * Shows the overlay layer over everything the page shows now: in the top layer, again, where the browser has popovers (hidden
+   * then shown, which puts it last there). Not while the focus is in it: hiding a popover moves the focus out of it.
+   */
+  private raise() {
+    const overlay = this.overlay;
+    if (!overlay?.childElementCount) return;
     if (!hasPopover(overlay)) {
       overlay.hidden = false;
       return;
     }
+    if (overlay.contains(overlay.ownerDocument.activeElement)) return;
     try {
-      if (!overlay.matches(':popover-open')) overlay.showPopover();
+      if (overlay.matches(':popover-open')) overlay.hidePopover();
+      overlay.showPopover();
     } catch {
       // Not in a document (yet): it shows when an element is mounted again.
     }
@@ -342,7 +457,7 @@ export class PluginRuntime {
         if (!overlay) return noop;
         overlay.appendChild(element);
         owner.elements.add(element);
-        this.showOverlay(overlay);
+        this.raise();
         return () => {
           if (!owner.elements.delete(element)) return;
           element.remove();

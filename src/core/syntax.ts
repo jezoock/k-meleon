@@ -348,6 +348,7 @@ export interface TemplateAtomRule extends RuleBase {
    * every character but ASCII letters, digits and `-._~` as `%XX` (`a/b` → `a%2Fb`), so that the value holds no character of
    * the syntax; read, the escapes are decoded (either case of hexadecimal digits). A malformed escape (`%zz`, bytes that are
    * no UTF-8) is no value: the template is not read there. `patterns` apply to the encoded text.
+   * @experimental
    */
   percentEncoded?: readonly string[];
 }

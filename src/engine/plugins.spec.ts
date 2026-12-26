@@ -53,6 +53,35 @@ describe('the active plugins of an engine', () => {
     expect(engine.getValue()).toBe('a');
   });
 
+  it('refuse a plugin whose data the editor cannot use, and keep the others', () => {
+    const errors = quiet();
+    const good: EditorPlugin = { name: 'good', commands: [{ id: 'good', run: [{ op: 'insertText', text: 'g' }] }] };
+    const bad = [
+      { name: 'chord', keymap: { 'Ctlr-x': 'bold' } },
+      { name: 'binding', keymap: { 'Mod-.': 42 } },
+      { name: 'rule', inputRules: [null] },
+      { name: 'pattern', inputRules: [{ match: '(', text: 'x' }] },
+      { name: 'block', inputRules: [{ match: '^! ', setBlock: 'nothing' }] },
+      { name: 'command', commands: [{ id: 'nope' }] },
+      { name: 'setup', setup: 'no' },
+    ] as unknown as EditorPlugin[];
+    const engine = new EditorEngine({ textType: markdown, value: 'a', plugins: [good, ...bad] });
+    expect(engine.pluginNames).toEqual(['good']);
+    expect(engine.canExec('good')).toBe(true);
+    const messages = errors.mock.calls.map(call => String(call[0]));
+    for (const { name } of bad)
+      expect(
+        messages.some(message => message.startsWith(`k-meleon: the plugin "${name}" was refused:`)),
+        name,
+      ).toBe(true);
+    expect(messages.find(message => message.includes('"chord"'))).toContain('Ctlr');
+    // Set later, the same: the good plugin stays, the bad one is refused.
+    engine.setPlugins([good, bad[0]]);
+    expect(engine.pluginNames).toEqual(['good']);
+    expect(engine.exec('good')).toBe(true);
+    expect(engine.getValue()).toBe('ga');
+  });
+
   it('change with setPlugins() only when the list is another', () => {
     const plugin = { name: 'p', commands: [{ id: 'p', run: [{ op: 'insertText', text: 'p' }] }] } as EditorPlugin;
     const engine = new EditorEngine({ textType: markdown, plugins: [plugin] });
@@ -121,6 +150,21 @@ describe('the decorations of the plugins', () => {
     expect(editor.decorations()).toEqual([]);
   });
 
+  it('go on the block after a position between blocks, in a list too', () => {
+    const editor = runtimeOf('- one\n- two');
+    let context: Parameters<NonNullable<EditorPlugin['setup']>>[0] | undefined;
+    editor.runtime.start([{ plugin: { name: 'a', setup: own => void (context = own) }, host: true }]);
+    const doc = editor.state.doc;
+    const list = doc.firstChild as NonNullable<typeof doc.firstChild>;
+    const second = 1 + (list.firstChild as NonNullable<typeof list.firstChild>).nodeSize;
+    context?.setDecorations([{ kind: 'block', at: second, class: 'x' }]);
+    const [found] = editor.decorations();
+    expect([found.from, found.to]).toEqual([second, second + (list.lastChild as NonNullable<typeof list.lastChild>).nodeSize]);
+    // Inside a paragraph of the item: the paragraph.
+    context?.setDecorations([{ kind: 'block', at: 3, class: 'x' }]);
+    expect(editor.decorations().map(({ from, to }) => [from, to])).toEqual([[2, 7]]);
+  });
+
   it('cost little to map through typing, in a large document', () => {
     const time = (decorated: boolean) => {
       const editor = runtimeOf(markdownDocument(300));
@@ -139,5 +183,71 @@ describe('the decorations of the plugins', () => {
     const plain = best(false);
     const decorated = best(true);
     expect(decorated, `${plain.toFixed(0)} ms without decorations, ${decorated.toFixed(0)} ms with 200`).toBeLessThan(Math.max(plain, 25) * 4);
+  });
+});
+
+describe('the setups and listeners of the plugins', () => {
+  it('report an async setup that rejects, and stop its plugin', async () => {
+    const errors = quiet();
+    const editor = runtimeOf('one');
+    let context: Parameters<NonNullable<EditorPlugin['setup']>>[0] | undefined;
+    const setup = async (own: NonNullable<typeof context>) => {
+      context = own;
+      own.setDecorations([{ kind: 'inline', from: 1, to: 3 }]);
+      await Promise.resolve();
+      throw new Error('boom');
+    };
+    editor.runtime.start([{ plugin: { name: 'async', setup: setup as unknown as EditorPlugin['setup'] }, host: true }]);
+    expect(editor.decorations()).toHaveLength(1);
+    await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('k-meleon: the plugin "async" failed in its setup.', expect.objectContaining({ message: 'boom' })));
+    expect(editor.decorations()).toEqual([]);
+    expect(context?.apply([])).toBe(false);
+  });
+
+  it('run the disposer an async setup resolves with, also when the plugin stopped before', async () => {
+    const disposed: string[] = [];
+    const editor = runtimeOf('one');
+    const plugin = (name: string): EditorPlugin => ({ name, setup: (async () => () => void disposed.push(name)) as unknown as EditorPlugin['setup'] });
+    editor.runtime.start([{ plugin: plugin('early'), host: true }]);
+    // Stopped before the promise settles: its disposer runs when it comes.
+    editor.runtime.stop();
+    await vi.waitFor(() => expect(disposed).toEqual(['early']));
+    editor.runtime.start([{ plugin: plugin('late'), host: true }]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(disposed).toEqual(['early']);
+    editor.runtime.stop();
+    expect(disposed).toEqual(['early', 'late']);
+  });
+
+  it('stop a plugin whose listeners edit at every update, and the others hear on', () => {
+    const errors = quiet();
+    const editor = runtimeOf('one');
+    let heard = 0;
+    const update = { docChanged: true, selectionChanged: false, origin: 'user' as const };
+    editor.runtime.start([
+      // Each update it hears makes another one, as an apply() would.
+      { plugin: { name: 'loop', setup: context => void context.onUpdate(() => editor.runtime.notify(update)) }, host: true },
+      { plugin: { name: 'quiet', setup: context => void context.onUpdate(() => void heard++) }, host: true },
+    ]);
+    editor.runtime.notify(update);
+    expect(errors.mock.calls.some(call => String(call[0]) === 'k-meleon: the plugin "loop" failed in a listener of onUpdate().')).toBe(true);
+    expect(heard).toBeGreaterThan(60);
+    expect(heard).toBeLessThan(70);
+    heard = 0;
+    editor.runtime.notify(update);
+    expect(heard).toBe(1);
+  });
+
+  it('a widget that renders no element is an empty one, reported', () => {
+    const errors = quiet();
+    const editor = runtimeOf('one');
+    let context: Parameters<NonNullable<EditorPlugin['setup']>>[0] | undefined;
+    editor.runtime.start([{ plugin: { name: 'w', setup: own => void (context = own) }, host: true }]);
+    context?.setDecorations([{ kind: 'widget', at: 1, render: () => 'oops' as unknown as HTMLElement }]);
+    const [widget] = editor.decorations() as unknown as { type: { toDOM: (view: unknown) => Node } }[];
+    const dom = widget.type.toDOM({ dom: { ownerDocument: document } });
+    expect(dom.nodeName).toBe('SPAN');
+    expect(errors).toHaveBeenCalledWith('k-meleon: the plugin "w" failed in the render of a widget.', expect.any(TypeError));
   });
 });

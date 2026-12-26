@@ -223,9 +223,12 @@ export class KmEditor {
    * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md): behaviour in code, with commands, key bindings and input rules
    * as data, and a `setup()` that runs while the plugin is active. A property only (no attribute): `editor.plugins = [mentions]`.
    * They come before the plugins of the text type: their key handlers and bindings run first. A plugin is active while the rich
-   * view is shown: its setup runs when the editor connects, when its type changes and when this property is set, its disposer
-   * when the editor disconnects, the type changes, this property changes or the source view opens. A name is unique among the
-   * active plugins: a second plugin with the name of one before it is refused (a console error). Experimental in 0.5.0.
+   * view is shown: its setup runs when the editor connects, when its type changes and when this property is given other plugins,
+   * its disposer when the editor disconnects, the type changes, the plugins change or the source view opens. A new array of the
+   * same plugin objects, in the same order, changes nothing: they keep running. A name is unique among the active plugins: a
+   * second plugin with the name of one before it, or one whose data the editor cannot use (a chord that is none), is refused (a
+   * console error). Experimental in 0.5.0.
+   * @experimental
    */
   @Prop() plugins: EditorPlugin[] = [];
 
@@ -276,6 +279,8 @@ export class KmEditor {
   private interruptedType: TextTypeName | undefined;
   /** Whether the engine is being replaced: the focus events it causes are not the user's. */
   private switching = false;
+  /** While the engine is mounted: the setups of its plugins run, and what they apply is a change. */
+  private mounting = false;
   /** The prompt the built-in dialog shows, if any. */
   @State() openPrompt: OpenPrompt | undefined;
   /**
@@ -375,7 +380,12 @@ export class KmEditor {
 
   private mount() {
     if (this.engine && this.surface && this.hostContainer.isConnected) {
-      this.engine.mount(this.surface);
+      this.mounting = true;
+      try {
+        this.engine.mount(this.surface);
+      } finally {
+        this.mounting = false;
+      }
       // The editable element exists now: its attributes, and the anchor of the validity.
       this.contentAttributes = '';
       this.syncContent();
@@ -430,8 +440,9 @@ export class KmEditor {
   private isHostHistory = () => this.hostContainer.getAttribute('data-km-history') === 'host';
 
   private changeHandler = (change: ContentChange) => {
-    // The editor swapping its engines puts content in one (the source applied to the rich view): not a change of the value.
-    if (this.switching) {
+    // The editor swapping its engines puts content in one (the source applied to the rich view): not a change of the value. What
+    // the setup of a plugin applies once the view shows is one (it runs in `mount()`).
+    if (this.switching && !this.mounting) {
       this.isEmpty = this.engine.isEmpty;
       return;
     }
@@ -760,6 +771,7 @@ export class KmEditor {
    * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text:
    * `{ kind, id, label }`. In the source view, those of the typed source. Experimental in 0.5.0; `readEntities()` of `k-meleon`
    * reads them from a value without an editor (in Node too).
+   * @experimental
    */
   @Method()
   async getEntities(): Promise<Entity[]> {

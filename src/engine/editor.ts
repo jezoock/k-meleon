@@ -44,6 +44,7 @@ import { appendTransaction, applyOperations, itemTypeOf, transactionFrom } from 
 import { splitAtSoftBreak } from './soft-breaks';
 import { splitItem, syncCheckboxes, taskItemView } from './task-item';
 import { isEmptyDocument, placeholderPlugin } from './placeholder';
+import { pluginProblem } from './plugin-check';
 import { PluginRuntime } from './plugins';
 import type { PluginEntry } from './plugins';
 import { activeQuery, attrTargets, markAtSelection, matchesQuery } from './queries';
@@ -263,12 +264,16 @@ const withSamples = (args: CommandArgs | undefined, fields: readonly PromptField
   return { ...args, ...samples };
 };
 
+/** How many times in a row setups may set new plugins (`setPlugins()` during a setup) before the editor stops following. */
+const MAX_DEFERRED_ROUNDS = 8;
+
 /** Whether an argument was given a value: a string that is not empty, or anything else but `null`. */
 const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== '';
 
 /**
- * The plugins that are active in an editor: the host's, then the type's, each name once. A plugin without a name, or with the name
- * of one before it, is refused (and reported on the console): none of it applies, not its commands, keys, rules or setup.
+ * The plugins that are active in an editor: the host's, then the type's, each name once. A plugin without a name, with the name
+ * of one before it, or whose data the editor cannot use (a chord that is none, an input rule without `match`: `pluginProblem()`),
+ * is refused (and reported on the console): none of it applies, not its commands, keys, rules or setup.
  */
 const activePlugins = (host: readonly EditorPlugin[], type: TextType): PluginEntry[] => {
   const names = new Set<string>();
@@ -286,6 +291,11 @@ const activePlugins = (host: readonly EditorPlugin[], type: TextType): PluginEnt
       );
       continue;
     }
+    const problem = pluginProblem(entry.plugin, type);
+    if (problem) {
+      console.error(`k-meleon: the plugin "${name}" was refused: ${problem}.`, entry.plugin);
+      continue;
+    }
     names.add(name);
     entries.push(entry);
   }
@@ -300,6 +310,9 @@ export class EditorEngine {
   private commands: Map<CommandId, CommandSpec>;
   /** The plugins the host gave (`setPlugins()`), and the active ones: the host's, then the type's, each name once. */
   private hostPlugins: readonly EditorPlugin[] = [];
+  /** Plugins set while setups or disposers ran, set once they are done (`setPlugins()`), and how many times in a row. */
+  private deferredPlugins: readonly EditorPlugin[] | undefined;
+  private deferredRounds = 0;
   private active: PluginEntry[] = [];
   /** What runs the plugins while the view is mounted (src/engine/plugins.ts). */
   private readonly runtime: PluginRuntime;
@@ -488,6 +501,10 @@ export class EditorEngine {
     } else {
       state = this.createState(doc, keepSelection ? kept(doc) : undefined);
     }
+    // The same document again (the value the editor has): the decorations of the plugins stay, as no update tells them to
+    // draw them again. Another document: they go, and the update (`docChanged`, origin `api`) tells the plugins.
+    const carried = this.runtime.carryDecorations(this.state, state);
+    if (carried) state = state.apply(carried);
     const previous = this.state;
     this.state = state;
     this.source = value === undefined ? undefined : { doc: state.doc, value };
@@ -1112,24 +1129,57 @@ export class EditorEngine {
         : {},
     });
     this.runtime.start(this.active);
+    this.applyDeferredPlugins();
   }
 
   /**
    * Gives the editor the plugins of the host (before those of its type): the plugins running stop, the key bindings, input rules and
    * commands follow, and, while the editor is mounted, the plugins start again. The content, the selection and the history stay.
+   * The same plugins (the same objects, in the same order), in a new array or not, change nothing: they keep running. Asked while
+   * setups or disposers run (a setup that sets `plugins`), the change waits until they are done.
    */
   setPlugins(plugins: readonly EditorPlugin[]): void {
     const next = [...(plugins ?? [])];
+    if (this.runtime.busy) {
+      this.deferredPlugins = next;
+      return;
+    }
     if (next.length === this.hostPlugins.length && next.every((plugin, index) => plugin === this.hostPlugins[index])) return;
+    // The new key bindings, rules and commands first: if they cannot be made, the plugins running go on.
+    const before = { hostPlugins: this.hostPlugins, active: this.active, commands: this.commands, plugins: this.plugins };
+    try {
+      this.hostPlugins = next;
+      this.active = activePlugins(next, this.textType);
+      this.commands = this.commandsOfPlugins();
+      this.plugins = this.createPlugins();
+    } catch (error) {
+      Object.assign(this, before);
+      console.error('k-meleon: the plugins were refused: the editor could not use them.', error);
+      return;
+    }
     const running = !!this.view;
     this.runtime.stop();
-    this.hostPlugins = next;
-    this.active = activePlugins(next, this.textType);
-    this.commands = this.commandsOfPlugins();
-    this.plugins = this.createPlugins();
     this.state = this.state.reconfigure({ plugins: this.plugins });
     this.view?.updateState(this.state);
     if (running) this.runtime.start(this.active);
+    this.applyDeferredPlugins();
+  }
+
+  /** Plugins set while setups or disposers ran: set now. A setup that sets new plugins each time is stopped after a few rounds. */
+  private applyDeferredPlugins() {
+    const next = this.deferredPlugins;
+    if (!next) return;
+    this.deferredPlugins = undefined;
+    if (++this.deferredRounds > MAX_DEFERRED_ROUNDS) {
+      console.error(`k-meleon: the plugins were refused: setups set new plugins ${MAX_DEFERRED_ROUNDS} times in a row.`);
+      this.deferredRounds = 0;
+      return;
+    }
+    try {
+      this.setPlugins(next);
+    } finally {
+      this.deferredRounds = 0;
+    }
   }
 
   /** The names of the active plugins, in order (the host's, then the type's): for tests. */
@@ -1185,6 +1235,7 @@ export class EditorEngine {
     if (this.view) this.runtime.stop();
     this.view?.destroy();
     this.view = undefined;
+    this.applyDeferredPlugins();
   }
 
   /** Focuses the editable element, and puts the caret at the start or the end. */
