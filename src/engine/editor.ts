@@ -150,6 +150,8 @@ export interface EditorEngineOptions {
   checkboxLabel?(): string;
   /** The plugins of the host, before those of the type (`setPlugins()`). */
   plugins?: readonly EditorPlugin[];
+  /** Called when the attributes the plugins set on the editable element changed (`pluginExpanded` may have). */
+  onPluginAttributes?(): void;
 }
 
 /** A collapsed or ranged selection as two positions of the document. */
@@ -241,7 +243,18 @@ const marksAt = (state: QueryState): string[] => (state.storedMarks ?? state.sel
 /** The selection of a state, and the marks and the block at the caret. */
 const selectionOf = (state: QueryState): SelectionInfo => {
   const { anchor, head, from, to, empty, $head } = state.selection;
-  return { anchor, head, from, to, empty, marks: marksAt(state), block: { type: $head.parent.type.name, attrs: { ...$head.parent.attrs } as SelectionInfo['block']['attrs'] } };
+  // Inline code: a mark of the schema's `code` kind (`excludes: 'all'`), on the text before the head or typed there.
+  const code = !!$head.parent.type.spec.code || (state.storedMarks ?? $head.marks()).some(mark => !!mark.type.spec.code);
+  return {
+    anchor,
+    head,
+    from,
+    to,
+    empty,
+    marks: marksAt(state),
+    block: { type: $head.parent.type.name, attrs: { ...$head.parent.attrs } as SelectionInfo['block']['attrs'] },
+    code,
+  };
 };
 
 /** The text of the textblock of the caret before it, at most `max` characters; an inline atom is U+FFFC (one position). */
@@ -389,6 +402,10 @@ export class EditorEngine {
       applyQuietly: tr => {
         this.state = this.state.apply(tr);
         this.view?.updateState(this.state);
+      },
+      attributesChanged: () => {
+        this.view?.setProps({ attributes: () => this.viewAttributes() });
+        options.onPluginAttributes?.();
       },
     });
     this.onChange = options.onChange;
@@ -1179,7 +1196,7 @@ export class EditorEngine {
       state: this.state,
       dispatchTransaction: this.dispatch,
       editable: () => this.editable,
-      attributes: () => ({ class: 'km-editor__content', ...this.attributes }),
+      attributes: () => this.viewAttributes(),
       nodeViews: this.schema.nodes.listItem?.spec.attrs?.checked
         ? { listItem: taskItemView({ label: () => this.checkboxLabel(), toggle: position => this.toggleCheckbox(position) }) }
         : {},
@@ -1279,7 +1296,34 @@ export class EditorEngine {
   /** Sets the attributes of the editable element (ARIA, `tabindex`…), besides its class and `contenteditable`; the former ones go. */
   setAttributes(attributes: Readonly<Record<string, string>>): void {
     this.attributes = attributes;
-    this.view?.setProps({ attributes: () => ({ class: 'km-editor__content', ...this.attributes }) });
+    this.view?.setProps({ attributes: () => this.viewAttributes() });
+  }
+
+  /**
+   * The attributes of the editable element: its class, the host's (`setAttributes()`), and over them those the plugins set (the
+   * combobox pattern of a suggestion list). A combobox is one line for assistive technologies: no `aria-multiline` while a plugin
+   * makes it one.
+   */
+  private viewAttributes(): Record<string, string> {
+    const attributes: Record<string, string> = { class: 'km-editor__content', ...this.attributes, ...this.runtime.attributes() };
+    if (attributes.role !== this.attributes.role) delete attributes['aria-multiline'];
+    return attributes;
+  }
+
+  /**
+   * A key down in the editable element, from a host that hears keys before the view (the block builder, in the capture phase): the
+   * key handlers of the plugins (`onKey()`) as for a key the view hears, once what was typed before it is read. `true` when one
+   * took it: the host stops the key then, so that neither its own keys nor the view's run.
+   */
+  pluginKey(event: KeyboardEvent): boolean {
+    if (!this.view || !this.runtime.hasKeys) return false;
+    this.flushSelection();
+    return this.runtime.handleKey(event);
+  }
+
+  /** Whether a plugin shows a list of the editable element now (it set `aria-expanded="true"` on it). */
+  get pluginExpanded(): boolean {
+    return this.runtime.expanded;
   }
 
   /** Sets the text shown while the document is empty (none: `undefined` or `''`). It is not part of the content. */

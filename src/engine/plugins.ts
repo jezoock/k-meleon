@@ -14,8 +14,9 @@ import { Plugin, PluginKey } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import { Decoration as PmDecoration, DecorationSet } from 'prosemirror-view';
 import type { EditorView } from 'prosemirror-view';
-import type { Decoration, Dispose, EditorContext, EditorPlugin, EditorUpdate, KeyChord, PluginContext, Rect } from '../core';
+import type { Decoration, Dispose, EditableAttributes, EditorContext, EditorPlugin, EditorUpdate, KeyChord, PluginContext, Rect } from '../core';
 import { toEngineChord } from './keymap';
+import { editableAttributeProblem } from './plugin-check';
 
 /** The class of the overlay layer, in the element the view is mounted in. */
 export const OVERLAY_CLASS = 'km-editor__overlay';
@@ -30,6 +31,8 @@ export interface PluginHost {
   context(): EditorContext;
   /** Applies a transaction that changes neither the content nor the selection (decorations): no listener hears of it, no history. */
   applyQuietly(tr: Transaction): void;
+  /** The attributes the plugins set on the editable element changed (`attributes()`): the view takes them. */
+  attributesChanged(): void;
 }
 
 /** A plugin to start, and whether the host gave it (else its text type). */
@@ -66,6 +69,8 @@ interface ActivePlugin {
   alive: boolean;
   listeners: Set<(update: EditorUpdate) => void>;
   elements: Set<HTMLElement>;
+  /** The attributes it sets on the editable element (`setAttributes()`). */
+  attributes: Readonly<Record<string, string>>;
   dispose?: Dispose | void;
 }
 
@@ -142,6 +147,42 @@ export class PluginRuntime {
     });
   }
 
+  /**
+   * The attributes the running plugins set on the editable element, over the editor's own: for each one, the value of the first
+   * plugin that sets it (the host's plugins first).
+   */
+  attributes(): Record<string, string> {
+    const attributes: Record<string, string> = {};
+    for (const owner of this.active) if (owner.alive) for (const [name, value] of Object.entries(owner.attributes)) if (!(name in attributes)) attributes[name] = value;
+    return attributes;
+  }
+
+  /** Whether a plugin shows a list of the editable element now (`aria-expanded="true"`): the block builder keeps its "/" menu closed then. */
+  get expanded(): boolean {
+    return this.attributes()['aria-expanded'] === 'true';
+  }
+
+  /**
+   * A key down in the editable element, given by the host before the view hears it (the block builder, which takes Enter, Escape and
+   * the arrows for itself in the capture phase): the key handlers of the plugins, as for a key the view hears. `true` when one
+   * took it: the host then stops the key.
+   */
+  handleKey(event: KeyboardEvent): boolean {
+    const view = this.host.view;
+    if (!view || this.offered.has(event)) return false;
+    const taken = this.keyDown(view, event);
+    this.offered.add(event);
+    return taken;
+  }
+
+  /** The key events the host gave first (`handleKey()`). */
+  private readonly offered = new WeakSet<KeyboardEvent>();
+
+  /** Whether a running plugin handles keys (`onKey()`). */
+  get hasKeys(): boolean {
+    return this.keys.length > 0;
+  }
+
   /** Whether plugins are running (between `start()` and `stop()`). */
   get running(): boolean {
     return this.active.length > 0;
@@ -161,7 +202,7 @@ export class PluginRuntime {
     this.changing = true;
     try {
       for (const { plugin, host } of entries) {
-        const owner: ActivePlugin = { id: ++ownerCount, name: plugin.name, host, alive: true, listeners: new Set(), elements: new Set() };
+        const owner: ActivePlugin = { id: ++ownerCount, name: plugin.name, host, alive: true, listeners: new Set(), elements: new Set(), attributes: {} };
         this.active.push(owner);
         if (typeof plugin.setup === 'function') this.setUp(owner, plugin.setup);
       }
@@ -244,6 +285,10 @@ export class PluginRuntime {
     for (const element of owner.elements) element.remove();
     owner.elements.clear();
     this.hideEmptyOverlay();
+    if (Object.keys(owner.attributes).length) {
+      owner.attributes = {};
+      this.host.attributesChanged();
+    }
     const state = this.host.state;
     const set = decorationsKey.getState(state);
     if (set && set.find(undefined, undefined, spec => spec.owner === owner.id).length)
@@ -288,6 +333,8 @@ export class PluginRuntime {
 
   /** A key down in the view: the handlers of the plugins, in order, until one takes it. Not while the user cannot edit. */
   private keyDown(view: EditorView, event: KeyboardEvent): boolean {
+    // A key the host gave first (`handleKey()`), which no handler took: the view's turn passes, so that no handler runs twice.
+    if (this.offered.has(event)) return false;
     if (!this.host.editable || !this.keys.length) return false;
     for (const key of [...this.keys]) {
       if (!key.owner.alive || !key.matches(view, event)) continue;
@@ -458,6 +505,19 @@ export class PluginRuntime {
         } catch {
           return zero;
         }
+      },
+      setAttributes: (attributes: EditableAttributes) => {
+        if (!owner.alive) return;
+        const next: Record<string, string> = {};
+        for (const [name, value] of Object.entries(attributes && typeof attributes === 'object' ? attributes : {})) {
+          const problem = editableAttributeProblem(name, value);
+          if (problem) report(owner.name, 'setAttributes()', new TypeError(`${problem}: left out`));
+          else if (typeof value === 'string') next[name] = value;
+        }
+        const before = owner.attributes;
+        if (Object.keys(next).length === Object.keys(before).length && Object.entries(next).every(([name, value]) => before[name] === value)) return;
+        owner.attributes = next;
+        host.attributesChanged();
       },
       mount: element => {
         const overlay = owner.alive && element instanceof HTMLElement ? this.layer() : undefined;

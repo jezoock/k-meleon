@@ -316,6 +316,7 @@ Type: `Promise<boolean>`
 
 ### Depends on
 
+- ds-suggestions
 - [km-toolbar](../km-toolbar)
 - [km-editor](../km-editor)
 - ds-sortable
@@ -323,9 +324,11 @@ Type: `Promise<boolean>`
 ### Graph
 ```mermaid
 graph TD;
+  km-block-builder --> ds-suggestions
   km-block-builder --> km-toolbar
   km-block-builder --> km-editor
   km-block-builder --> ds-sortable
+  ds-suggestions --> ds-icon
   km-editor --> km-toolbar
   style km-block-builder fill:#f9f,stroke:#333,stroke-width:4px
 ```

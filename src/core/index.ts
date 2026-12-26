@@ -64,7 +64,7 @@ export type {
   TypeChangeDetail,
   ValueChangeDetail,
 } from './editor';
-export type { Decoration, Dispose, EditorPlugin, EditorUpdate, PluginContext, Rect } from './plugin';
+export type { Decoration, Dispose, EditableAttribute, EditableAttributes, EditorPlugin, EditorUpdate, PluginContext, Rect } from './plugin';
 export type { PaperSize, PrintContext, Printer, PrintLayout, PrintLine, PrintOptions, PrintPage, PrintRun } from './print';
 export type { RegisterTextType, TextTypeLoader, TextTypeRegistry } from './registry';
 export type { AtomSpec, AttrSpec, BlockSpec, LabelKey, MarkSpec, RenderSpec, TextTypeSchema } from './schema';

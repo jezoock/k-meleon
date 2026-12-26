@@ -1,6 +1,8 @@
 import { AttachInternals, Component, Element, Event, EventEmitter, Host, Listen, Method, Prop, State, Watch, h } from '@stencil/core';
-// The lists of blocks are ds-sortable of dot-stash (drag and drop, keyboard moves and their announcements), built with k-meleon.
+// The lists of blocks are ds-sortable of dot-stash (drag and drop, keyboard moves and their announcements), built with k-meleon;
+// the "/" menu is ds-suggestions, the list of an editable combobox, which the autocompletion of the editors uses too.
 import 'dot-stash/components/ds-sortable.js';
+import 'dot-stash/components/ds-suggestions.js';
 import type { ContentLoss, EditorErrorDetail, EditorLabels, PromptDetail, ValueChangeDetail } from '../../core';
 import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, BlockType, ContainerBlock, TextBlock } from '../../core/blocks';
@@ -23,7 +25,7 @@ import {
   setFormValue,
   setValueMissing,
 } from '../km-editor/form';
-import { portOf } from '../km-editor/port';
+import { PLUGIN_EXPANDED_EVENT, portOf } from '../km-editor/port';
 import { placePrompt } from '../km-editor/prompt';
 import { STANDARD_LABELS, humanize, resolveText } from '../km-toolbar/labels';
 import type { LabelTable } from '../km-toolbar/labels';
@@ -43,6 +45,7 @@ import type { BlockFileActions, BlockRenderContext, BlockRenderer, BlockRenderRe
 import { readSetting, settingFields } from './settings';
 import type { SettingField } from './settings';
 import { renderSettingsPanel } from './settings-panel';
+import { foldedMatch } from '../../core/fold';
 import { filterSlash, slashQuery, slashTypes } from './slash';
 import { blockInOrder, indexTree, insertableTypes, isFull, moveTargetsOf, neighbourOf, offeredTypes, parseNames, placeName, transformOptions } from './structure';
 import type { BlockPlace, Naming, Offered, TransformOption } from './structure';
@@ -111,12 +114,27 @@ export interface BlockHistoryDetail {
   canRedo: boolean;
 }
 
-/** The "/" menu of a text block: what it offers, the text after "/", and the option that is active. */
+/** An entry of the "/" menu: a block type, and whether its block takes the place of the block of the "/". */
+interface SlashEntry {
+  type: string;
+  label: string;
+  replace: boolean;
+}
+
+/** An option of the "/" menu, as ds-suggestions shows it: its entry is given back when it is chosen. */
+interface SlashOption {
+  id: string;
+  label: string;
+  highlight: [number, number][];
+  entry: SlashEntry;
+}
+
+/** The "/" menu of a text block: what it offers, the text after "/", and the options that text keeps. */
 interface SlashMenu {
   id: string;
   query: string;
-  active: number;
-  entries: readonly { type: string; label: string; replace: boolean }[];
+  entries: readonly SlashEntry[];
+  options: readonly SlashOption[];
 }
 
 /** The detail of `orderChange` of ds-sortable. */
@@ -330,6 +348,12 @@ export class KmBlockBuilder {
   private slashDismissed: string | undefined;
   /** The editable element that has the ARIA attributes of the "/" menu. */
   private slashOwner: HTMLElement | undefined;
+  /** The list of the "/" menu, while it is drawn. */
+  private slashList: HTMLDsSuggestionsElement | undefined;
+  /** The id of the active option of the "/" menu (`activeChange`), for the `aria-activedescendant` of its editor. */
+  private slashActive: string | null = null;
+  /** The options of the "/" menu changed: its first option is made the active one once drawn (the best match). */
+  private slashFirst = false;
   /** The block whose text type is being converted by its editor. */
   private converting: string | undefined;
   /** Where the settings panel takes the focus once it is drawn: a field, or its first (`''`). */
@@ -420,7 +444,7 @@ export class KmBlockBuilder {
       this.reportLosses(losses);
     }
     if (this.menu) this.menu = { ...this.menu, entries: this.menu.make() };
-    if (this.slash) this.slash = { ...this.slash, entries: this.slashEntries(this.slash.id), active: 0 };
+    if (this.slash) this.slash = this.slashMenu(this.slash.id, this.slash.query, this.slashEntries(this.slash.id));
     this.revision++;
   }
 
@@ -1242,6 +1266,15 @@ export class KmBlockBuilder {
     }
     if (this.isLocked || event.isComposing || event.keyCode === 229) return;
     if (this.slash?.id === id && this.slashKey(event)) return;
+    // A list a plugin of the editor shows (an autocompletion) takes its keys before the builder takes them across blocks, here
+    // and in the bubbling phase: Enter chooses in it (no split), Escape closes it (the block keeps the focus), the arrows move in
+    // it (not to the next block). The editor asks its plugins at once; a key one takes goes no further.
+    const port = portOf(this.editorOf(id) as HTMLElement);
+    if (port?.pluginKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     // A heading holds one line: Shift-Enter does there what Enter does.
     const takes = isPlainKey(event) ? event.key === 'Enter' || event.key === 'Backspace' : event.key === 'Enter' && isShiftOnly(event) && this.isSingleLine(id);
     if (takes && this.across(id, event.key as 'Enter' | 'Backspace')) {
@@ -1264,6 +1297,9 @@ export class KmBlockBuilder {
       taken = true;
     } else if (!event.isComposing && ['insertParagraph', 'insertLineBreak', 'deleteContentBackward'].includes(event.inputType)) {
       const id = this.blockOf(target);
+      // Enter of an on-screen keyboard that sends no key, while a plugin shows a list: the editor's, which tells it to its plugins.
+      const editor = id === undefined ? undefined : this.editorOf(id);
+      if (event.inputType !== 'deleteContentBackward' && editor && portOf(editor)?.pluginExpanded()) return;
       // A line break is the editor's, but for a block of one line, where it is Enter.
       taken =
         id !== undefined &&
@@ -1799,13 +1835,24 @@ export class KmBlockBuilder {
   //#region SLASH MENU
 
   /** The entries of the "/" menu that the text typed after "/" keeps. */
-  private slashOptions() {
-    return this.slash ? filterSlash(this.slash.entries, this.slash.query) : [];
+  private slashOptions(): readonly SlashOption[] {
+    return this.slash?.options ?? [];
+  }
+
+  /** The "/" menu of a block for a filter: the options it keeps, with the part of their label that matches it. */
+  private slashMenu(id: string, query: string, entries: readonly SlashEntry[]): SlashMenu {
+    const options = filterSlash(entries, query).map(entry => {
+      const match = foldedMatch(entry.label, query);
+      return { id: `${this.uid}-slash-${entry.type}`, label: entry.label, highlight: match ? [match] : [], entry };
+    });
+    this.slashFirst = true;
+    return { id, query, entries, options };
   }
 
   /**
    * After the text of a block changed: the "/" menu opens when "/" is typed in an empty block, follows the filter, and closes
-   * when the text is no longer one that starts with "/".
+   * when the text is no longer one that starts with "/". Not while a plugin of the editor shows a list of its own (an
+   * autocompletion): one list at a time is the editor's.
    */
   private followSlash(id: string, line: string | undefined, grew: boolean) {
     const query = slashQuery(line);
@@ -1821,42 +1868,75 @@ export class KmBlockBuilder {
       if (!block || behaviorOf(this.typeOf(block)).keepsEnter) return;
       // Only "/" itself, typed: not a text that is left starting with "/" once something is deleted.
       if (query !== '' || !grew || this.slashDismissed === id) return;
-      menu = { id, query, active: 0, entries: this.slashEntries(id) };
+      const editor = this.editorOf(id);
+      if (editor && portOf(editor)?.pluginExpanded()) return;
+      menu = { id, query, entries: this.slashEntries(id), options: [] };
     }
-    this.slash = { ...menu, query, active: 0 };
-    const count = this.slashOptions().length;
-    if (count) this.announce(this.text('blockSlashCount', { count }));
+    if (menu.query !== query || !menu.options.length) this.slash = this.slashMenu(id, query, menu.entries);
   }
 
-  private slashEntries(id: string): SlashMenu['entries'] {
+  private slashEntries(id: string): SlashEntry[] {
     return slashTypes(this.doc.model, this.doc.tree, id, this.offered()).map(entry => ({ ...entry, label: this.typeName(entry.type) }));
   }
 
   private closeSlash() {
     if (!this.slash) return;
     this.slash = undefined;
+    this.slashActive = null;
     this.syncSlashOwner(undefined);
   }
 
-  /** The keys of the "/" menu, while it shows options: `true` when it took the key. */
+  /** A plugin of an editor opened a list (an autocompletion): the "/" menu of its block closes. */
+  @Listen(PLUGIN_EXPANDED_EVENT)
+  pluginExpandedHandler(event: CustomEvent<{ expanded: boolean }>) {
+    if (!this.isInner(event)) return;
+    event.stopPropagation();
+    const id = this.blockOf(event.target);
+    if (event.detail.expanded && id !== undefined && this.slash?.id === id) this.closeSlash();
+  }
+
+  /**
+   * The keys of the "/" menu, while it shows options: `true` when it took the key. The list takes them (ds-suggestions: the
+   * arrows, Page Up and Page Down, Enter, Tab, Escape); Up on the first option and Down on the last go round, as in the
+   * other menus of the builder. Before the list is loaded, Enter and Tab choose the first option, Escape closes.
+   */
   private slashKey(event: KeyboardEvent): boolean {
     const menu = this.slash as SlashMenu;
-    const options = this.slashOptions();
+    const options = menu.options;
+    const list = this.slashList;
     if (!options.length || !isPlainKey(event)) return false;
-    const next = event.key === 'ArrowDown' || event.key === 'ArrowUp' ? rovingIndex(event, menu.active, options.length, 'column') : undefined;
-    if (next !== undefined) this.slash = { ...menu, active: next };
-    else if (event.key === 'Enter' || event.key === 'Tab') this.chooseSlash(options[menu.active]);
-    else if (event.key === 'Escape') {
-      this.slashDismissed = menu.id;
-      this.closeSlash();
-    } else return false;
-    event.preventDefault();
+    const stop = () => {
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    };
+    if (!list?.handleKey) {
+      if (event.key === 'Enter' || event.key === 'Tab') this.chooseSlash(options[0].entry);
+      else if (event.key === 'Escape') this.dismissSlash();
+      else if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+      return stop();
+    }
+    if (event.key === 'ArrowUp' && list.active <= 0) {
+      void list.last();
+      return stop();
+    }
+    if (event.key === 'ArrowDown' && list.active === options.length - 1) {
+      void list.first();
+      return stop();
+    }
+    if (!list.handleKey(event)) return false;
     event.stopPropagation();
     return true;
   }
 
+  /** Escape: the menu closes, and the text stays text until it is no longer one that starts with "/". */
+  private dismissSlash() {
+    if (this.slash) this.slashDismissed = this.slash.id;
+    this.closeSlash();
+  }
+
   /** A type chosen: its block takes the place of the block of the "/", or goes after it (the "/" and its filter then go). */
-  private chooseSlash(entry: SlashMenu['entries'][number]) {
+  private chooseSlash(entry: SlashEntry) {
     const id = this.slash?.id;
     this.closeSlash();
     const place = id === undefined ? undefined : this.placeOf(id);
@@ -1884,34 +1964,61 @@ export class KmBlockBuilder {
     this.slashOwner = owner;
   }
 
+  /** The editable element of the menu points to its active option (`aria-activedescendant`), as the list tells it. */
+  private slashActiveHandler = (event: CustomEvent<{ id: string | null }>) => {
+    this.slashActive = event.detail.id;
+    const owner = this.slashOwner;
+    if (!owner) return;
+    if (this.slashActive) owner.setAttribute('aria-activedescendant', this.slashActive);
+    else owner.removeAttribute('aria-activedescendant');
+  };
+
+  private slashSelectedHandler = (event: CustomEvent<{ option: SlashOption }>) => {
+    event.stopPropagation();
+    this.chooseSlash(event.detail.option.entry);
+  };
+
+  private slashDismissHandler = (event: Event) => {
+    event.stopPropagation();
+    this.dismissSlash();
+  };
+
+  /**
+   * Once drawn: the editable element of the menu's block is its combobox, the first option is active after a new filter, and
+   * the list is as high as the room under its block (or over it, where there is more), above the tools docked at the bottom.
+   */
   private settleSlash() {
     const options = this.slashOptions();
     const item = this.slash && options.length ? this.itemOf(this.slash.id) : null;
-    const list = item?.querySelector<HTMLElement>(':scope > .km-block-builder__body > .km-block-builder__slash');
+    const list = item?.querySelector<HTMLDsSuggestionsElement>(':scope > .km-block-builder__body > .km-block-builder__slash') ?? undefined;
+    this.slashList = list;
     const owner = (this.slash && list ? this.editorOf(this.slash.id)?.querySelector<HTMLElement>('.km-editor__content') : undefined) ?? undefined;
     this.syncSlashOwner(owner);
     if (!owner || !list || !this.slash) return;
-    const active = options[this.slash.active];
+    if (this.slashFirst) {
+      this.slashFirst = false;
+      void list.componentOnReady?.().then(() => list.isConnected && list.first());
+    }
     owner.setAttribute('role', 'combobox');
     owner.removeAttribute('aria-multiline');
     owner.setAttribute('aria-expanded', 'true');
     owner.setAttribute('aria-haspopup', 'listbox');
     owner.setAttribute('aria-autocomplete', 'list');
-    owner.setAttribute('aria-controls', list.id);
-    owner.setAttribute('aria-activedescendant', `${list.id}-${active.type}`);
+    void list.componentOnReady?.().then(() => {
+      if (this.slashOwner !== owner || !list.isConnected) return;
+      owner.setAttribute('aria-controls', list.listId);
+      if (this.slashActive) owner.setAttribute('aria-activedescendant', this.slashActive);
+    });
     const anchor = (list.parentElement as HTMLElement).getBoundingClientRect();
     const docked = this.hostContainer.querySelector<HTMLElement>(':scope > .km-block-builder__bar.--docked');
     const visual = window.visualViewport;
     const bottom = docked ? docked.getBoundingClientRect().top : visual ? visual.offsetTop + visual.height : window.innerHeight;
-    const placement = placeMenu(anchor, bottom, list.scrollHeight);
-    list.style.maxHeight = `${placement.maxHeight}px`;
+    // The height of all the options: the listbox scrolls inside the element, which its frame (border, padding) adds to.
+    const listbox = list.querySelector<HTMLElement>('.ds-suggestions__list');
+    const natural = listbox ? listbox.scrollHeight + list.offsetHeight - listbox.clientHeight : list.scrollHeight;
+    const placement = placeMenu(anchor, bottom, natural);
+    list.style.setProperty('--ds-suggestions-max-height', `${placement.maxHeight}px`);
     list.classList.toggle('km-block-builder__slash--above', placement.side === 'above');
-    // The active option is seen in the list, without scrolling the page.
-    const option = list.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (option) {
-      if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
-      else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
-    }
   }
 
   private renderSlash(block: Block) {
@@ -1919,32 +2026,30 @@ export class KmBlockBuilder {
     if (!menu || menu.id !== block.id) return null;
     const options = this.slashOptions();
     if (!options.length) return null;
-    const id = `${this.uid}-slash`;
     return (
-      <ul
-        class="km-block-builder__menu km-block-builder__slash"
+      <ds-suggestions
+        class="km-block-builder__slash"
         key="slash"
-        id={id}
-        role="listbox"
-        aria-label={this.text('blockSlash')}
-        // A press keeps the focus, and the selection, in the editor.
-        onMouseDown={(event: MouseEvent) => event.preventDefault()}
-      >
-        {options.map((option, index) => (
-          <li
-            key={option.type}
-            id={`${id}-${option.type}`}
-            class="km-block-builder__menu-item km-block-builder__option"
-            role="option"
-            aria-selected={index === menu.active ? 'true' : 'false'}
-            onClick={() => this.chooseSlash(option)}
-          >
-            {option.label}
-          </li>
-        ))}
-      </ul>
+        open
+        tab-chooses
+        label={this.text('blockSlash')}
+        labels={this.slashLabels()}
+        options={options as unknown as HTMLDsSuggestionsElement['options']}
+        onActiveChange={this.slashActiveHandler}
+        onOptionSelected={this.slashSelectedHandler as unknown as (event: CustomEvent) => void}
+        onSuggestionsDismiss={this.slashDismissHandler}
+      ></ds-suggestions>
     );
   }
+
+  /** The texts of the list of the "/" menu: the number of options it tells (its live region), the builder's text. */
+  private slashLabels(): { count: string } {
+    const count = this.text('blockSlashCount');
+    if (this.slashLabelCache?.count !== count) this.slashLabelCache = { count };
+    return this.slashLabelCache;
+  }
+
+  private slashLabelCache: { count: string } | undefined;
 
   //#endregion
 

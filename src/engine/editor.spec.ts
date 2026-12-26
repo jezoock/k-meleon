@@ -382,7 +382,7 @@ describe('EditorEngine (state, without a view)', () => {
     it('describes the selection, its marks and its block', () => {
       const { engine } = create2('abc');
       engine.apply([{ op: 'select', anchor: 3, head: 1 }]);
-      expect(engine.selectionInfo).toEqual({ anchor: 3, head: 1, from: 1, to: 3, empty: false, marks: [], block: { type: 'paragraph', attrs: {} } });
+      expect(engine.selectionInfo).toEqual({ anchor: 3, head: 1, from: 1, to: 3, empty: false, marks: [], block: { type: 'paragraph', attrs: {} }, code: false });
     });
 
     it('reports a move of the selection, once, not a change that leaves it where it is', () => {

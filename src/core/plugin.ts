@@ -49,6 +49,21 @@ export interface EditorUpdate {
 }
 
 /**
+ * The attributes a plugin may set on the editable element (`PluginContext.setAttributes()`): those of the editable combobox
+ * pattern of a suggestion list, which points the element to the list and to its active option while the focus stays in it.
+ * @experimental
+ */
+export type EditableAttribute = 'role' | 'aria-expanded' | 'aria-controls' | 'aria-activedescendant' | 'aria-autocomplete' | 'aria-haspopup' | 'aria-describedby';
+
+/**
+ * Values of attributes of the editable element, `null` (or left out) for none: `role` is `combobox` only, `aria-expanded`
+ * `true` or `false`, `aria-autocomplete` `list`, `inline`, `both` or `none`, `aria-haspopup` `listbox`, `menu`, `dialog`,
+ * `grid`, `tree`, `true` or `false`, and the others ids of elements, separated by spaces.
+ * @experimental
+ */
+export type EditableAttributes = Partial<Record<EditableAttribute, string | null>>;
+
+/**
  * The editor, for an active plugin. Its edits (`apply()`, `exec()`) are the user's: undoable, heard by `kmValueChange`, and in
  * the history of the block builder. Once the plugin stopped, they do nothing and return `false`.
  * @experimental
@@ -76,6 +91,14 @@ export interface PluginContext extends EditorContext {
    * raised again over a dialog or a popover the page opens later, when what it holds changes or the content gets the focus.
    */
   mount(element: HTMLElement): Dispose;
+  /**
+   * Replaces the attributes this plugin sets on the editable element: ARIA attributes of the combobox pattern only (see
+   * `EditableAttribute`), over the editor's own (`role="combobox"` replaces `textbox`, and takes `aria-multiline` away while it
+   * is set). A name out of the list, or a value that is not allowed, is left out and reported on the console. An empty object
+   * gives the editor's own back, as the plugin stopping does. Where two plugins set the same attribute, the first one wins (the
+   * host's plugins first).
+   */
+  setAttributes(attributes: EditableAttributes): void;
 }
 
 /**

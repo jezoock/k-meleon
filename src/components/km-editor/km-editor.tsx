@@ -52,6 +52,7 @@ import {
   setValueMissing,
 } from './form';
 import { PrintJob, renderPrint } from './print';
+import { PLUGIN_EXPANDED_EVENT } from './port';
 import type { EditorPort } from './port';
 import { placePrompt, readPromptValues } from './prompt';
 import type { Box, Viewport } from './prompt';
@@ -421,6 +422,7 @@ export class KmEditor {
       checkboxLabel: () => this.labelText('taskCompleted', 'taskCompleted'),
       hostHistory: this.isHostHistory,
       plugins: this.pluginList(),
+      onPluginAttributes: this.pluginAttributesHandler,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onPrompt: request => this.showPrompt(request),
@@ -435,6 +437,17 @@ export class KmEditor {
         }),
     });
   }
+
+  /** Whether a plugin showed a list of the editable element, as told last (`PLUGIN_EXPANDED_EVENT`). */
+  private pluginExpanded = false;
+
+  /** The plugins changed the attributes of the editable element: a component that holds the editor hears when one opens or closes a list. */
+  private pluginAttributesHandler = () => {
+    const expanded = !!this.richEngine?.pluginExpanded;
+    if (expanded === this.pluginExpanded) return;
+    this.pluginExpanded = expanded;
+    this.hostContainer.dispatchEvent(new CustomEvent(PLUGIN_EXPANDED_EVENT, { bubbles: true, detail: { expanded } }));
+  };
 
   /** A component that holds editors keeps their history (`data-km-history="host"`, the block builder). */
   private isHostHistory = () => this.hostContainer.getAttribute('data-km-history') === 'host';
@@ -1439,6 +1452,9 @@ export class KmEditor {
       split: () => (this.sourceEngine ? undefined : engine.splitContent()),
       paste: text => (this.sourceEngine ?? engine).pasteText(text),
       restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
+      // The plugins run in the rich view only.
+      pluginKey: event => !this.sourceEngine && engine.pluginKey(event),
+      pluginExpanded: () => !this.sourceEngine && engine.pluginExpanded,
     };
   }
 

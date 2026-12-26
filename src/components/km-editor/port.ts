@@ -6,6 +6,12 @@ import type { CaretContext, CaretSelection, JoinedContent, SplitContent } from '
 /** The event that asks an editor for its port. */
 export const PORT_EVENT = 'kmPort';
 
+/**
+ * The event an editor dispatches (bubbling) when a plugin opens or closes a list of its editable element (`pluginExpanded()`
+ * changed): the block builder closes its "/" menu then, so that one list at a time is the element's.
+ */
+export const PLUGIN_EXPANDED_EVENT = 'kmPluginExpanded';
+
 export interface EditorPort {
   /** Where the caret is (in the source view, nothing is free: the source is raw text). */
   caret(): CaretContext;
@@ -21,6 +27,13 @@ export interface EditorPort {
   paste(text: string): void;
   /** Puts back a value and a selection the host kept, without `kmInput`. */
   restore(value: string | undefined, selection?: CaretSelection): void;
+  /**
+   * Gives the key handlers of the editor's plugins (`onKey()`) a key the host heard first, in the capture phase: `true` when one
+   * took it (an open suggestion list takes Enter, Escape and the arrows), and the host stops the key then.
+   */
+  pluginKey(event: KeyboardEvent): boolean;
+  /** Whether a plugin shows a list of the editable element now (an autocompletion): the host keeps its own list closed. */
+  pluginExpanded(): boolean;
 }
 
 /** The port of a loaded editor; `undefined` before it is. */

@@ -103,6 +103,7 @@ const runtimeOf = (value: string) => {
     editable: true,
     context: () => ({}) as EditorContext,
     applyQuietly: (tr: Transaction) => void (state = state.apply(tr)),
+    attributesChanged: () => undefined,
   });
   const schema = schemaOf(markdown);
   state = EditorState.create({ doc: toEngineDocument(schema, readValue(markdown, value)).node, plugins: [runtime.plugin] });

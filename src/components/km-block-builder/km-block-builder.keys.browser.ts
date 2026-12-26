@@ -125,7 +125,9 @@ describe('km-block-builder: Backspace', () => {
   });
 });
 
-const menu = (builder: Builder) => builder.querySelector<HTMLElement>('.km-block-builder__slash');
+// The "/" menu is ds-suggestions: its listbox is the list inside it, which tells the number of options in its own live region.
+const menu = (builder: Builder) => builder.querySelector<HTMLElement>('.km-block-builder__slash [role="listbox"]');
+const menuStatus = (builder: Builder) => builder.querySelector('.km-block-builder__slash .ds-suggestions__status')?.textContent ?? '';
 const options = (builder: Builder) => Array.from(menu(builder)?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
 const active = (builder: Builder) => options(builder).find(option => option.getAttribute('aria-selected') === 'true')?.textContent;
 
@@ -148,7 +150,7 @@ describe('km-block-builder: the "/" menu', () => {
     expect(content.getAttribute('aria-expanded')).toBe('true');
     expect(content.getAttribute('aria-controls')).toBe(menu(builder)?.id);
     expect(content.getAttribute('aria-activedescendant')).toBe(options(builder)[0].id);
-    expect(status(builder)).toBe('8 blocks to add.');
+    await expect.poll(() => menuStatus(builder)).toBe('8 blocks to add.');
     expect(focused()).toBe(content);
     await typed(builder, '{ArrowDown}{ArrowDown}');
     expect(active(builder)).toBe('Separator');
