@@ -266,10 +266,6 @@ const withSamples = (args: CommandArgs | undefined, fields: readonly PromptField
 /** Whether an argument was given a value: a string that is not empty, or anything else but `null`. */
 const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== '';
 
-/** The commands of a type and of its plugins, by id. */
-const commandsOf = (type: TextType): Map<CommandId, CommandSpec> =>
-  new Map([...(type.commands ?? []), ...(type.plugins ?? []).flatMap(plugin => plugin.commands ?? [])].map(command => [command.id, command]));
-
 /**
  * The plugins that are active in an editor: the host's, then the type's, each name once. A plugin without a name, or with the name
  * of one before it, is refused (and reported on the console): none of it applies, not its commands, keys, rules or setup.
@@ -807,9 +803,13 @@ export class EditorEngine {
     return [...this.active.flatMap(({ plugin }) => plugin.inputRules ?? []), ...inputRulesOf(this.textType)];
   }
 
-  /** The commands of the type and of its plugins, then those of the host's plugins: an id the type has is the type's. */
+  /**
+   * The commands of the type and of its active plugins, then those of the host's plugins: an id the type has is the type's. A
+   * plugin of the type that was refused (a host plugin has its name) brings none.
+   */
   private commandsOfPlugins(): Map<CommandId, CommandSpec> {
-    const commands = commandsOf(this.textType);
+    const ofType = [...(this.textType.commands ?? []), ...this.active.flatMap(({ plugin, host }) => (host ? [] : (plugin.commands ?? [])))];
+    const commands = new Map(ofType.map(command => [command.id, command]));
     for (const { plugin, host } of this.active) {
       if (!host) continue;
       for (const command of plugin.commands ?? []) {

@@ -182,6 +182,10 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 
 **What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. The built-in types are `plain`, `markdown` ([docs/types/markdown.md](docs/types/markdown.md)), `html` ([docs/types/html.md](docs/types/html.md)), `rtf` ([docs/types/rtf.md](docs/types/rtf.md)) and `screenplay` ([docs/types/screenplay.md](docs/types/screenplay.md)); code (on hold) arrives with its task, one line in `src/built-in-types.ts`.
 
+### Plugins and linked entities (experimental)
+
+A plugin adds code to an editor: it watches the text at the caret, decorates it, takes keys and shows an element next to the caret, as an autocompletion of mentions does. `editor.plugins = [plugin]` gives the host's; a text type can bring its own. What it inserts is a linked entity, the `entity` atom, which Markdown writes `[@Léa](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa</span>`; `editor.getEntities()` and `readEntities(type, value)` (of `k-meleon`, in Node too) list them. Both are experimental in 0.5.0. See [Editor plugins](docs/guides/plugins.md).
+
 ### With a script tag
 
 The lazy build defines every component, and loads the code of each one when the page first uses it:

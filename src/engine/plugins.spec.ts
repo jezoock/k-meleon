@@ -18,7 +18,7 @@ const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefine
 describe('the active plugins of an engine', () => {
   it('are the host plugins, then the type plugins; a second plugin with a name, or one without a name, is refused', () => {
     const errors = quiet();
-    const type = { ...markdown, plugins: [{ name: 'shared' }, { name: 'of-type' }] };
+    const type = { ...markdown, plugins: [{ name: 'shared', commands: [{ id: 'refused', run: [{ op: 'insertText', text: 'x' }] }] }, { name: 'of-type' }] } as typeof markdown;
     const engine = new EditorEngine({ textType: type, plugins: [{ name: 'host' }, { name: 'shared' }, { name: '' } as EditorPlugin, { name: 'host' }] });
     expect(engine.pluginNames).toEqual(['host', 'shared', 'of-type']);
     expect(errors.mock.calls.map(call => String(call[0]))).toEqual([
@@ -26,6 +26,8 @@ describe('the active plugins of an engine', () => {
       'k-meleon: the plugin "host" was refused: an active plugin has that name already.',
       expect.stringContaining('the plugin "shared" was refused'),
     ]);
+    // None of a refused plugin applies: not its commands either.
+    expect(engine.canExec('refused')).toBe(false);
   });
 
   it('give their commands and key bindings, which setPlugins() changes and the history outlives; a command of the editor wins', () => {

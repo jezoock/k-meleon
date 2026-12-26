@@ -32,6 +32,7 @@ This table is the whole allow-list: what the editor writes has these elements an
 | `<a href="…" title="…">`                           | `link`                            | `<a href="…" title="…">`                            |
 | `<img src="…" alt="…" title="…">`                  | `image` atom                      | `<img src="…" alt="…" title="…">`                   |
 | `<br>`                                             | `hardBreak`                       | `<br>`                                              |
+| `<span data-km-entity="user" data-id="42">@Léa`    | `entity` atom                     | the same span, its two attributes and its text      |
 
 Text is written with `&`, `<` and `>` as references, attribute values with `"` too, and a carriage return as `&#13;`. Character references are read: all of them in a browser, the numeric ones and about 250 common names by the engine's own parser.
 
@@ -43,11 +44,24 @@ The language of a code block is **one token** of ASCII letters, digits, `_`, `+`
 
 Everything else is one of two things.
 
-**Unwrapped** (the element goes, its content stays): every element that is not in the table and not in the list below, such as `div`, `span`, `section`, `article`, `font`, `center`, `table` and its cells, `dl`, `figure`, `details`, `form`, `label` or a custom element. A block-level one ends the paragraph around it, so that two table cells are two paragraphs.
+**Unwrapped** (the element goes, its content stays): every element that is not in the table and not in the list below, such as `div`, `span` (but the span of an entity), `section`, `article`, `font`, `center`, `table` and its cells, `dl`, `figure`, `details`, `form`, `label` or a custom element. A block-level one ends the paragraph around it, so that two table cells are two paragraphs.
 
 **Dropped with its content**: `script`, `style`, `template`, `iframe`, `frameset`, `object`, `applet`, `noscript`, `noembed`, `noframes`, `xmp`, `plaintext`, `title`, `head`, `button`, `select`, `datalist`, `optgroup`, `option`, `textarea`, `svg`, `math`, and comments, CDATA sections and processing instructions. The elements that have no content (`meta`, `link`, `base`, `embed`, `frame`, `input` other than a task checkbox) are dropped too.
 
-**Attributes**: only those of the table. `on*` handlers, `style`, `class` (but the language of a code block), `id`, `data-*`, `srcdoc`, `srcset`, `formaction`, `xlink:href` and all the others are never read, so never written.
+**Attributes**: only those of the table. `on*` handlers, `style`, `class` (but the language of a code block), `id`, `data-*` (but the two of an entity), `srcdoc`, `srcset`, `formaction`, `xlink:href` and all the others are never read, so never written.
+
+## Linked entities
+
+A mention, a tag or any other reference to a record of the application is an `entity` atom (`kind`, `id`, `label`, [ADR 0006](../adr/0006-plugins-and-entities.md)), written as a span with two attributes, and its label as text:
+
+```html
+<p>Ask <span data-km-entity="user" data-id="42">@Léa</span> about it.</p>
+```
+
+- **`data-km-entity`**, the kind: 1 to 32 characters, `a` to `z`, digits and `-`, starting with a letter. **`data-id`**: 1 to 256 characters, any (escaped as attribute values are). **The text**: the label, 1 to 256 characters on one line; markup inside the span is read as its text (`<b>@</b>Léa` is the label `@Léa`).
+- Only that span is an entity: a span without both attributes, or whose values do not fit, is unwrapped (its content stays), and its other attributes (`class`, `style`, handlers) are never read. It is one piece in the editor, written back as the same span; a document given with one that does not fit is written with its label only.
+- Copy writes it as that span, so pasting between editors keeps it; pasted HTML from elsewhere keeps only the exact span. The Markdown form is `[@Léa](km:user/42)` ([Markdown](markdown.md#linked-entities)), and converting between the two keeps entities without a loss; to `plain`, `rtf` or `screenplay` an entity becomes its label, and the report says so.
+- `getEntities()` of the editor and `readEntities(html, value)` of `k-meleon` list them; an autocompletion plugin inserts them ([Editor plugins](../guides/plugins.md)).
 
 ## URLs
 
