@@ -29,7 +29,7 @@ document.querySelector('km-editor').labels = { ...fr, valueMissing: 'Écrivez un
 
 As an attribute, give it as JSON: `editor.setAttribute('labels', JSON.stringify(fr))`.
 
-It covers the standard vocabulary, the editor's messages and the built-in types (plain text, Markdown, HTML, screenplay). It follows French typography: a no-break space before `:`, `;`, `?` and `!`.
+It covers the standard vocabulary, the editor's messages, the built-in types (plain text, Markdown, HTML, screenplay) and the list of the [autocompletion](autocomplete.md#accessibility) (`autocompleteList`, `autocompleteLoading`, `autocompleteEmpty`, `autocompleteCountOne`, `autocompleteCount`, whose `{count}` is the number of suggestions; `AUTOCOMPLETE_LABELS` of `k-meleon/autocomplete` has them in English). It follows French typography: a no-break space before `:`, `;`, `?` and `!`.
 
 Not covered: the name of a text type (`TextType.label`, "Markdown", "Screenplay"), which takes the place of `{type}` in the confirmation of a conversion, and the labels of your own types or of the examples (add their keys to the object).
 
