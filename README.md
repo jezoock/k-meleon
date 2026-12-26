@@ -184,7 +184,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 
 ### Plugins and linked entities (experimental)
 
-A plugin adds code to an editor: it watches the text at the caret, decorates it, takes keys and shows an element next to the caret, as an autocompletion of mentions does. `editor.plugins = [plugin]` gives the host's; a text type can bring its own. What it inserts is a linked entity, the `entity` atom, which Markdown writes `[@Léa](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa</span>`; `editor.getEntities()` and `readEntities(type, value)` (of `k-meleon`, in Node too) list them. Both are experimental in 0.5.0. See [Editor plugins](docs/guides/plugins.md).
+A plugin adds code to an editor: it watches the text at the caret, decorates it, takes keys and shows an element next to the caret, as an autocompletion of mentions does. `editor.plugins = [plugin]` gives the host's; a text type can bring its own. What it inserts is a linked entity, the `entity` atom, which Markdown writes `[@Léa](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa</span>`; `editor.getEntities()` and `readEntities(type, value)` (of `k-meleon`, in Node too) list them. `createAutocomplete()` of `k-meleon/autocomplete` is that autocompletion, on the list of dot-stash: `editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider }] })]`. All are experimental in 0.5.0. See [Editor plugins](docs/guides/plugins.md) and [Autocompletion](docs/guides/autocomplete.md).
 
 ### With a script tag
 
@@ -287,6 +287,7 @@ src/
   components/km-block-builder/  the <km-block-builder> component: lists of blocks, keys, toolbar, renderers
   core/                   framework-agnostic TypeScript (no Stencil, no ProseMirror): the contracts, reading and writing values
   core/blocks/            the block model of the block builder (V3): k-meleon/blocks
+  autocomplete/           the autocompletion plugin (V4): k-meleon/autocomplete
   engine/                 the adapter of the editing engine (ProseMirror), the only code that imports it
   types/plain/            the plain text type
   types/markdown/         the Markdown text type (data)
@@ -299,7 +300,7 @@ src/
 scss/themes/default/     the theme (SCSS, shipped in the package), and the test of its contrast
 scripts/                  the build of the text type entry points and of the theme, and the check
 test/
-  fixtures/               text types, block types and a plugin written against the contracts (test-only)
+  fixtures/               text types and block types written against the contracts (test-only)
   blocks/                 the block model against hostile values and JSON, and its linear-time tests
   markdown/               the differential test of the Markdown type against commonmark.js (a dev dependency)
   helpers/                helpers of the unit and browser tests

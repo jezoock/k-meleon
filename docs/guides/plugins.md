@@ -1,8 +1,8 @@
 # Editor plugins
 
-A plugin adds to `<km-editor>` what a text type cannot say as data: code that watches the text at the caret, decorates it, takes keys and shows an element next to the caret. Autocompletion (V4: mentions, tags) is the first use. A plugin never sees the editing engine: it works through a `PluginContext` ([ADR 0006](../adr/0006-plugins-and-entities.md)).
+A plugin adds to `<km-editor>` what a text type cannot say as data: code that watches the text at the caret, decorates it, takes keys and shows an element next to the caret. Autocompletion (V4: mentions, tags) is the first use: `createAutocomplete()` of `k-meleon/autocomplete` is a plugin, written on this contract only ([Autocompletion](autocomplete.md)). A plugin never sees the editing engine: it works through a `PluginContext` ([ADR 0006](../adr/0006-plugins-and-entities.md)).
 
-**Experimental in 0.5.0.** `EditorPlugin`, `PluginContext`, `Decoration`, `EditorUpdate`, `Rect` and `Dispose` (types of `k-meleon`) may change in a minor release while V4 is built. Pin the minor version if you write one.
+**Experimental in 0.5.0.** `EditorPlugin`, `PluginContext`, `Decoration`, `EditorUpdate`, `EditableAttributes`, `Rect` and `Dispose` (types of `k-meleon`) may change in a minor release while V4 is built. Pin the minor version if you write one.
 
 ## Attaching plugins
 
@@ -16,7 +16,7 @@ editor.plugins = [mentions];
 - `plugins` is a property only (no attribute). Other plugin objects (added, removed, replaced or in another order) stop the plugins running and start those given. The same plugin objects in the same order change nothing, in a new array or the same one: they keep running, so a host that builds a new array at each render (or hands one list to many editors) does not restart them. Changes made inside an array are not seen: assign one.
 - A text type can bring plugins too (`TextType.plugins`, see [Writing a text type](custom-text-types.md)). The host's come first, then the type's. A plugin is refused and reported on the console (`k-meleon: the plugin "…" was refused: …`), and none of it applies, when it has no `name`, has the name of one before it, or holds data the editor cannot use: a chord that is none (`Ctlr-x`), a binding that names no command, an input rule without `match` or whose pattern does not compile, a command without `run`, a `setup` that is not a function. The other plugins run, and those that were running keep running.
 - Plugins run in the rich view only: not in the source view, and not while the editor is out of the page.
-- `<km-block-builder>` has no `plugins` of its own in 0.5.0. A plugin set on the editor of one of its text blocks runs, and its edits go into the builder's history, but the builder takes Enter and Backspace at the ends of a block, and Escape, before that editor's plugins: a suggestion list there needs the builder's help, which V4 brings.
+- `<km-block-builder>` has no `plugins` of its own in 0.5.0. A plugin set on the editor of one of its text blocks, or brought by its text type, runs, and its edits go into the builder's history. The builder gives each key to that editor's `onKey()` handlers before its own (Enter and Backspace at the ends of a block, Escape, the arrows across blocks, its "/" menu): a handler that takes Enter or Escape for an open list keeps the block whole and the caret in it. While a plugin's list is open (`aria-expanded="true"` set with `setAttributes()`), the builder opens no "/" menu, and closes the one that was open.
 
 ## The smallest plugin
 
@@ -52,7 +52,7 @@ A context belongs to one activation: once the plugin stopped, its `apply()` and 
 
 ## The context
 
-`PluginContext` is the `EditorContext` of commands (`host`, `textType`, `mode`, `readOnly`, `selection`, `getDocument()`, `textBefore()`, `textBetween()`, `is()`, `apply()`, `exec()`, `canExec()`) and five members:
+`PluginContext` is the `EditorContext` of commands (`host`, `textType`, `mode`, `readOnly`, `selection`, `getDocument()`, `textBefore()`, `textBetween()`, `is()`, `apply()`, `exec()`, `canExec()`) and six members:
 
 | Member                        | What it does                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,12 +61,15 @@ A context belongs to one activation: once the plugin stopped, its `apply()` and 
 | `onKey(chord, handler)`       | Handles a key before every key binding: `handler(event)` returns `true` when it took it. Chords are those of key bindings (`Enter`, `ArrowDown`, `Mod-Space`).                                                                                                                                                                                 |
 | `coordsAt(position)`          | The rectangle of a position, in viewport coordinates, to place an element next to the text. A position outside the document is clamped.                                                                                                                                                                                                        |
 | `mount(element)`              | Shows an element in the overlay layer of the editor (below).                                                                                                                                                                                                                                                                                   |
+| `setAttributes(attributes)`   | Sets ARIA attributes of the combobox pattern on the editable element (below), over the editor's own; `{}` gives them back.                                                                                                                                                                                                                     |
 
-Each returns a `Dispose` (but `setDecorations()` and `coordsAt()`), to remove what it added earlier than the stop.
+Each returns a `Dispose` (but `setDecorations()`, `coordsAt()` and `setAttributes()`), to remove what it added earlier than the stop.
 
 **Edits.** `apply(operations)` and `exec(command)` are the user's edits: one undo step, `kmInput` and `kmChange`, an update with origin `'user'`, and, in a block builder, an entry of its history. They run in a read-only editor too, as commands from code do: check `context.readOnly` before opening a list or editing.
 
-**Reading the text.** `textBefore(max)` gives the text of the block before the caret, with each inline atom as U+FFFC, so that `selection.head - text.length` is where it starts. `getDocument()` builds the whole document: do not call it on every key in a large one.
+**Reading the text.** `textBefore(max)` gives the text of the block before the caret, with each inline atom as U+FFFC, so that `selection.head - text.length` is where it starts. `selection.code` says whether the caret is in code (a code block, inline code), where a list should not open. `getDocument()` builds the whole document: do not call it on every key in a large one.
+
+**The attributes of the editable element.** A list of suggestions keeps the focus in the text, which points to it: the [editable combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) pattern. `setAttributes()` sets those attributes, and only those: `role` (`combobox` only, which replaces `textbox` and takes `aria-multiline` away while it is set), `aria-expanded` (`true`, `false`), `aria-autocomplete` (`list`, `inline`, `both`, `none`), `aria-haspopup` (`listbox`, `menu`, `dialog`, `grid`, `tree`, `true`, `false`), and `aria-controls`, `aria-activedescendant` and `aria-describedby`, ids. Another name or value is left out and reported. A value of `null` removes the plugin's attribute; `{}` removes them all, as the plugin stopping does, and the editor's own come back. Where two plugins set one attribute, the first wins (the host's first).
 
 ## Keys
 
@@ -76,7 +79,7 @@ The order, for a key the editor gets:
 2. The key bindings (`keymap`) of the plugins (host, then type), then of the text type, then of the core.
 3. The browser.
 
-Key handlers do not run while the editor is `readonly` or `disabled`. A suggestion list registers its handlers when it opens and returns `false` while it is closed, so that Enter and the arrows work as usual then.
+Key handlers do not run while the editor is `readonly` or `disabled`. A suggestion list registers its handlers when it opens and returns `false` while it is closed, so that Enter and the arrows work as usual then. In a block of `<km-block-builder>`, the builder asks the handlers first (above).
 
 ## The overlay layer
 
@@ -126,4 +129,4 @@ A `kind` is 1 to 32 characters of `a-z`, `0-9` and `-`, starting with a letter; 
 
 ## An example
 
-`test/fixtures/plugins/mention-autocomplete.ts` is a complete, small autocompletion: it watches `@…` before the caret, queries a provider (cancelling the previous query), marks the query with an inline decoration, shows a list in the overlay layer at `coordsAt()`, takes ArrowUp, ArrowDown, Enter and Escape while it is open, and inserts an entity. The real one, with an ARIA combobox and its placement on phones, comes with V4 (KM-41, KM-42).
+`src/autocomplete/` is the autocompletion of `k-meleon/autocomplete`, a plugin on this contract only: it watches the text before the caret (`textBefore()`) at each update, asks a provider (aborting the previous request), marks the query with an inline decoration, shows `<ds-suggestions>` of dot-stash in the overlay layer next to `coordsAt()`, makes the text a combobox with `setAttributes()`, gives the arrows, Enter, Tab and Escape to the list with `onKey()` while it shows something, and inserts an entity with `apply()`. Its use is in [Autocompletion](autocomplete.md), its design in [ADR 0011](../adr/0011-autocomplete.md).

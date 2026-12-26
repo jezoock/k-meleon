@@ -76,7 +76,8 @@ export interface PluginContext extends EditorContext {
   /**
    * Handles a key before the key bindings: `handler` returns `true` when it handled it (the arrow keys of an open
    * suggestion list). They run only while the user can edit (not `readonly`, not `disabled`), those of the host's plugins
-   * first and, within a plugin, the ones added last first.
+   * first and, within a plugin, the ones added last first. In a block of `<km-block-builder>`, they run before the builder's
+   * keys of an editor too (Enter, Escape, the arrows across blocks), so that a handler that takes a key keeps it from the builder.
    */
   onKey(chord: KeyChord, handler: (event: KeyboardEvent) => boolean): Dispose;
   /**
