@@ -175,7 +175,8 @@ describe('the base blocks: inserting', () => {
     await put(builder, item(builder, 0));
     await across(builder, '{Enter}');
     await keys(builder, '/');
-    expect(Array.from(builder.querySelectorAll('[role="option"]')).map(option => option.textContent)).toEqual(['Paragraph', 'List']);
+    // The "/" menu is ds-suggestions, which renders its options in its own update (and loads with the first menu shown).
+    await expect.poll(() => Array.from(builder.querySelectorAll('[role="option"]')).map(option => option.textContent)).toEqual(['Paragraph', 'List']);
     // What the value has stays, and the property can be set from code.
     expect(typesOf(builder)).toContain('separator');
     await keys(builder, '{Escape}');
