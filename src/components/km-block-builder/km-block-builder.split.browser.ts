@@ -141,6 +141,83 @@ describe('Enter in the middle of a text', () => {
   });
 });
 
+describe('Backspace after a split', () => {
+  const htmlBlock = (value: string, type = 'paragraph') => block(type, value, '{"textType":"html"}');
+
+  it.each([
+    ['plain, a space', p('One two'), 4],
+    ['plain, two lines', p('One\nTwo'), 3],
+    ['markdown, a space the split dropped', markdown('One two'), 4],
+    ['markdown, marks', markdown('**bold text** end'), 3],
+    ['HTML', htmlBlock('<p>OneTwo</p>'), 3],
+    ['HTML, a heading', htmlBlock('<h2>Title</h2>', 'heading'), 2],
+    ['a heading of level 3, at its start', block('heading', 'Title', '{"level":3}'), 0],
+    ['a heading of the default level, at its start', block('heading', 'Title'), 0],
+  ])('right after it gives the exact text back: %s', async (_label, value, offset) => {
+    const builder = await mountBuilder(value);
+    await put(builder, item(builder, 0), offset);
+    await typed(builder, '{Enter}');
+    await typed(builder, '{Backspace}');
+    expect(builder.value).toBe(value);
+    expect(blocks(builder).length).toBe(1);
+    expect(focused()).toBe(contentOf(item(builder, 0)));
+    // A change of its own: undone, the split is there again; then undone too.
+    await undo(builder);
+    expect(blocks(builder).length).toBe(2);
+    await undo(builder);
+    expect(builder.value).toBe(value);
+    await redo(builder);
+    await redo(builder);
+    expect(builder.value).toBe(value);
+  });
+
+  it('puts the caret where it split', async () => {
+    const builder = await mountBuilder(p('One two'));
+    await put(builder, item(builder, 0), 4);
+    await typed(builder, '{Enter}');
+    await typed(builder, '{Backspace}');
+    await typed(builder, '|');
+    expect(values(builder)).toEqual(['One |two']);
+  });
+
+  it('once something else changed, joins the two documents at the seam', async () => {
+    const builder = await mountBuilder(htmlBlock('<p><strong>bold</strong> end</p>'));
+    await put(builder, item(builder, 0), 2);
+    await typed(builder, '{Enter}');
+    await typed(builder, 'x');
+    await put(builder, item(builder, 1));
+    await typed(builder, '{Backspace}');
+    expect(values(builder)).toEqual(['<p><strong>boxld</strong> end</p>']);
+    await typed(builder, '|');
+    expect(contentOf(item(builder, 0))?.textContent).toBe('bo|xld end');
+  });
+});
+
+describe('keys that come before the builder has drawn a split', () => {
+  const key = (target: Element, name: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, code: name, bubbles: true, cancelable: true }));
+
+  it('Enter and a key typed in the same task do not repeat the text', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    const content = contentOf(item(builder, 0)) as HTMLElement;
+    key(content, 'Enter');
+    // Typed in the first editor, which still has the focus.
+    document.execCommand('insertText', false, 'x');
+    await settle(builder);
+    expect(values(builder)).toEqual(['Onex', 'Two']);
+  });
+
+  it('two Enters in the same task make an empty block between the parts', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    const content = contentOf(item(builder, 0)) as HTMLElement;
+    key(content, 'Enter');
+    key(content, 'Enter');
+    await settle(builder);
+    expect(values(builder)).toEqual(['One', '', 'Two']);
+  });
+});
+
 describe('a heading holds one line', () => {
   const heading = () => mountBuilder(block('heading', 'OneTwo'));
 
@@ -180,6 +257,22 @@ describe('a heading holds one line', () => {
     await put(other, item(other, 0), 'end');
     await paste(other);
     expect(values(other)[0]).toContain('\n');
+  });
+
+  it.each([
+    ['a line end after it, as a copied line has', 'Title\n', 'T Title'],
+    ['line ends around it', '\r\nTitle\r\n\r\n', 'T Title'],
+    ['lines, with line ends around them', '\na\nb\n', 'T a b'],
+    ['nothing but line ends', '\n\n', 'T '],
+  ])('takes a pasted text without its line breaks: %s', async (_label, text, value) => {
+    const builder = await mountBuilder(block('heading', 'T '));
+    await put(builder, item(builder, 0), 'end');
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    // As a paste of the clipboard: aimed at the paragraph of the caret.
+    contentOf(item(builder, 0))?.firstElementChild?.dispatchEvent(clipboardEvent('paste', data));
+    await settle(builder);
+    expect(values(builder)).toEqual([value]);
   });
 
   it('leaves Shift-Enter in a paragraph as a line of it', async () => {

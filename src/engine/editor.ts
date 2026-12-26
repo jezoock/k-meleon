@@ -515,10 +515,13 @@ export class EditorEngine {
   }
 
   /**
-   * The content of this editor followed by another value of its type, as one value that holds both texts verbatim: `value` is the
-   * two strings as they are, or with a line end or a blank line between them, and reads back as the two contents one after the
-   * other (the last paragraph and the first one made one where the two strings put end to end read so). `undefined` when no
-   * such string exists (RTF, whose value is one document), so that nothing is rewritten.
+   * The content of this editor followed by another value of its type, as one value: the two documents merged, the first
+   * textblock of `value` going on in the last one of this content, with the caret where they meet. The value is the merged
+   * document as the type writes it, never one string glued to the other: a syntax would read `**bol****d**`, or two paragraphs
+   * of HTML, as something else. Where that cannot be (no two textblocks to merge, a merged document that would not read back,
+   * or a content the type does not read whole, which writing would cut), `value` follows with no rewriting: end
+   * to end, or with a line end or a blank line between them, reading back as the two contents one after the other. `undefined`
+   * when no such string exists, so that nothing is lost.
    */
   joinWith(value: string): JoinedContent | undefined {
     const first = this.getValue();
@@ -531,32 +534,36 @@ export class EditorEngine {
     };
     const after = read(value);
     const nothing = (doc: Node) => isEmptyDocument(doc, this.schema.nodes[defaultBlockOf(this.textType)]);
-    const at = (position: number): CaretSelection => {
-      const { anchor } = Selection.near(read(joined).resolve(position), 1);
-      return { anchor, head: anchor };
+    const at = (text: string, position: number): JoinedContent => {
+      const { anchor } = Selection.near(read(text).resolve(position), 1);
+      return { value: text, selection: { anchor, head: anchor } };
     };
     // A source that reads as nothing (an HTML comment, a link definition) would be left out of the join.
     const unused = this.valueOf(this.schema.topNodeType.createAndFill() as Node);
     const hidden = (source: string, doc: Node) => nothing(doc) && !!source.trim() && source !== unused;
     if (hidden(first, before) || hidden(value, after)) return undefined;
-    let joined = value;
-    if (nothing(before)) return { value, selection: at(0) };
-    joined = first;
-    if (nothing(after)) return { value: first, selection: at(read(first).content.size) };
+    if (nothing(before)) return { value, selection: at(value, 0).selection };
+    if (nothing(after)) return { value: first, selection: at(first, read(first).content.size).selection };
     const reads = (text: string, doc: Node) => {
       lost = false;
       const node = read(text);
       return !lost && node.eq(doc);
     };
+    // Both contents are all their strings say: writing the merged one then leaves nothing of them out.
+    const whole = reads(value, after) && reads(first, before);
     const last = before.lastChild as Node;
     const next = after.firstChild as Node;
-    if (last.isTextblock && next.isTextblock && !last.type.spec.code && !next.type.spec.code) {
+    // Attributes of the documents (a title page) that differ cannot be merged: the strings then say what they can.
+    if (whole && before.sameMarkup(after) && last.isTextblock && next.isTextblock && !last.type.spec.code && !next.type.spec.code) {
       const inline = last.copy(last.content.append(next.content));
-      const merged = before.type.create(before.attrs, before.content.replaceChild(before.childCount - 1, inline).append(after.content.cut(next.nodeSize)));
-      if (reads((joined = first + value), merged)) return { value: joined, selection: at(before.content.size - 1) };
+      const merged = before.copy(before.content.replaceChild(before.childCount - 1, inline).append(after.content.cut(next.nodeSize)));
+      const seam = before.content.size - 1;
+      const written = this.write(merged);
+      if (reads(written, merged)) return at(written, seam);
+      if (reads(first + value, merged)) return at(first + value, seam);
     }
-    const both = before.type.create(before.attrs, before.content.append(after.content));
-    for (const separator of ['', '\n', '\n\n']) if (reads((joined = first + separator + value), both)) return { value: joined, selection: at(before.content.size) };
+    const both = before.copy(before.content.append(after.content));
+    for (const separator of ['', '\n', '\n\n']) if (reads(first + separator + value, both)) return at(first + separator + value, before.content.size);
     return undefined;
   }
 

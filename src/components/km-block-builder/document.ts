@@ -34,6 +34,8 @@ export interface ApplyOptions {
   /** Where the focus goes when the change is undone, and redone. */
   undo?: HistoryFocus;
   redo?: HistoryFocus;
+  /** For a split: the block whose Backspace at its start takes the split back, while it is the last change. */
+  rejoin?: string;
 }
 
 /**
@@ -65,6 +67,8 @@ export interface HistoryEntry {
   /** Where the focus goes when it is undone, and redone. */
   undo?: HistoryFocus;
   redo?: HistoryFocus;
+  /** See `ApplyOptions.rejoin`. */
+  rejoin?: string;
 }
 
 /** The text of attributes, in characters (`undefined`, a value taken away, holds none). */
@@ -222,6 +226,7 @@ export class BlockDocument {
         size: sizeOf(before, list),
         undo: options.undo,
         redo: options.redo,
+        rejoin: options.rejoin,
       });
       this.trim();
     }

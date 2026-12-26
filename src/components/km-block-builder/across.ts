@@ -68,8 +68,8 @@ const textBlockFor = (
 
 /**
  * Whether Enter in an empty block leaves its container: it is the last one of a list, of a quote, or of a container of the
- * page that keeps another block. A container of the page is never replaced by the paragraph: its attributes (a title, a
- * tone) would go with it unseen.
+ * page that keeps another block. Enter never replaces a container of the page by the paragraph: its attributes (a title, a
+ * tone) would go with it unseen (Backspace does, for one whose attributes say nothing: `isUnwrapped()`).
  */
 const isExit = (model: BlockModel, { parent, index }: BlockPlace): boolean => {
   if (!parent || index !== parent.children.length - 1) return false;
@@ -204,10 +204,13 @@ export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, ca
   }
   const sibling = place.index > 0 ? siblingsOf(tree, place.parent)[place.index - 1] : undefined;
   const ownTypeOnly = !!sibling && [place.block, sibling].some(block => behaviorOf(model.registry.get(block.type)).joinsOwnType);
+  // Code never joins: its lines glued to those of another block would be one line (a comment would take the next one with it).
+  const isCode = behaviorOf(model.registry.get(place.block.type)).keepsEnter;
   // A block that joins another goes with its type and its attributes: only one whose attributes say nothing (their defaults),
   // or what the block before it, of its type, says too (the two parts of a split).
   if (
     sibling?.kind === 'text' &&
+    !isCode &&
     sibling.textType === place.block.textType &&
     (!ownTypeOnly || sibling.type === place.block.type) &&
     (hasDefaultAttrs(model, place.block) || (sibling.type === place.block.type && jsonEqual(sibling.attrs, place.block.attrs))) &&

@@ -560,6 +560,8 @@ describe('km-toolbar in a browser', () => {
       document.addEventListener('keydown', escape);
       await userEvent.keyboard('{Escape}');
       document.removeEventListener('keydown', escape);
+      // Escape was for the menu alone: the page around does not see it.
+      expect(escape).not.toHaveBeenCalled();
       // The focus is back at once (the key was taken); the menu goes with the next frame.
       expect(document.activeElement).toBe(menuButton(toolbar));
       await settle();
