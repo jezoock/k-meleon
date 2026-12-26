@@ -4,7 +4,7 @@ import type { Dispose, EditorPlugin, EditorUpdate, PluginContext, TextType } fro
 import { registerTextType } from '../../default-registry';
 import { clipboardEvent, mount, nextFrame } from '../../../test/helpers/browser';
 import { mountBuilder, p, settle } from '../../../test/helpers/block-builder';
-import { mentionAutocomplete } from '../../../test/fixtures/plugins/mention-autocomplete';
+import { createAutocomplete } from '../../autocomplete';
 import { markdown } from '../../types/markdown';
 
 // The plugins of the editor in a browser (KM-40, docs/guides/plugins.md): `plugins` on <km-editor>, the life of a plugin (connect,
@@ -368,25 +368,25 @@ describe('linked entities in the editor', () => {
       ].filter(user => user.label.toLowerCase().startsWith(query.toLowerCase())),
   };
 
-  it('the fixture of autocompletion: @lé shows the list, Enter inserts an entity', async () => {
+  it('are inserted by the autocompletion: @lé shows the list, Enter inserts an entity (src/autocomplete/autocomplete.browser.ts)', async () => {
     const editor = await editorOf('markdown', 'Hi');
-    editor.plugins = [mentionAutocomplete({ trigger: '@', provider: users })];
+    editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: users }] })];
     await userEvent.keyboard(' @lé');
-    const list = editor.querySelector<HTMLElement>('.km-editor__overlay .mention-list') as HTMLElement;
-    await vi.waitFor(() => expect(list.hidden).toBe(false));
-    expect(Array.from(list.children).map(item => item.textContent)).toEqual(['Léa', 'Léon']);
+    const list = editor.querySelector<HTMLDsSuggestionsElement>('.km-editor__overlay ds-suggestions') as HTMLDsSuggestionsElement;
+    const labels = () => Array.from(list.querySelectorAll('.ds-suggestions__label')).map(label => label.textContent);
+    await vi.waitFor(() => expect(labels()).toEqual(['Léa', 'Léon']));
     expect(editor.querySelector('.km-autocomplete-query')?.textContent).toBe('@lé');
     await userEvent.keyboard('{ArrowDown}{ArrowUp}{Enter}');
     // The space after it is in the document; Markdown does not write the spaces that end a paragraph.
     expect(editor.value).toBe('Hi [@Léa](km:user/42)');
     expect(content(editor).textContent).toBe('Hi @Léa ');
-    expect(list.hidden).toBe(true);
+    expect(list.open).toBe(false);
     expect(editor.querySelector('.km-autocomplete-query')).toBeNull();
     expect(editor.querySelector('.km-entity')?.outerHTML).toBe('<span class="km-entity" data-km-entity="user" data-id="42" contenteditable="false">@Léa</span>');
     expect(await editor.getEntities()).toEqual([{ kind: 'user', id: '42', label: '@Léa' }]);
     // Escape closes the list; Enter is then a new paragraph.
     await userEvent.keyboard('@l');
-    await vi.waitFor(() => expect(list.hidden).toBe(false));
+    await vi.waitFor(() => expect(list.open).toBe(true));
     await userEvent.keyboard('{Escape}{Enter}x');
     expect(editor.value).toBe('Hi [@Léa](km:user/42) @l\n\nx');
   });

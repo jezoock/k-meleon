@@ -8,19 +8,22 @@
 //
 // The script serves the archive over HTTP on 127.0.0.1, installs it by its address in a new, empty project
 // (`npm install http://127.0.0.1:<port>/k-meleon-<version>.tgz`), then checks in that project what the README and
-// docs/integration.md promise: the entry points `k-meleon`, `k-meleon/loader`, `k-meleon/labels/fr`, `k-meleon/blocks` and `k-meleon/types/<name>` as ES modules
+// docs/integration.md promise: the entry points `k-meleon`, `k-meleon/loader`, `k-meleon/labels/fr`, `k-meleon/blocks`, `k-meleon/autocomplete` and `k-meleon/types/<name>` as ES modules
 // and CommonJS, the standalone custom elements (`k-meleon/components/<tag>.js`) and their declarations, the stylesheet of
 // the default theme and the theme's SCSS (compiled by the Sass of the repository, with the Node package importer and the
 // dot-stash engine of the installed package), and the types, compiled by the TypeScript of the repository with the module
 // resolution `bundler`. Then a production build: a small Vite project, which defines `km-editor` and `km-toolbar` and
 // registers the Markdown type lazily, is built with the Vite of the repository, served, and opened in Chromium (the one of
 // Playwright, PLAYWRIGHT_CHROMIUM_EXECUTABLE when it is set, as for the browser tests), where the editor must render, the
-// Markdown type must load and render a heading, and no request may fail. The package has no dependency of its own but
+// Markdown type must load and render a heading, an autocompletion (`k-meleon/autocomplete`) must show its list (`<ds-suggestions>`,
+// which `defineCustomElement()` of the editor defines) and insert a choice, and no request may fail. The same autocompletion is
+// checked with the lazy build (`k-meleon/dist/k-meleon/k-meleon.esm.js`, the components of `k-meleon/loader`), served as it is
+// installed: the list is defined there by the loader, once, with the one runtime of the build. The package has no dependency of its own but
 // dot-stash, which npm installs from its release: @stencil/core (the optional peer dependency of the components) is linked
 // from the repository, as Vite, Sass, TypeScript and Playwright are. The temporary folders are deleted at the end. Exits
 // with code 1 when a check fails. CI runs it (.github/workflows/release.yml).
 
-/* global document, getComputedStyle -- used by the functions that Playwright runs in the page (checkViteBuild) */
+/* global customElements, document, getComputedStyle -- used by the functions that Playwright runs in the page (checkViteBuild) */
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -69,6 +72,7 @@ const serve = file =>
 /** The entry points the package exports (package.json "exports", without the types and the stylesheets). */
 const ENTRY_POINTS = [
   'k-meleon',
+  'k-meleon/autocomplete',
   'k-meleon/blocks',
   'k-meleon/labels/fr',
   'k-meleon/loader',
@@ -97,6 +101,12 @@ const blocks = await import('k-meleon/blocks');
 check(typeof blocks.createBlockModel === 'function' && typeof blocks.defineBlockType === 'function', 'import of k-meleon/blocks: no createBlockModel, defineBlockType');
 const fr = await import('k-meleon/labels/fr');
 check(fr.default?.bold === 'Gras' && fr.fr === fr.default, 'import of k-meleon/labels/fr: no French table');
+const autocomplete = await import('k-meleon/autocomplete');
+const plugin = autocomplete.createAutocomplete?.({ triggers: [{ trigger: '@', kind: 'user', provider: { search: () => [] } }] });
+check(plugin?.name === 'autocomplete' && typeof plugin.setup === 'function', 'import of k-meleon/autocomplete: no createAutocomplete');
+// The plugin is plain code on the plugin contract: it imports no component and no runtime of Stencil.
+const autocompleteSource = fs.readFileSync(fileURLToPath(import.meta.resolve('k-meleon/autocomplete')), 'utf8');
+check(!/^\\s*import\\b|\\bimport\\(/m.test(autocompleteSource), 'k-meleon/autocomplete imports a module: ' + (autocompleteSource.match(/^\\s*import\\b.*$/m) ?? [''])[0]);
 const loader = await import('k-meleon/loader');
 check(typeof loader.defineCustomElements === 'function', 'import of k-meleon/loader: no defineCustomElements');
 check(typeof require('k-meleon/loader').defineCustomElements === 'function', 'require of k-meleon/loader: no defineCustomElements');
@@ -158,12 +168,15 @@ import { defineCustomElement as defineToolbar } from 'k-meleon/components/km-too
 import type { ValueChangeDetail } from 'k-meleon';
 import fr from 'k-meleon/labels/fr';
 import { createBlockModel, createBlockTypeRegistry, defineBlockType, registerBlockType, type BlockTree } from 'k-meleon/blocks';
+import { createAutocomplete, type DataProvider, type Suggestion } from 'k-meleon/autocomplete';
 
 defineCustomElements();
 defineEditor();
 defineToolbar();
 const editor: HTMLKmEditorElement | null = document.querySelector('km-editor');
 if (editor) editor.labels = fr;
+const people: DataProvider = { search: async (query, { signal, limit }): Promise<Suggestion[]> => (signal.aborted ? [] : [{ id: '42', label: query }].slice(0, limit)) };
+if (editor) editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: people, onChoose: (suggestion, match) => void [suggestion.id, match.from] }] })];
 const version: string = VERSION;
 const onInput = (event: KmEditorCustomEvent<ValueChangeDetail>): void => void event.detail;
 registerTextType('markdown', () => import('k-meleon/types/markdown'));
@@ -225,14 +238,59 @@ const VITE_PAGE = `<!doctype html>
   <body>
     <km-toolbar id="toolbar" for="editor"></km-toolbar>
     <km-editor id="editor" value="Plain text"></km-editor>
+    <km-editor id="mentions"></km-editor>
     <script type="module" src="./main.js"></script>
   </body>
 </html>
 `;
 
+/** An autocompletion on the editor `#mentions`, which inserts its choice as text (the plain type has no entity). */
+const AUTOCOMPLETE_SETUP = `
+const mentions = document.querySelector('#mentions');
+const people = [{ id: '42', label: 'L\\u00e9a' }, { id: '7', label: 'L\\u00e9on' }];
+mentions.plugins = [createAutocomplete({ triggers: [{ trigger: '@', insert: 'text', provider: { search: query => people.filter(person => person.label.toLowerCase().startsWith(query)) } }] })];
+mentions.dataset.ready = 'true';`;
+
+/**
+ * Types `@l` in the editor `#mentions` of a page: its list must show the two people, with the combobox attributes on the
+ * text, and Enter must insert the first one. What failed, if anything.
+ */
+const checkAutocompletion = async page => {
+  try {
+    await page.waitForFunction(() => document.querySelector('#mentions')?.dataset.ready === 'true' && !!document.querySelector('#mentions [contenteditable="true"]'), null, {
+      timeout: 15000,
+    });
+    await page.click('#mentions [contenteditable="true"]');
+    await page.keyboard.type('@l');
+    await page.waitForFunction(() => document.querySelectorAll('#mentions ds-suggestions .ds-suggestions__option').length === 2, null, { timeout: 15000 });
+  } catch {
+    // The report below says which part failed.
+  }
+  const open = await page.evaluate(() => ({
+    defined: !!customElements.get('ds-suggestions'),
+    options: [...document.querySelectorAll('#mentions ds-suggestions .ds-suggestions__label')].map(label => label.textContent),
+    role: document.querySelector('#mentions [contenteditable="true"]')?.getAttribute('role'),
+    active: !!document.getElementById(document.querySelector('#mentions [contenteditable="true"]')?.getAttribute('aria-activedescendant') ?? ''),
+    themed:
+      getComputedStyle(document.querySelector('#mentions ds-suggestions') ?? document.body)
+        .getPropertyValue('--ds-suggestions-background')
+        .trim() !== '',
+  }));
+  await page.keyboard.press('Enter');
+  const value = await page.evaluate(() => document.querySelector('#mentions')?.value);
+  return [
+    ...(open.defined ? [] : ['ds-suggestions is not defined']),
+    ...(open.options.join() === 'L\u00e9a,L\u00e9on' ? [] : [`the list of the autocompletion shows ${JSON.stringify(open.options)}`]),
+    ...(open.role === 'combobox' && open.active ? [] : [`the text is no combobox pointing to its active option (role ${open.role})`]),
+    ...(open.themed ? [] : ['the theme of the package does not style the list']),
+    ...(value === '@L\u00e9a ' ? [] : [`the choice of the autocompletion gives the value ${JSON.stringify(value)}`]),
+  ];
+};
+
 /** The module of the Vite project: the components are imported one by one, and the Markdown type is loaded on demand. */
 const VITE_MAIN = `import 'k-meleon/dist/css/k-meleon.css';
 import { registerTextType } from 'k-meleon';
+import { createAutocomplete } from 'k-meleon/autocomplete';
 import { defineCustomElement as defineEditor } from 'k-meleon/components/km-editor.js';
 import { defineCustomElement as defineToolbar } from 'k-meleon/components/km-toolbar.js';
 
@@ -246,9 +304,31 @@ editor.addEventListener('kmTypeChange', () => {
 });
 editor.type = 'markdown';
 editor.value = '# Heading';
+${AUTOCOMPLETE_SETUP}
 `;
 
-const MIME_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+/** The page of the lazy build of the installed package, served as it is (the components of `k-meleon/loader`, by a script). */
+const LAZY_PAGE = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>k-meleon lazy build</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./node_modules/k-meleon/dist/css/k-meleon.css" />
+    <script type="module" src="./node_modules/k-meleon/dist/k-meleon/k-meleon.esm.js"></script>
+  </head>
+  <body>
+    <km-editor id="mentions"></km-editor>
+    <script type="module">
+      import { createAutocomplete } from './node_modules/k-meleon/dist/autocomplete/index.js';
+      await customElements.whenDefined('km-editor');
+      ${AUTOCOMPLETE_SETUP}
+    </script>
+  </body>
+</html>
+`;
+
+const MIME_TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 
 /** Serves a folder of static files over HTTP on 127.0.0.1 (a free port); resolves with its address and a function that stops the server. */
 const serveFolder = folder =>
@@ -337,8 +417,10 @@ const checkViteBuild = async project => {
       heading: document.querySelector('km-editor h1')?.textContent ?? null,
       themed: getComputedStyle(document.querySelector('km-editor')).getPropertyValue('--km-editor-background').trim() !== '',
     }));
+    const autocompletion = await checkAutocompletion(page);
     const failures = [
       ...(state.editable ? [] : ['km-editor renders no editable element']),
+      ...autocompletion,
       ...(state.toolbarButtons > 0 ? [] : ['km-toolbar renders no button']),
       ...(state.typeChanged === 'markdown' ? [] : [`km-editor did not switch to the markdown type (kmTypeChange: ${state.typeChanged})`]),
       ...(state.heading === 'Heading' ? [] : [`km-editor: the heading is ${JSON.stringify(state.heading)}, not "Heading"`]),
@@ -347,6 +429,34 @@ const checkViteBuild = async project => {
     ];
     if (failures.length) {
       throw new Error(`the production build of a Vite project that imports the custom elements of the installed package:\n${failures.join('\n')}`);
+    }
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+};
+
+/**
+ * Opens the lazy build of the installed package, served as it is, in Chromium: the autocompletion must work there too (the
+ * loader defines ds-suggestions), and every request must succeed and the page log no error (a second definition would).
+ */
+const checkLazyBuild = async project => {
+  const { chromium } = await import('playwright');
+  fs.writeFileSync(path.join(project, 'lazy.html'), LAZY_PAGE);
+  const server = await serveFolder(project);
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+    const page = await browser.newPage();
+    const problems = [];
+    page.on('response', response => response.status() >= 400 && problems.push(`${response.status()} ${response.url()}`));
+    page.on('requestfailed', request => problems.push(`failed ${request.url()}`));
+    page.on('pageerror', error => problems.push(`error: ${error.message}`));
+    page.on('console', message => message.type() === 'error' && problems.push(`console: ${message.text()}`));
+    await page.goto(`${server.url}lazy.html`, { waitUntil: 'networkidle' });
+    const failures = [...(await checkAutocompletion(page)), ...problems];
+    if (failures.length) {
+      throw new Error(`the autocompletion with the lazy build of the installed package:\n${failures.join('\n')}`);
     }
   } finally {
     await browser?.close();
@@ -407,7 +517,10 @@ export const checkPackage = async archive => {
     console.log('Theme (SCSS engine of the installed dot-stash, Node importer): ok');
 
     await checkViteBuild(project);
-    console.log('Custom elements and lazy text type (Vite production build, Chromium): ok');
+    console.log('Custom elements, lazy text type and autocompletion (Vite production build, Chromium): ok');
+
+    await checkLazyBuild(project);
+    console.log('Autocompletion with the lazy build (k-meleon.esm.js, Chromium): ok');
     return file;
   } finally {
     await server?.close();
