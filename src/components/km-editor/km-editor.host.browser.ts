@@ -737,7 +737,7 @@ describe('km-editor events', () => {
     editor.addEventListener('kmSelectionChange', event => details.push((event as CustomEvent<SelectionChangeDetail>).detail));
 
     await focusEnd(editor);
-    expect(details.at(-1)?.selection).toEqual({ anchor: 6, head: 6, from: 6, to: 6, empty: true, marks: [], block: { type: 'paragraph', attrs: {} } });
+    expect(details.at(-1)?.selection).toEqual({ anchor: 6, head: 6, from: 6, to: 6, empty: true, marks: [], block: { type: 'paragraph', attrs: {} }, code: false });
 
     details.length = 0;
     await userEvent.keyboard('{ArrowLeft}');

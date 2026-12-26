@@ -20,8 +20,8 @@ const content = (editor: Element) => editor.querySelector<HTMLElement>('.km-edit
 const listOf = (editor: Element) => editor.querySelector<List>('.km-editor__overlay ds-suggestions.km-autocomplete');
 const optionsOf = (editor: Element) => Array.from(listOf(editor)?.querySelectorAll<HTMLElement>('.ds-suggestions__option') ?? []);
 const labelsOf = (editor: Element) => optionsOf(editor).map(option => option.querySelector('.ds-suggestions__label')?.textContent);
-/** Whether the list is open and shows options. */
-const isOpen = (editor: Element) => !!listOf(editor)?.open && optionsOf(editor).length > 0;
+/** Whether the list is open, shows options and is placed next to the text (it takes keys then). */
+const isOpen = (editor: Element) => !!listOf(editor)?.open && optionsOf(editor).length > 0 && !!listOf(editor)?.classList.contains('--placed');
 const activeLabel = (editor: Element) => listOf(editor)?.querySelector('.ds-suggestions__option.--active .ds-suggestions__label')?.textContent;
 const messageOf = (editor: Element) => listOf(editor)?.querySelector('.ds-suggestions__message')?.textContent ?? null;
 
@@ -84,7 +84,7 @@ describe('createAutocomplete: a mention', () => {
     expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']);
     expect(activeLabel(editor)).toBe('Léa Martin');
     // What matches the query is marked, accents aside.
-    expect(listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent).toBe('Lé');
+    await vi.waitFor(() => expect(listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent).toBe('Lé'));
     expect(editor.querySelector('.km-autocomplete-query')?.textContent).toBe('@lé');
     await userEvent.keyboard('{ArrowDown}');
     expect(activeLabel(editor)).toBe('Léon Durand');
@@ -488,8 +488,10 @@ describe('createAutocomplete: its life', () => {
     await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
     expect(content(editor).getAttribute('role')).toBe('textbox');
     editor.readonly = false;
+    await nextFrame();
     await editor.setFocus({ at: 'end' });
     await userEvent.keyboard('é');
+    expect(editor.value).toBe('Hi @lé');
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     content(editor).blur();
     await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));

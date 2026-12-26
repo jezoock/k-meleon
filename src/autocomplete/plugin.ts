@@ -339,9 +339,10 @@ class Autocompletion {
   private key(event: KeyboardEvent): boolean {
     const list = this.list;
     if (!list || !this.shown) return false;
-    if (list.handleKey) return list.handleKey(event);
-    // Not loaded yet (the lazy build loads its code at the first opening): Enter (and Tab) choose the first option, Escape
-    // closes, the arrows wait; nothing reaches the editor, which would split the paragraph or move the caret.
+    // The list takes them once it is loaded and placed (it takes none while it waits for its place, a frame after it opens).
+    if (list.handleKey && !list.classList.contains('--unplaced')) return list.handleKey(event);
+    // Not loaded yet (the lazy build loads its code at the first opening), or not placed yet: Enter (and Tab) choose the first
+    // option, Escape closes, the arrows wait; nothing reaches the editor, which would split the paragraph or move the caret.
     if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return false;
     const first = this.options.find(option => !option.disabled);
     if (event.key === 'Escape') this.dismiss();
