@@ -1,20 +1,29 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
-import type { DataProvider, Suggestion } from '../core';
-import { mount, nextFrame } from '../../test/helpers/browser';
+import { page, userEvent } from 'vitest/browser';
+import type { DataProvider, SearchOptions, Suggestion, TextType } from '../core';
+import { defineBlockType, getBlockTypeRegistry } from '../core/blocks';
+import { registerTextType } from '../default-registry';
+import { accessibleNode, hasAccessibilityTree, mount, nextFrame } from '../../test/helpers/browser';
+import { contentOf, item, mountBuilder, settle, texts } from '../../test/helpers/block-builder';
+import { markdown } from '../types/markdown';
 import { createAutocomplete } from './index';
 
-// The autocompletion in a browser (KM-42, docs/guides/autocomplete.md): `createAutocomplete()` on <km-editor>, with the list of
-// dot-stash (`<ds-suggestions>`), its keys, its ARIA attributes, its placement, its providers, the choice and its history.
+// The autocompletion in a browser (KM-42, docs/guides/autocomplete.md): `createAutocomplete()` on <km-editor> and in a block of
+// <km-block-builder>, with the list of dot-stash (`<ds-suggestions>`): its keys, the pointer, its ARIA attributes, its placement,
+// the providers (synchronous, late, out of order, failing), the choice and its history, and its life (read-only, source view,
+// plugins taken away, two editors). The tests hold in Chromium, Firefox and WebKit.
 
 type Editor = HTMLKmEditorElement;
 type List = HTMLDsSuggestionsElement;
 
 const content = (editor: Element) => editor.querySelector<HTMLElement>('.km-editor__content') as HTMLElement;
 const listOf = (editor: Element) => editor.querySelector<List>('.km-editor__overlay ds-suggestions.km-autocomplete');
-const labelsOf = (editor: Element) => Array.from(listOf(editor)?.querySelectorAll('.ds-suggestions__label') ?? []).map(label => label.textContent);
-const isOpen = (editor: Element) => !!listOf(editor)?.open && !!listOf(editor)?.querySelector('.ds-suggestions__option');
+const optionsOf = (editor: Element) => Array.from(listOf(editor)?.querySelectorAll<HTMLElement>('.ds-suggestions__option') ?? []);
+const labelsOf = (editor: Element) => optionsOf(editor).map(option => option.querySelector('.ds-suggestions__label')?.textContent);
+/** Whether the list is open and shows options. */
+const isOpen = (editor: Element) => !!listOf(editor)?.open && optionsOf(editor).length > 0;
 const activeLabel = (editor: Element) => listOf(editor)?.querySelector('.ds-suggestions__option.--active .ds-suggestions__label')?.textContent;
+const messageOf = (editor: Element) => listOf(editor)?.querySelector('.ds-suggestions__message')?.textContent ?? null;
 
 const PEOPLE: Suggestion[] = [
   { id: '42', label: 'Léa Martin', description: 'Design' },
@@ -23,16 +32,28 @@ const PEOPLE: Suggestion[] = [
 ];
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** The suggestions with a word that starts with the query, accents aside. */
+const matching = (list: readonly Suggestion[], query: string) => list.filter(entry => ` ${fold(entry.label)}`.includes(` ${fold(query)}`));
 
-/** A provider over a list, synchronous: the labels with a word that starts with the query, accents aside. */
-const people = (list: readonly Suggestion[] = PEOPLE): DataProvider => ({
-  search: query =>
-    list.filter(person =>
-      fold(person.label)
-        .split(' ')
-        .some(word => word.startsWith(fold(query))),
-    ),
-});
+/** A synchronous provider over a list. */
+const people = (list: readonly Suggestion[] = PEOPLE): DataProvider => ({ search: query => matching(list, query) });
+
+/** An asynchronous provider whose answers the test gives, query by query, in any order. */
+const deferred = (list: readonly Suggestion[] = PEOPLE) => {
+  const pending: { query: string; signal: AbortSignal; resolve: () => void }[] = [];
+  const provider: DataProvider = {
+    search: (query: string, { signal }: SearchOptions) =>
+      new Promise<readonly Suggestion[]>(resolve => {
+        pending.push({ query, signal, resolve: () => resolve(matching(list, query)) });
+      }),
+  };
+  const answer = (query: string) => {
+    const index = pending.findIndex(entry => entry.query === query);
+    if (index < 0) throw new Error(`no search of "${query}"`);
+    pending.splice(index, 1)[0].resolve();
+  };
+  return { provider, pending, answer };
+};
 
 const editorOf = async (value = 'Hi', attributes = ''): Promise<Editor> => {
   const editor = await mount<Editor>(`<km-editor type="markdown" ${attributes}></km-editor>`);
@@ -43,22 +64,31 @@ const editorOf = async (value = 'Hi', attributes = ''): Promise<Editor> => {
   return editor;
 };
 
+const mentions = (provider: DataProvider = people(), more = {}) => createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider, ...more }] });
+
 const consoleErrors = () => {
   const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   onTestFinished(() => spy.mockRestore());
   return () => spy.mock.calls.map(call => String(call[0]));
 };
 
+const undo = () => userEvent.keyboard('{Control>}z{/Control}');
+const redo = () => userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+
 describe('createAutocomplete: a mention', () => {
   it('@lé shows the list; the arrows move in it; Enter inserts the entity, in the Markdown value', async () => {
     const editor = await editorOf();
-    editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: people() }] })];
+    editor.plugins = [mentions()];
     await userEvent.keyboard(' @lé');
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']);
     expect(activeLabel(editor)).toBe('Léa Martin');
+    // What matches the query is marked, accents aside.
     expect(listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent).toBe('Lé');
     expect(editor.querySelector('.km-autocomplete-query')?.textContent).toBe('@lé');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(activeLabel(editor)).toBe('Léon Durand');
+    // The arrows stop at the ends.
     await userEvent.keyboard('{ArrowDown}');
     expect(activeLabel(editor)).toBe('Léon Durand');
     await userEvent.keyboard('{ArrowUp}{Enter}');
@@ -66,26 +96,567 @@ describe('createAutocomplete: a mention', () => {
     expect(content(editor).textContent).toBe('Hi @Léa Martin ');
     expect(listOf(editor)?.open).toBe(false);
     expect(editor.querySelector('.km-autocomplete-query')).toBeNull();
+    expect(await editor.getEntities()).toEqual([{ kind: 'user', id: '42', label: '@Léa Martin' }]);
+    // The caret is after the space: typing goes on.
     await userEvent.keyboard('x');
     expect(editor.value).toBe('Hi [@Léa Martin](km:user/42) x');
+  });
+
+  it('opens at the start of a word only, follows the query, and closes when it is no query any more', async () => {
+    const editor = await editorOf('mail lea');
+    editor.plugins = [mentions()];
+    await userEvent.keyboard('@');
+    expect(listOf(editor)?.open ?? false).toBe(false);
+    await userEvent.keyboard(' @');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand', 'Paul Roux']);
+    await userEvent.keyboard('p');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Paul Roux']));
+    // A space ends a query without spaces; Backspace brings it back.
+    await userEvent.keyboard(' ');
+    expect(listOf(editor)?.open).toBe(false);
+    await userEvent.keyboard('{Backspace}');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    // No suggestion: no list, and Enter is a new paragraph.
+    await userEvent.keyboard('zz');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(false));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('mail lea@ @pzz');
+  });
+
+  it('a click or a tap chooses, and the focus stays in the text', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.click(optionsOf(editor)[1]);
+    expect(editor.value).toBe('Hi [@Léon Durand](km:user/7)');
+    expect(document.activeElement).toBe(content(editor));
+    await userEvent.keyboard('!');
+    expect(editor.value).toBe('Hi [@Léon Durand](km:user/7) !');
+  });
+
+  it('Escape closes it and keeps the text; it stays closed until the query changes', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Escape}');
+    expect(listOf(editor)?.open).toBe(false);
+    expect(editor.querySelector('.km-autocomplete-query')).toBeNull();
+    // The caret moves in the query: still closed.
+    await userEvent.keyboard('{ArrowLeft}{ArrowRight}');
+    expect(listOf(editor)?.open).toBe(false);
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Escape}{Enter}x');
+    expect(editor.value).toBe('Hi @lé\n\nx');
+  });
+
+  it('Tab chooses too, unless the trigger says no', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @pa');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Tab}');
+    expect(editor.value).toBe('Hi [@Paul Roux](km:user/9)');
+    editor.plugins = [mentions(people(), { tabChooses: false })];
+    await userEvent.keyboard('@pa');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi [@Paul Roux](km:user/9) [@Paul Roux](km:user/9)');
+  });
+
+  it('adds a space after the choice, but before a space or a punctuation mark', async () => {
+    const editor = await editorOf('a b');
+    editor.plugins = [mentions()];
+    await editor.setFocus({ at: 'start' });
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}@pa');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('a [@Paul Roux](km:user/9) b');
+    await editor.setValue('a b');
+    await editor.setFocus({ at: 'start' });
+    await userEvent.keyboard('{ArrowRight} @pa');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('a [@Paul Roux](km:user/9) b');
+    await editor.setValue('Hi .');
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('{ArrowLeft}@pa');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi [@Paul Roux](km:user/9).');
+  });
+
+  it('is one undo step: Undo gives back the query typed, closed; Redo the entity', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @lé');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi [@Léa Martin](km:user/42)');
+    await undo();
+    expect(editor.value).toBe('Hi @lé');
+    await nextFrame();
+    expect(listOf(editor)?.open).toBe(false);
+    await redo();
+    expect(editor.value).toBe('Hi [@Léa Martin](km:user/42)');
+    await undo();
+    await undo();
+    expect(editor.value).toBe('Hi');
+  });
+
+  it('tells kmInput as an edit of the user', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    const inputs: string[] = [];
+    editor.addEventListener('kmInput', () => inputs.push(editor.value));
+    await userEvent.keyboard(' @pa');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    inputs.length = 0;
+    await userEvent.keyboard('{Enter}');
+    expect(inputs).toEqual(['Hi [@Paul Roux](km:user/9)']);
+  });
+
+  it('opens neither in inline code nor in a code block', async () => {
+    const editor = await editorOf('```\nx\n```');
+    editor.plugins = [mentions()];
+    await editor.setFocus({ at: 'start' });
+    await userEvent.keyboard(' @l');
+    await nextFrame();
+    expect(isOpen(editor)).toBe(false);
+    await editor.setValue('a `b` c');
+    await editor.setFocus({ at: 'start' });
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight} @l');
+    await nextFrame();
+    expect(editor.value).toBe('a `b @l` c');
+    expect(isOpen(editor)).toBe(false);
+  });
+});
+
+describe('createAutocomplete: accessibility', () => {
+  it('makes the text a combobox that points to the list and its active option while it is open, and gives its role back', async () => {
+    const editor = await editorOf('', 'label="Message"');
+    const text = content(editor);
+    expect(text.getAttribute('role')).toBe('textbox');
+    expect(text.getAttribute('aria-multiline')).toBe('true');
+    editor.plugins = [mentions()];
+    await userEvent.keyboard('@l');
+    await vi.waitFor(() => expect(text.getAttribute('aria-activedescendant')).toBeTruthy());
+    expect(text.getAttribute('role')).toBe('combobox');
+    expect(text.getAttribute('aria-expanded')).toBe('true');
+    expect(text.getAttribute('aria-autocomplete')).toBe('list');
+    expect(text.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(text.hasAttribute('aria-multiline')).toBe(false);
+    const listbox = document.getElementById(text.getAttribute('aria-controls') as string);
+    expect(listbox?.getAttribute('role')).toBe('listbox');
+    expect(listOf(editor)?.contains(listbox as Node)).toBe(true);
+    const active = () => document.getElementById(text.getAttribute('aria-activedescendant') as string);
+    expect(active()?.getAttribute('role')).toBe('option');
+    expect(active()?.getAttribute('aria-selected')).toBe('true');
+    expect(active()?.textContent).toContain('Léa Martin');
+    await userEvent.keyboard('{ArrowDown}');
+    await vi.waitFor(() => expect(active()?.textContent).toContain('Léon Durand'));
+    if (hasAccessibilityTree) {
+      const node = await accessibleNode('.km-editor__content');
+      expect(node?.role).toBe('combobox');
+      expect(node?.name).toBe('Message');
+      expect(node?.properties.expanded).toBe(true);
+    }
+    await userEvent.keyboard('{Escape}');
+    expect(text.getAttribute('role')).toBe('textbox');
+    expect(text.getAttribute('aria-multiline')).toBe('true');
+    for (const name of ['aria-expanded', 'aria-controls', 'aria-activedescendant', 'aria-autocomplete', 'aria-haspopup']) expect(text.hasAttribute(name), name).toBe(false);
+  });
+
+  it('takes its texts from the labels of the editor', async () => {
+    const editor = await editorOf();
+    editor.labels = { autocompleteList: 'Personnes', autocompleteCount: '{count} personnes', autocompleteCountOne: '{count} personne' };
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await vi.waitFor(() => expect(listOf(editor)?.querySelector('[role="listbox"]')?.getAttribute('aria-label')).toBe('Personnes'));
+    await vi.waitFor(() => expect(listOf(editor)?.querySelector('.ds-suggestions__status')?.textContent).toBe('2 personnes'), { timeout: 3000 });
   });
 });
 
 describe('createAutocomplete: providers', () => {
-  it('a provider that throws empties the list, is told once on the console, and the editor goes on', async () => {
+  it('waits for a late answer: says it is loading after a while, drops an answer out of order, aborts what is of no use', async () => {
+    const { provider, pending, answer } = deferred();
+    const editor = await editorOf();
+    editor.plugins = [mentions(provider, { debounce: 0 })];
+    await userEvent.keyboard(' @l');
+    // `@` alone asked for everything; `l` aborted that request.
+    expect(pending.map(entry => [entry.query, entry.signal.aborted])).toEqual([
+      ['', true],
+      ['l', false],
+    ]);
+    await vi.waitFor(() => expect(messageOf(editor)).toBe('Loading…'), { timeout: 3000 });
+    await userEvent.keyboard('é');
+    expect(pending.map(entry => [entry.query, entry.signal.aborted])).toEqual([
+      ['', true],
+      ['l', true],
+      ['lé', false],
+    ]);
+    // The answers of the requests aborted, when they come, are dropped.
+    answer('lé');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']));
+    answer('l');
+    await nextFrame();
+    expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']);
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi [@Léa Martin](km:user/42)');
+  });
+
+  it('asks an asynchronous provider at once when the list opens, then once the user pauses, and keeps its answers', async () => {
+    const { provider, pending, answer } = deferred();
+    const editor = await editorOf();
+    editor.plugins = [mentions(provider, { debounce: 200 })];
+    await userEvent.keyboard(' @');
+    expect(pending.map(entry => entry.query)).toEqual(['']);
+    answer('');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('lé');
+    expect(pending.map(entry => entry.query)).toEqual([]);
+    await vi.waitFor(() => expect(pending.map(entry => entry.query)).toEqual(['lé']));
+    answer('lé');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']));
+    // Back to the first query: answered from the cache, without asking.
+    await userEvent.keyboard('{Backspace}{Backspace}');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand', 'Paul Roux']));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(pending.filter(entry => entry.query === '')).toEqual([]);
+  });
+
+  it('shows "No suggestions" for an empty answer with showEmpty, and nothing without', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions(people(), { showEmpty: true })];
+    await userEvent.keyboard(' @zz');
+    await vi.waitFor(() => expect(messageOf(editor)).toBe('No suggestions'));
+    expect(content(editor).getAttribute('aria-expanded')).toBe('true');
+    expect(content(editor).hasAttribute('aria-activedescendant')).toBe(false);
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi @zz');
+  });
+
+  it('a provider that throws or rejects empties the list, is told once on the console, and the editor goes on', async () => {
     const errors = consoleErrors();
     const editor = await editorOf();
+    let calls = 0;
     const failing: DataProvider = {
       search: () => {
-        throw new Error('down');
+        calls++;
+        if (calls % 2) throw new Error('down');
+        return Promise.reject(new Error('still down'));
       },
     };
-    editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: failing }] })];
+    editor.plugins = [mentions(failing, { debounce: 0 })];
     await userEvent.keyboard(' @l');
     await userEvent.keyboard('é');
+    await nextFrame();
+    // `@`, `@l`, `@lé`.
+    expect(calls).toBe(3);
     expect(isOpen(editor)).toBe(false);
     expect(errors().filter(message => message.includes('autocompletion'))).toHaveLength(1);
     await userEvent.keyboard('{Enter}x');
     expect(editor.value).toBe('Hi @lé\n\nx');
+  });
+
+  it('leaves out the suggestions that cannot make an entity, and shows text as text', async () => {
+    const editor = await editorOf();
+    const answers = [
+      { id: '', label: 'No id' },
+      { id: '1', label: 'x'.repeat(300) },
+      { id: '2', label: '<b>Bold</b>\nwrapped' },
+      { id: '2', label: 'Again' },
+      { id: 3, label: 'A number' },
+      null,
+    ] as unknown as Suggestion[];
+    editor.plugins = [mentions({ search: () => answers })];
+    await userEvent.keyboard(' @');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    expect(labelsOf(editor)).toEqual(['<b>Bold</b> wrapped', 'A number']);
+    expect(listOf(editor)?.querySelector('b')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(await editor.getEntities()).toEqual([{ kind: 'user', id: '2', label: '@<b>Bold</b> wrapped' }]);
+  });
+});
+
+describe('createAutocomplete: triggers', () => {
+  const TAGS: Suggestion[] = [
+    { id: 'design', label: 'design' },
+    { id: 'dev', label: 'dev' },
+  ];
+  const PAGES: Suggestion[] = [
+    { id: 'p1', label: 'Projet Alpha' },
+    { id: 'p2', label: 'Projet Beta' },
+  ];
+
+  it('two triggers in one plugin: a mention and a tag inserted as text', async () => {
+    const editor = await editorOf();
+    editor.plugins = [
+      createAutocomplete({
+        triggers: [
+          { trigger: '@', kind: 'user', provider: people() },
+          { trigger: '#', insert: 'text', provider: people(TAGS) },
+        ],
+      }),
+    ];
+    await userEvent.keyboard(' #de');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['design', 'dev']));
+    await userEvent.keyboard('{ArrowDown}{Enter}@pa');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Paul Roux']));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi #dev [@Paul Roux](km:user/9)');
+  });
+
+  it('a pair: [[ opens it with spaces in the query, and a choice replaces the closing after the caret', async () => {
+    const editor = await editorOf();
+    editor.plugins = [createAutocomplete({ triggers: [{ trigger: '[[', close: ']]', kind: 'page', provider: people(PAGES) }] })];
+    // `[[` types one `[`.
+    await userEvent.keyboard(' [[[[projet b');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Projet Beta']));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi [Projet Beta](km:page/p2)');
+    await editor.setValue('See ]].');
+    await editor.setFocus({ at: 'start' });
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}[[[[al');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Projet Alpha']));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('See [Projet Alpha](km:page/p1).');
+  });
+
+  it('a pattern: its group is the query', async () => {
+    const editor = await editorOf();
+    const emoji = [
+      { id: 'smile', label: '😄 smile' },
+      { id: 'smirk', label: '😏 smirk' },
+    ];
+    editor.plugins = [
+      createAutocomplete({
+        triggers: [{ pattern: new RegExp('(?<!\\S):(?<query>[a-z]+)$'), insert: suggestion => suggestion.label.split(' ')[0], minLength: 2, provider: people(emoji) }],
+      }),
+    ];
+    await userEvent.keyboard(' :s');
+    await nextFrame();
+    expect(isOpen(editor)).toBe(false);
+    await userEvent.keyboard('mil');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['😄 smile']));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Hi 😄');
+  });
+
+  it('a block: the whole text of a heading before the caret is the query; the choice adds no space', async () => {
+    const editor = await editorOf('');
+    const names = [
+      { id: 'jo', label: 'JONATHAN' },
+      { id: 'ma', label: 'MARIE' },
+    ];
+    editor.plugins = [createAutocomplete({ triggers: [{ block: 'heading', insert: 'text', provider: people(names) }] })];
+    await userEvent.keyboard('Jo');
+    await nextFrame();
+    expect(isOpen(editor)).toBe(false);
+    await userEvent.keyboard('{Enter}# m');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['MARIE']));
+    await userEvent.keyboard('{Enter}');
+    expect(editor.value).toBe('Jo\n\n# MARIE');
+    // What the choice left is no new opening.
+    await nextFrame();
+    expect(listOf(editor)?.open).toBe(false);
+    await userEvent.keyboard('{Enter}x');
+    expect(editor.value).toBe('Jo\n\n# MARIE\n\nx');
+  });
+
+  it('refuses options it cannot run, when it is created', () => {
+    const provider = people();
+    expect(() => createAutocomplete({ triggers: [] })).toThrow(TypeError);
+    expect(() => createAutocomplete({ triggers: [{ trigger: '@', provider }] })).toThrow(/kind/);
+    expect(() => createAutocomplete({ triggers: [{ trigger: '@', block: 'heading', kind: 'user', provider }] })).toThrow(/exactly one/);
+    expect(() => createAutocomplete({ triggers: [{ trigger: 'a b', kind: 'user', provider }] })).toThrow(/without spaces/);
+    expect(() => createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider, maxLength: 1000 }] })).toThrow(/maxLength/);
+  });
+});
+
+describe('createAutocomplete: its life', () => {
+  it('closes when the editor becomes read-only, and when it loses the focus', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    editor.readonly = true;
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+    expect(content(editor).getAttribute('role')).toBe('textbox');
+    editor.readonly = false;
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    content(editor).blur();
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+  });
+
+  it('follows the caret in the query, and closes when it leaves it, or on a selection', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']));
+    // In the query still: the query is what is before the caret.
+    await userEvent.keyboard('{ArrowLeft}');
+    await vi.waitFor(() => expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand', 'Paul Roux']));
+    await userEvent.keyboard('{ArrowLeft}');
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await editor.exec('select-all');
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+  });
+
+  it('stops in the source view and when the plugins are taken away: no list, no attribute, no decoration left', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await editor.exec('toggle-source');
+    await vi.waitFor(() => expect(editor.mode).toBe('source'));
+    expect(listOf(editor)).toBeNull();
+    await editor.exec('toggle-source');
+    await vi.waitFor(() => expect(editor.mode).toBe('rich'));
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    editor.plugins = [];
+    expect(listOf(editor)).toBeNull();
+    expect(content(editor).getAttribute('role')).toBe('textbox');
+    expect(content(editor).hasAttribute('aria-controls')).toBe(false);
+    expect(editor.querySelector('.km-autocomplete-query')).toBeNull();
+    await userEvent.keyboard('{Enter}x');
+    expect(editor.value).toBe('Hi @lé\n\nx');
+  });
+
+  it('two editors with the same plugin share nothing', async () => {
+    document.body.innerHTML = '<km-editor type="markdown"></km-editor><km-editor type="markdown"></km-editor>';
+    const [one, two] = Array.from(document.querySelectorAll<Editor>('km-editor'));
+    await Promise.all([one.componentOnReady(), two.componentOnReady()]);
+    await vi.waitFor(() => expect(two.classList.contains('km-editor--markdown')).toBe(true));
+    const plugin = mentions();
+    one.plugins = [plugin];
+    two.plugins = [plugin];
+    await one.setFocus();
+    await userEvent.keyboard('@l');
+    await vi.waitFor(() => expect(isOpen(one)).toBe(true));
+    expect(listOf(two)).toBeNull();
+    const ids = optionsOf(one).map(option => option.id);
+    await two.setFocus();
+    await userEvent.keyboard('@l');
+    await vi.waitFor(() => expect(isOpen(two)).toBe(true));
+    expect(listOf(one)?.open).toBe(false);
+    expect(optionsOf(two).some(option => ids.includes(option.id))).toBe(false);
+    await userEvent.keyboard('{Enter}');
+    expect(two.value).toBe('[@Léa Martin](km:user/42)');
+    expect(one.value).toBe('@l');
+  });
+});
+
+describe('createAutocomplete: placement', () => {
+  it('goes under the start of the trigger, and stays above a bar docked at the bottom', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(listOf(editor)?.classList.contains('--placed')).toBe(true));
+    const query = (editor.querySelector('.km-autocomplete-query') as HTMLElement).getBoundingClientRect();
+    const list = (listOf(editor) as HTMLElement).getBoundingClientRect();
+    expect(list.top).toBeGreaterThanOrEqual(query.bottom - 1);
+    expect(Math.abs(list.left - query.left)).toBeLessThan(2);
+    // A docked bar takes the lower part of the screen: the list stays above it.
+    const bar = document.createElement('div');
+    bar.setAttribute('data-km-docked', '');
+    bar.style.cssText = `position: fixed; inset-inline: 0; bottom: 0; height: ${Math.round(window.innerHeight - query.bottom - 40)}px`;
+    document.body.append(bar);
+    onTestFinished(() => bar.remove());
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect((listOf(editor) as HTMLElement).getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top + 1));
+  });
+
+  it('on a phone, within the screen; from right to left too', async () => {
+    await page.viewport(360, 640);
+    onTestFinished(() => page.viewport(1280, 800));
+    const editor = await editorOf('', 'dir="rtl"');
+    editor.plugins = [mentions()];
+    await userEvent.keyboard('שלום @l');
+    await vi.waitFor(() => expect(listOf(editor)?.classList.contains('--placed')).toBe(true));
+    const list = listOf(editor) as HTMLElement;
+    expect(list.dir).toBe('rtl');
+    const rect = list.getBoundingClientRect();
+    expect(rect.left).toBeGreaterThanOrEqual(0);
+    expect(rect.right).toBeLessThanOrEqual(360);
+  });
+});
+
+describe('createAutocomplete: in a block of the block builder', () => {
+  const kind = 'mention-text';
+  const block = 'mention-block';
+  const setUp = () => {
+    registerTextType({ ...markdown, name: kind, plugins: [mentions()] } as TextType);
+    const registry = getBlockTypeRegistry();
+    if (!registry.has(block)) registry.register(defineBlockType({ name: block, label: 'Mention', text: { defaultType: kind, types: [kind] } }));
+  };
+  const value = (...lines: string[]) => lines.map(text => `<!-- km:${block} -->\n${text}\n<!-- /km:${block} -->`).join('\n');
+  const editorIn = (builder: HTMLKmBlockBuilderElement, index: number) => item(builder, index).querySelector('km-editor') as Editor;
+
+  it('Enter chooses (no new block), Escape closes (the caret stays), the arrows move in the list (not to another block)', async () => {
+    setUp();
+    const builder = await mountBuilder(value('Hi', 'Next'));
+    const editor = editorIn(builder, 0);
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{ArrowDown}');
+    expect(activeLabel(editor)).toBe('Léon Durand');
+    expect(document.activeElement).toBe(contentOf(item(builder, 0)));
+    await userEvent.keyboard('{ArrowUp}{Escape}');
+    expect(listOf(editor)?.open).toBe(false);
+    expect(document.activeElement).toBe(contentOf(item(builder, 0)));
+    await userEvent.keyboard('é');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
+    expect(texts(builder)).toEqual(['Hi @Léa Martin ', 'Next']);
+    expect(builder.value).toBe(value('Hi [@Léa Martin](km:user/42)', 'Next'));
+    // Closed, the keys are the builder's again: Enter splits the block.
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
+    expect(texts(builder)).toHaveLength(3);
+  });
+
+  it('the choice is one step of the history of the builder', async () => {
+    setUp();
+    const builder = await mountBuilder(value('Hi'));
+    const editor = editorIn(builder, 0);
+    expect(editor.getAttribute('data-km-history')).toBe('host');
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard(' @pa');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
+    expect(builder.value).toBe(value('Hi [@Paul Roux](km:user/9)'));
+    await undo();
+    await settle(builder);
+    expect(builder.value).toBe(value('Hi @pa'));
+    await redo();
+    await settle(builder);
+    expect(builder.value).toBe(value('Hi [@Paul Roux](km:user/9)'));
+  });
+
+  it('and the "/" menu do not fight: while the list is open, no "/" menu', async () => {
+    setUp();
+    const builder = await mountBuilder(value(''));
+    const editor = editorIn(builder, 0);
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('/');
+    await vi.waitFor(() => expect(builder.querySelector('.km-block-builder__slash')).not.toBeNull());
+    await userEvent.keyboard('{Backspace}@');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    expect(builder.querySelector('.km-block-builder__slash')).toBeNull();
   });
 });

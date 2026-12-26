@@ -113,6 +113,10 @@ const pairs: [string, string, number, string][] = [
   ['border', 'surface-alt', 3, 'border of the buttons of the dialog'],
   ['text', 'surface-alt', 4.5, 'text of the buttons of the dialog'],
   ['caret', 'surface', 3, 'caret'],
+  ['text', 'hover', 4.5, 'the active suggestion of an autocompletion'],
+  ['accent', 'hover', 3, 'focus ring of the active suggestion'],
+  ['text-muted', 'menu-background', 4.5, 'description of a suggestion'],
+  ['link', 'surface', 4.5, 'the query of an autocompletion'],
 ];
 
 describe('theme', () => {

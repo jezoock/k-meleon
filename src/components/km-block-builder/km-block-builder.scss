@@ -489,6 +489,7 @@ km-toolbar.km-block-builder__format {
 // of an editable combobox, in the look of the other menus of the builder. Its custom properties are those of the menus (its
 // theme gives each option a box, which the builder draws itself), and its look holds without the theme of dot-stash. The
 // builder places it (placeMenu()), not place(): it stays in the block, in the flow of the page.
+/* stylelint-disable custom-property-pattern -- the custom properties of ds-suggestions */
 .km-block-builder__slash {
   --ds-suggestions-background: var(--km-block-builder-menu-background, Canvas);
   --ds-suggestions-color: var(--km-block-builder-menu-color, CanvasText);
@@ -540,6 +541,8 @@ km-toolbar.km-block-builder__format {
     background: var(--ds-suggestions-mark-background);
   }
 }
+
+/* stylelint-enable custom-property-pattern */
 
 .km-block-builder__slash--above {
   inset-block: auto calc(100% - 0.25rem);

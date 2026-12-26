@@ -1,0 +1,118 @@
+@use './tokens' as *;
+
+// The autocompletion (`k-meleon/autocomplete`): its list, a `<ds-suggestions class="km-autocomplete">` in the overlay layer of the
+// editor, and the trigger with its query in the text while the list is open (`.km-autocomplete-query`). The structure of the
+// list is in the stylesheet of ds-suggestions (a column that scrolls, fixed next to the caret); this is its look, with the roles
+// of the editor (`--km-color-*`), light or dark, so that it fits the editor with k-meleon.css alone, without the theme of
+// dot-stash. With it, these rules win (a class over its element rules): override them with `.km-autocomplete { … }` after the
+// theme. The custom properties are those of ds-suggestions (dot-stash, components/core/suggestions/readme.md).
+
+/* stylelint-disable custom-property-pattern -- the custom properties of ds-suggestions */
+.km-autocomplete {
+  --ds-suggestions-max-height: 20rem;
+  --ds-suggestions-width: 20rem;
+  --ds-suggestions-gap: #{ds-spacing(1)};
+  --ds-suggestions-z-index: 1000;
+  --ds-suggestions-background: var(--km-color-menu-background);
+  --ds-suggestions-color: var(--km-color-text);
+  --ds-suggestions-border-color: var(--km-color-border);
+  --ds-suggestions-radius: #{ds-radius(sm)};
+  --ds-suggestions-shadow: 0 0.25rem 0.75rem var(--km-color-shadow);
+  --ds-suggestions-active-background: var(--km-color-hover);
+  --ds-suggestions-active-color: var(--km-color-text);
+  --ds-suggestions-description-color: var(--km-color-text-muted);
+  --ds-suggestions-mark-color: inherit;
+  --ds-suggestions-mark-background: transparent;
+  --ds-suggestions-image-size: #{ds-spacing(6)};
+
+  font-family: var(--km-editor-font-family, #{ds-font-family(text, paragraph)});
+  font-size: ds-font-size(text, paragraph);
+  line-height: 1.4;
+  color-scheme: var(--km-color-scheme);
+
+  // A list with nothing to show has no box.
+  &:not(.--blank) {
+    color: var(--ds-suggestions-color);
+    background-color: var(--ds-suggestions-background);
+    border: 1px solid var(--ds-suggestions-border-color);
+    border-radius: var(--ds-suggestions-radius);
+    box-shadow: var(--ds-suggestions-shadow);
+  }
+
+  &:not(.--empty) .ds-suggestions__list {
+    padding: ds-spacing(1) 0;
+  }
+
+  .ds-suggestions__option {
+    gap: ds-spacing(2);
+    padding: ds-spacing(2) ds-spacing(3);
+
+    // The active option, under the pointer too: the focus indicator inside it, as the focus stays in the text.
+    &.--active {
+      color: var(--ds-suggestions-active-color);
+      background-color: var(--ds-suggestions-active-background);
+      outline: #{ds-focus(width) ds-focus(style)} var(--km-color-accent);
+      outline-offset: calc(-1 * #{ds-focus(width)});
+
+      .ds-suggestions__description {
+        color: inherit;
+      }
+    }
+
+    &.--disabled {
+      opacity: 0.5;
+    }
+  }
+
+  .ds-suggestions__image {
+    background-color: var(--km-color-surface-alt);
+    border-radius: 50%;
+  }
+
+  .ds-suggestions__description {
+    font-size: ds-font-size(text, note);
+    color: var(--ds-suggestions-description-color);
+  }
+
+  // What matches the query, in the labels.
+  .ds-suggestions__mark {
+    font-weight: 700;
+    color: var(--ds-suggestions-mark-color);
+    background-color: var(--ds-suggestions-mark-background);
+  }
+
+  .ds-suggestions__message {
+    padding: ds-spacing(2) ds-spacing(3);
+    color: var(--ds-suggestions-description-color);
+  }
+
+  @media (forced-colors: active) {
+    &:not(.--blank) {
+      border-color: CanvasText;
+    }
+
+    .ds-suggestions__option.--active {
+      forced-color-adjust: none;
+      color: HighlightText;
+      background-color: Highlight;
+      outline-color: HighlightText;
+    }
+
+    .ds-suggestions__option.--disabled {
+      color: GrayText;
+      opacity: 1;
+    }
+  }
+}
+/* stylelint-enable custom-property-pattern */
+
+// The trigger and the query being typed: in the color of the entity it becomes, underlined.
+.km-editor__content .km-autocomplete-query {
+  color: var(--km-content-entity-color, var(--km-color-link));
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+
+  @media (forced-colors: active) {
+    color: LinkText;
+  }
+}
