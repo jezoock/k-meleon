@@ -5,11 +5,12 @@
 import type { Node, NodeType, Schema, Slice } from 'prosemirror-model';
 import { baseKeymap, chainCommands } from 'prosemirror-commands';
 import { undoInputRule } from 'prosemirror-inputrules';
-import { closeHistory, history, redo, undo } from 'prosemirror-history';
+import { closeHistory, history, isHistoryTransaction, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { AllSelection, EditorState, NodeSelection, Plugin, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
+import type { DirectEditorProps } from 'prosemirror-view';
 import type {
   CommandArgs,
   CommandId,
@@ -20,6 +21,7 @@ import type {
   EditorContext,
   EditorMode,
   EditorPlugin,
+  EditorInput,
   EditorUpdate,
   KeyBindings,
   KmDocument,
@@ -150,6 +152,8 @@ export interface EditorEngineOptions {
   checkboxLabel?(): string;
   /** The plugins of the host, before those of the type (`setPlugins()`). */
   plugins?: readonly EditorPlugin[];
+  /** Called when the attributes the plugins set on the editable element changed (`pluginExpanded` may have). */
+  onPluginAttributes?(): void;
 }
 
 /** A collapsed or ranged selection as two positions of the document. */
@@ -241,7 +245,18 @@ const marksAt = (state: QueryState): string[] => (state.storedMarks ?? state.sel
 /** The selection of a state, and the marks and the block at the caret. */
 const selectionOf = (state: QueryState): SelectionInfo => {
   const { anchor, head, from, to, empty, $head } = state.selection;
-  return { anchor, head, from, to, empty, marks: marksAt(state), block: { type: $head.parent.type.name, attrs: { ...$head.parent.attrs } as SelectionInfo['block']['attrs'] } };
+  // Inline code: a mark of the schema's `code` kind (`excludes: 'all'`), on the text before the head or typed there.
+  const code = !!$head.parent.type.spec.code || (state.storedMarks ?? $head.marks()).some(mark => !!mark.type.spec.code);
+  return {
+    anchor,
+    head,
+    from,
+    to,
+    empty,
+    marks: marksAt(state),
+    block: { type: $head.parent.type.name, attrs: { ...$head.parent.attrs } as SelectionInfo['block']['attrs'] },
+    code,
+  };
 };
 
 /** The text of the textblock of the caret before it, at most `max` characters; an inline atom is U+FFFC (one position). */
@@ -314,6 +329,18 @@ const activePlugins = (host: readonly EditorPlugin[], type: TextType): PluginEnt
   return entries;
 };
 
+/**
+ * What made a transaction of the user, from what the view and the history say of it (`EditorUpdate.input`): a plugin tells
+ * typing from the rest by it (an autocompletion opens on typing only).
+ */
+const inputOf = (tr: Transaction): EditorInput | undefined => {
+  if (isHistoryTransaction(tr)) return 'history';
+  const event: unknown = tr.getMeta('uiEvent');
+  if (tr.getMeta('paste') || event === 'paste') return 'paste';
+  if (event === 'drop' || event === 'cut') return event;
+  return tr.getMeta('composition') !== undefined ? 'composition' : undefined;
+};
+
 export class EditorEngine {
   readonly textType: TextType;
   readonly schema: Schema;
@@ -357,6 +384,9 @@ export class EditorEngine {
   private stepChange = false;
   /** What the user can do: edit (default), or only read and select. */
   private editable = true;
+  /** How deep the view is in `setProps()` (`setViewProps()`), and whether the state changed meanwhile: it draws again then. */
+  private drawing = 0;
+  private redraw = false;
   /** The attributes of the editable element, besides its class. */
   private attributes: Readonly<Record<string, string>> = {};
   /** The text shown while the document is empty. */
@@ -389,6 +419,12 @@ export class EditorEngine {
       applyQuietly: tr => {
         this.state = this.state.apply(tr);
         this.view?.updateState(this.state);
+        // In a listener of an event the view caused while it drew (`setViewProps()`): drawn again once it is done.
+        if (this.drawing) this.redraw = true;
+      },
+      attributesChanged: () => {
+        this.setViewProps({ attributes: () => this.viewAttributes() });
+        options.onPluginAttributes?.();
       },
     });
     this.onChange = options.onChange;
@@ -900,19 +936,20 @@ export class EditorEngine {
     const { state, transactions } = previous.applyTransaction(tr);
     this.state = state;
     this.view?.updateState(this.state);
+    if (this.drawing) this.redraw = true;
     const changed = transactions.filter(transaction => transaction.docChanged);
     changed.forEach(transaction => this.mapTrackers(transaction));
     if (changed.length) this.stepChange = changed.some(isStep);
     if (changed.length) this.notify(this.state.doc, 'user', true);
     if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
-    this.update(previous, 'user');
+    this.update(previous, 'user', inputOf(tr));
   };
 
   /** Tells the active plugins of an update: the content or the selection changed since `previous`. */
-  private update(previous: EditorState, origin: EditorUpdate['origin']) {
+  private update(previous: EditorState, origin: EditorUpdate['origin'], input?: EditorInput) {
     const docChanged = !previous.doc.eq(this.state.doc);
     const selectionChanged = !previous.selection.eq(this.state.selection);
-    if (docChanged || selectionChanged) this.runtime.notify({ docChanged, selectionChanged, origin });
+    if (docChanged || selectionChanged) this.runtime.notify(input ? { docChanged, selectionChanged, origin, input } : { docChanged, selectionChanged, origin });
   }
 
   /**
@@ -1179,7 +1216,7 @@ export class EditorEngine {
       state: this.state,
       dispatchTransaction: this.dispatch,
       editable: () => this.editable,
-      attributes: () => ({ class: 'km-editor__content', ...this.attributes }),
+      attributes: () => this.viewAttributes(),
       nodeViews: this.schema.nodes.listItem?.spec.attrs?.checked
         ? { listItem: taskItemView({ label: () => this.checkboxLabel(), toggle: position => this.toggleCheckbox(position) }) }
         : {},
@@ -1272,14 +1309,63 @@ export class EditorEngine {
   setEditable(editable: boolean): void {
     if (this.editable === editable) return;
     this.editable = editable;
-    this.view?.setProps({ editable: () => this.editable });
+    this.setViewProps({ editable: () => this.editable });
     this.refreshCheckboxes();
+  }
+
+  /**
+   * Gives props to the view, then draws it again if the state changed while it drew: an element that stops being editable
+   * loses the focus while the view patches its attributes, and what `focusout` listeners apply then (a plugin that closes its
+   * list takes its decorations and attributes away) is drawn in a nested update, which the rest of the first one draws over.
+   */
+  private setViewProps(props: Partial<DirectEditorProps>): void {
+    const view = this.view;
+    if (!view) return;
+    const nested = this.drawing > 0;
+    this.drawing++;
+    try {
+      view.setProps(props);
+    } finally {
+      this.drawing--;
+    }
+    if (nested) this.redraw = true;
+    else if (this.redraw || view.state !== this.state) {
+      this.redraw = false;
+      view.updateState(this.state);
+    }
   }
 
   /** Sets the attributes of the editable element (ARIA, `tabindex`…), besides its class and `contenteditable`; the former ones go. */
   setAttributes(attributes: Readonly<Record<string, string>>): void {
     this.attributes = attributes;
-    this.view?.setProps({ attributes: () => ({ class: 'km-editor__content', ...this.attributes }) });
+    this.setViewProps({ attributes: () => this.viewAttributes() });
+  }
+
+  /**
+   * The attributes of the editable element: its class, the host's (`setAttributes()`), and over them those the plugins set (the
+   * combobox pattern of a suggestion list). A combobox is one line for assistive technologies: no `aria-multiline` while a plugin
+   * makes it one.
+   */
+  private viewAttributes(): Record<string, string> {
+    const attributes: Record<string, string> = { class: 'km-editor__content', ...this.attributes, ...this.runtime.attributes() };
+    if (attributes.role !== this.attributes.role) delete attributes['aria-multiline'];
+    return attributes;
+  }
+
+  /**
+   * A key down in the editable element, from a host that hears keys before the view (the block builder, in the capture phase): the
+   * key handlers of the plugins (`onKey()`) as for a key the view hears, once what was typed before it is read. `true` when one
+   * took it: the host stops the key then, so that neither its own keys nor the view's run.
+   */
+  pluginKey(event: KeyboardEvent): boolean {
+    if (!this.view || !this.runtime.hasKeys) return false;
+    this.flushSelection();
+    return this.runtime.handleKey(event);
+  }
+
+  /** Whether a plugin shows a list of the editable element now (it set `aria-expanded="true"` on it). */
+  get pluginExpanded(): boolean {
+    return this.runtime.expanded;
   }
 
   /** Sets the text shown while the document is empty (none: `undefined` or `''`). It is not part of the content. */

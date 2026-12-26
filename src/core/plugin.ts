@@ -3,7 +3,7 @@
 // them (`TextType.plugins`), and so does the host application (`<km-editor>.plugins`, before the type's). Experimental in
 // 0.5.0: the shape may change in a minor release (docs/adr/0006-plugins-and-entities.md, docs/guides/plugins.md).
 
-import type { CommandSpec, InputRule, KeyBindings, KeyChord } from './commands';
+import type { CommandSpec, EditOperation, InputRule, KeyBindings, KeyChord } from './commands';
 import type { EditorContext } from './context';
 import type { Position } from './document';
 
@@ -46,7 +46,30 @@ export interface EditorUpdate {
   selectionChanged: boolean;
   /** Whether the change came from the user (typing, pasting, a command) or from code (`value`, `setDocument()`). */
   origin: 'user' | 'api';
+  /**
+   * What made a change of the user, where the editor knows it: `paste`, `drop`, `cut`, `history` (undo, redo) or
+   * `composition` (an input method, a dead key). Left out for the rest: typing, deleting, a command, an edit of a plugin.
+   */
+  input?: EditorInput;
 }
+
+/** What made a change of the user (`EditorUpdate.input`). @experimental */
+export type EditorInput = 'paste' | 'drop' | 'cut' | 'history' | 'composition';
+
+/**
+ * The attributes a plugin may set on the editable element (`PluginContext.setAttributes()`): those of the editable combobox
+ * pattern of a suggestion list, which points the element to the list and to its active option while the focus stays in it.
+ * @experimental
+ */
+export type EditableAttribute = 'role' | 'aria-expanded' | 'aria-controls' | 'aria-activedescendant' | 'aria-autocomplete' | 'aria-haspopup' | 'aria-describedby';
+
+/**
+ * Values of attributes of the editable element, `null` (or left out) for none: `role` is `combobox` only, `aria-expanded`
+ * `true` or `false`, `aria-autocomplete` `list`, `inline`, `both` or `none`, `aria-haspopup` `listbox`, `menu`, `dialog`,
+ * `grid`, `tree`, `true` or `false`, and the others ids of elements, separated by spaces.
+ * @experimental
+ */
+export type EditableAttributes = Partial<Record<EditableAttribute, string | null>>;
 
 /**
  * The editor, for an active plugin. Its edits (`apply()`, `exec()`) are the user's: undoable, heard by `kmValueChange`, and in
@@ -61,7 +84,8 @@ export interface PluginContext extends EditorContext {
   /**
    * Handles a key before the key bindings: `handler` returns `true` when it handled it (the arrow keys of an open
    * suggestion list). They run only while the user can edit (not `readonly`, not `disabled`), those of the host's plugins
-   * first and, within a plugin, the ones added last first.
+   * first and, within a plugin, the ones added last first. In a block of `<km-block-builder>`, they run before the builder's
+   * keys of an editor too (Enter, Escape, the arrows across blocks), so that a handler that takes a key keeps it from the builder.
    */
   onKey(chord: KeyChord, handler: (event: KeyboardEvent) => boolean): Dispose;
   /**
@@ -76,6 +100,19 @@ export interface PluginContext extends EditorContext {
    * raised again over a dialog or a popover the page opens later, when what it holds changes or the content gets the focus.
    */
   mount(element: HTMLElement): Dispose;
+  /**
+   * Replaces the attributes this plugin sets on the editable element: ARIA attributes of the combobox pattern only (see
+   * `EditableAttribute`), over the editor's own (`role="combobox"` replaces `textbox`, and takes `aria-multiline` away while it
+   * is set). A name out of the list, or a value that is not allowed, is left out and reported on the console. An empty object
+   * gives the editor's own back, as the plugin stopping does. Where two plugins set the same attribute, the first one wins (the
+   * host's plugins first).
+   */
+  setAttributes(attributes: EditableAttributes): void;
+  /**
+   * Whether `apply(operations)` would apply now, changing nothing: what the schema of the text type takes at a place (an
+   * entity, where the type has none, does not apply).
+   */
+  canApply(operations: readonly EditOperation[]): boolean;
 }
 
 /**

@@ -1,10 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { mentionAutocomplete } from '../../test/fixtures/plugins/mention-autocomplete';
+import { createAutocomplete } from '../autocomplete';
 import { dataOnlyTextTypes, markdown, screenplay, textTypes } from '../../test/fixtures/text-types';
 import { checkTextType, placeholders } from '../../test/helpers/text-types';
 import { CORE_COMMAND_IDS } from './index';
 import type {
   CommandSpec,
+  CreateAutocomplete,
   EditorApi,
   EditorEventMap,
   EditorPlugin,
@@ -71,9 +72,9 @@ describe('the checker of the fixtures', () => {
 });
 
 describe('the plugin contract', () => {
-  it('fits a sketch of autocompletion', () => {
-    const plugin = mentionAutocomplete({ trigger: '@', kind: 'user', provider: { search: () => [{ id: '42', label: 'Léa' }] } });
-    expect(plugin.name).toBe('mention-autocomplete');
+  it('fits the autocompletion', () => {
+    const plugin = createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: { search: () => [{ id: '42', label: 'Léa' }] } }] });
+    expect(plugin.name).toBe('autocomplete');
     expect(typeof plugin.setup).toBe('function');
   });
 });
@@ -133,6 +134,7 @@ describe('the contract types', () => {
     expectTypeOf<EditorApi['getValue']>().returns.toEqualTypeOf<Promise<string>>();
     expectTypeOf<EditorApi['mode']>().toEqualTypeOf<'rich' | 'source'>();
     expectTypeOf<ReturnType<TextTypeRegistry['load']>>().toEqualTypeOf<Promise<TextType>>();
-    expectTypeOf(mentionAutocomplete).returns.toEqualTypeOf<EditorPlugin>();
+    expectTypeOf(createAutocomplete).returns.toEqualTypeOf<EditorPlugin>();
+    expectTypeOf(createAutocomplete).toExtend<CreateAutocomplete>();
   });
 });

@@ -52,6 +52,12 @@ import {
   setValueMissing,
 } from './form';
 import { PrintJob, renderPrint } from './print';
+import { PLUGIN_EXPANDED_EVENT } from './port';
+// ds-suggestions of dot-stash, the list of the autocompletion: a dependency of the editor in both builds (./suggestion-list.ts).
+// The collection is imported by its name, which Stencil takes away from the output once it knows its components: the import of
+// `dot-stash/components/ds-suggestions.js` would copy the component, with a runtime, into the chunk of the editor.
+import 'dot-stash';
+import './suggestion-list';
 import type { EditorPort } from './port';
 import { placePrompt, readPromptValues } from './prompt';
 import type { Box, Viewport } from './prompt';
@@ -421,6 +427,7 @@ export class KmEditor {
       checkboxLabel: () => this.labelText('taskCompleted', 'taskCompleted'),
       hostHistory: this.isHostHistory,
       plugins: this.pluginList(),
+      onPluginAttributes: this.pluginAttributesHandler,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onPrompt: request => this.showPrompt(request),
@@ -435,6 +442,19 @@ export class KmEditor {
         }),
     });
   }
+
+  /** Whether a plugin showed a list of the editable element, as told last (`PLUGIN_EXPANDED_EVENT`). */
+  private pluginExpanded = false;
+  /** The attributes a list of the host sets on the editable element (the "/" menu of the block builder: `setListAttributes()`). */
+  private hostList: Record<string, string> | undefined;
+
+  /** The plugins changed the attributes of the editable element: a component that holds the editor hears when one opens or closes a list. */
+  private pluginAttributesHandler = () => {
+    const expanded = !!this.richEngine?.pluginExpanded;
+    if (expanded === this.pluginExpanded) return;
+    this.pluginExpanded = expanded;
+    this.hostContainer.dispatchEvent(new CustomEvent(PLUGIN_EXPANDED_EVENT, { bubbles: true, detail: { expanded } }));
+  };
 
   /** A component that holds editors keeps their history (`data-km-history="host"`, the block builder). */
   private isHostHistory = () => this.hostContainer.getAttribute('data-km-history') === 'host';
@@ -1439,6 +1459,13 @@ export class KmEditor {
       split: () => (this.sourceEngine ? undefined : engine.splitContent()),
       paste: text => (this.sourceEngine ?? engine).pasteText(text),
       restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
+      // The plugins run in the rich view only.
+      pluginKey: event => !this.sourceEngine && engine.pluginKey(event),
+      pluginExpanded: () => !this.sourceEngine && engine.pluginExpanded,
+      setListAttributes: attributes => {
+        this.hostList = attributes && { ...attributes };
+        this.syncContent();
+      },
     };
   }
 
@@ -1597,6 +1624,11 @@ export class KmEditor {
     if (this.required && !isDisabled) attributes['aria-required'] = 'true';
     // Invalid but not shown yet: "false", as the browser would tell assistive technologies it is invalid from the start.
     if (isMissing) attributes['aria-invalid'] = this.isValidityShown ? 'true' : 'false';
+    // A list of the block builder around it (its "/" menu): the combobox pattern, under what the plugins set (the engine).
+    if (this.hostList && !this.isSource) {
+      if (this.hostList.role && this.hostList.role !== attributes.role) delete attributes['aria-multiline'];
+      Object.assign(attributes, this.hostList);
+    }
 
     const text = JSON.stringify(attributes);
     if (text !== this.contentAttributes) {

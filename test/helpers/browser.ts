@@ -9,6 +9,10 @@ declare module 'vitest/browser' {
     accessibleNode: (selector: string) => Promise<AccessibleNode | null>;
     /** The mouse of Playwright: moved to a point of the page of the tests (in its CSS pixels), pressed, released. */
     mouse: (action: 'move' | 'down' | 'up', x?: number, y?: number) => Promise<void>;
+    /** The media features of the page (forced colors, the color scheme), as Playwright emulates them; `null` gives the browser's back. */
+    emulateMedia: (media: { forcedColors?: 'active' | 'none' | null; colorScheme?: 'light' | 'dark' | null }) => Promise<void>;
+    /** An input method in the focused element (Chromium): the texts of `steps` composed in turn, then `commit` in their place. */
+    compose: (steps: string[], commit: string) => Promise<void>;
   }
 }
 
@@ -27,6 +31,15 @@ export const hasAccessibilityTree = server.browser === 'chromium';
  * `null` when the element is not in the tree.
  */
 export const accessibleNode = (selector: string) => commands.accessibleNode(selector);
+
+/** Whether the tests can emulate forced colors (a high contrast theme) and compose with an input method: Chromium only. */
+export const hasChromiumInput = server.browser === 'chromium';
+
+/** Composes text with an input method in the focused element (Chromium only: `hasChromiumInput`). */
+export const compose = (steps: string[], commit: string) => commands.compose(steps, commit);
+
+/** Emulates media features of the page: forced colors, the color scheme (`null` for the browser's). */
+export const emulateMedia = (media: { forcedColors?: 'active' | 'none' | null; colorScheme?: 'light' | 'dark' | null }) => commands.emulateMedia(media);
 
 /**
  * A `copy`, `cut` or `paste` event with a `DataTransfer`, as the browser dispatches it on a copy or a paste of the user. A test

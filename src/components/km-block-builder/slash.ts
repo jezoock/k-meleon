@@ -1,6 +1,7 @@
 // The "/" menu, without the DOM: what the text of a block says, the block types it offers, and those its filter keeps.
 
 import type { BlockModel, BlockTree } from '../../core/blocks';
+import { fold } from '../../core/fold';
 import { createFrom } from './across';
 import { indexTree } from './structure';
 import type { Offered } from './structure';
@@ -34,9 +35,6 @@ export const slashTypes = (model: BlockModel, tree: BlockTree, id: string, offer
     return model.apply(tree, { op: 'insert', parent, index: place.index + 1, block }).ok ? [{ type, replace: false }] : [];
   });
 };
-
-/** A text as the filter compares it: small letters, without accents. */
-const fold = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** The entries whose label or name holds the query, those where a word starts with it first. */
 export const filterSlash = <T extends { type: string; label: string }>(entries: readonly T[], query: string): T[] => {

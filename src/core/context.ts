@@ -20,6 +20,11 @@ export interface SelectionInfo {
   marks: readonly string[];
   /** The textblock of `head`. */
   block: { type: string; attrs: Attrs };
+  /**
+   * Whether `head` is in code: a raw textblock (a code block, the source view) or inline code (a mark that excludes the others).
+   * Text there is not prose: an autocompletion does not open in it.
+   */
+  code: boolean;
 }
 
 /** The editor, for a command, a behaviour or a plugin. */

@@ -14,6 +14,7 @@ Each record states one decision: its context, the decision, its consequences and
 | [0008](0008-block-builder.md)              | The block builder component: lists, focus and renderers             | Accepted                   |
 | [0009](0009-base-blocks.md)                | The base blocks and their static HTML                               | Accepted                   |
 | [0010](0010-custom-block-types.md)         | Block types written outside k-meleon                                | Accepted                   |
+| [0011](0011-autocomplete.md)               | Autocompletion: a plugin on ds-suggestions, its triggers and keys   | Accepted                   |
 
 ## The decisions of the roadmap
 

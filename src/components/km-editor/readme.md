@@ -137,8 +137,10 @@ The content, the value and the history do not change, and there is no inline sty
 
 `plugins` (a property, no attribute; experimental in 0.5.0) gives the editor the host's plugins, which come before those of its text type ([Editor plugins](../../../docs/guides/plugins.md)). A plugin runs in the rich view while the editor is in the page: its setup runs when the view shows, and what it registered is removed when the view goes (the editor leaves the page, the source view, a change of `type`, other plugins in `plugins`). The same plugin objects in the same order, in a new array or not, keep running; changes inside an array are not seen. A plugin without a name, with the name of one before it, or with data the editor cannot use (a chord that is none), is refused with a console error, and the others keep running; one that throws is reported and the editor goes on.
 
-- **Keys**: a plugin's key handlers run before every key binding, and not while the editor is `readonly` or `disabled`.
+- **Keys**: a plugin's key handlers run before every key binding, and not while the editor is `readonly` or `disabled`. In a block of `<km-block-builder>`, they run before the builder's keys too.
+- **Attributes**: a plugin may make the editable element a combobox while it shows a list of suggestions (`role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`…, an allow-list); the editor's own role and attributes come back when it stops.
 - **Edits**: what a plugin applies is the user's edit (an undo step, `kmInput`).
+- **Autocompletion**: `createAutocomplete()` of `k-meleon/autocomplete` is such a plugin ([Autocompletion](../../../docs/guides/autocomplete.md)). Its list is `<ds-suggestions>` of dot-stash, which the editor defines in both builds (it is a dependency of `km-editor`, below), styled by the theme (`.km-autocomplete`).
 - **The overlay layer**: `.km-editor__overlay`, inside the element, holds what plugins show next to the caret (a suggestion list). It is fixed over the viewport and, where the browser has popovers, in the top layer, raised again over a dialog or popover the page opens later; it lets the pointer through to the page, its children take it.
 - **Entities**: `getEntities()` lists the linked entities of the content (`{ kind, id, label }`, in the order of the text), which an autocompletion inserts; each type writes them in its syntax ([Markdown](../../../docs/types/markdown.md#linked-entities), [HTML](../../../docs/types/html.md#linked-entities)) or as their label.
 
@@ -174,7 +176,7 @@ Mod is Cmd on Apple platforms, Ctrl elsewhere. The text types add their own keys
 - **Disabled**: with the `disabled` attribute or property, or inside a disabled `<fieldset>` (the property stays as it is). A disabled editor shows `--disabled` (dimmed: `--km-editor-disabled-opacity`), cannot be edited nor focused, and loses the focus it had.
 - **Read-only**: `readonly` keeps the editor in the Tab order, its content selectable (mouse, Shift+arrows, Mod+A selects the content of the editor, not the page) and copyable; typing, pasting, cutting and the other edit keys do nothing. The `--readonly` class is on the element. The value can still be set from code. Code keeps its power over the content, as with a native read-only `textarea`, whose value a script can set: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.
 - **Placeholder**: `placeholder` is shown while the document is empty (a single empty block), by the stylesheet from a `data-placeholder` attribute of that block: it is not in the document nor in `value`, cannot be selected nor clicked, and is `aria-placeholder` of the editable element. The `--empty` class is on the element while it is empty. Style it with `--km-editor-placeholder-color`.
-- **Events**: `kmChange` once when the editable element loses focus with a value different from the one it had when it got focus (a change undone does not count), before `kmBlur`; a change from code that does not emit (`value`, `setValue()`, a form reset) during the focus becomes the value the focus is compared with, so it gives none; an editor removed from the document while it has the focus does not make up a `kmChange` (the event comes only if the browser fires the focus events of a removed element, as Chromium does), and its focus session is over; none for a change from code, unless `emit: true` (then `kmChange` follows `kmInput`, at once if the editor has not the focus, else when it loses it). `kmFocus` and `kmBlur` for the editable element (they bubble, unlike `focus` and `blur`). `kmSelectionChange`: `detail.selection` has `anchor`, `head`, `from`, `to`, `empty`, the names of the active `marks` and the `block` of the caret; the selection moves with typing too, and a change from code does not emit it.
+- **Events**: `kmChange` once when the editable element loses focus with a value different from the one it had when it got focus (a change undone does not count), before `kmBlur`; a change from code that does not emit (`value`, `setValue()`, a form reset) during the focus becomes the value the focus is compared with, so it gives none; an editor removed from the document while it has the focus does not make up a `kmChange` (the event comes only if the browser fires the focus events of a removed element, as Chromium does), and its focus session is over; none for a change from code, unless `emit: true` (then `kmChange` follows `kmInput`, at once if the editor has not the focus, else when it loses it). `kmFocus` and `kmBlur` for the editable element (they bubble, unlike `focus` and `blur`). `kmSelectionChange`: `detail.selection` has `anchor`, `head`, `from`, `to`, `empty`, the names of the active `marks`, the `block` of the caret and whether it is in `code` (a code block, inline code); the selection moves with typing too, and a change from code does not emit it.
 - **Focus**: `setFocus()` and `focus()` on the element put the focus in the editable element (`setFocus({ at: 'end' })` also moves the caret); a click on a `<label>` of the editor does the same, and so does a click on the padding of the element.
 
 ## Accessibility
@@ -589,11 +591,14 @@ Type: `Promise<boolean>`
 ### Depends on
 
 - [km-toolbar](../km-toolbar)
+- ds-suggestions
 
 ### Graph
 ```mermaid
 graph TD;
   km-editor --> km-toolbar
+  km-editor --> ds-suggestions
+  ds-suggestions --> ds-icon
   km-block-builder --> km-editor
   style km-editor fill:#f9f,stroke:#333,stroke-width:4px
 ```

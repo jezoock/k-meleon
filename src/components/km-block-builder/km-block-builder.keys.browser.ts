@@ -1,6 +1,6 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { nextFrame } from '../../../test/helpers/browser';
+import { emulateMedia, hasChromiumInput, nextFrame } from '../../../test/helpers/browser';
 import { contentOf, focused, item, itemsOf, mountBuilder, p, registerFixtureBlockTypes, rootList, settle, status, texts } from '../../../test/helpers/block-builder';
 import type { Builder } from '../../../test/helpers/block-builder';
 import { fr } from '../../labels/fr';
@@ -21,6 +21,16 @@ const put = async (builder: Builder, element: Element, at: 'start' | 'end') => {
 const values = (builder: Builder) => itemsOf(rootList(builder)).map(element => editorOf(element)?.value ?? element.dataset.type);
 const focusedBlock = (builder: Builder) => itemsOf(rootList(builder)).findIndex(element => element.contains(focused()));
 const text = (value: string, textType: string) => `<!-- km:paragraph {"textType":"${textType}"} -->\n${value}\n<!-- /km:paragraph -->`;
+
+/** The color a system color (`CanvasText`, `HighlightText`) is in the page now. */
+const systemColor = (name: string) => {
+  const probe = Object.assign(document.createElement('span'), { textContent: 'x' });
+  probe.style.color = name;
+  document.body.append(probe);
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+};
 
 describe('km-block-builder: Enter', () => {
   it.each(['plain', 'markdown', 'html'])('at the end of a %s block, makes a paragraph of that type after it and goes there', async textType => {
@@ -125,7 +135,9 @@ describe('km-block-builder: Backspace', () => {
   });
 });
 
-const menu = (builder: Builder) => builder.querySelector<HTMLElement>('.km-block-builder__slash');
+// The "/" menu is ds-suggestions: its listbox is the list inside it, which tells the number of options in its own live region.
+const menu = (builder: Builder) => builder.querySelector<HTMLElement>('.km-block-builder__slash [role="listbox"]');
+const menuStatus = (builder: Builder) => builder.querySelector('.km-block-builder__slash .ds-suggestions__status')?.textContent ?? '';
 const options = (builder: Builder) => Array.from(menu(builder)?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
 const active = (builder: Builder) => options(builder).find(option => option.getAttribute('aria-selected') === 'true')?.textContent;
 
@@ -148,7 +160,7 @@ describe('km-block-builder: the "/" menu', () => {
     expect(content.getAttribute('aria-expanded')).toBe('true');
     expect(content.getAttribute('aria-controls')).toBe(menu(builder)?.id);
     expect(content.getAttribute('aria-activedescendant')).toBe(options(builder)[0].id);
-    expect(status(builder)).toBe('8 blocks to add.');
+    await expect.poll(() => menuStatus(builder)).toBe('8 blocks to add.');
     expect(focused()).toBe(content);
     await typed(builder, '{ArrowDown}{ArrowDown}');
     expect(active(builder)).toBe('Separator');
@@ -175,6 +187,25 @@ describe('km-block-builder: the "/" menu', () => {
     expect(itemsOf(rootList(builder)).map(element => element.dataset.type)).toEqual(['paragraph', 'paragraph']);
     expect(texts(builder)).toEqual(['One', '/hea']);
     expect(focused()).toBe(contentOf(item(builder, 1)));
+  });
+
+  it.runIf(hasChromiumInput)('in forced colors, the letters that match the filter are in the color of their option, active or not (Chromium)', async () => {
+    await emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+    onTestFinished(() => emulateMedia({ forcedColors: null, colorScheme: null }));
+    // The styles of k-meleon alone: without the theme of dot-stash, which the tests load.
+    const dotStash = document.querySelector<HTMLLinkElement>('link[href*="dot-stash"]');
+    if (dotStash) dotStash.disabled = true;
+    onTestFinished(() => {
+      if (dotStash) dotStash.disabled = false;
+    });
+    const builder = await empty();
+    await typed(builder, '/par');
+    await expect.poll(() => options(builder).map(option => option.textContent)).toEqual(['Paragraph', 'Separator']);
+    for (const option of options(builder)) {
+      const mark = option.querySelector('.ds-suggestions__mark') as HTMLElement;
+      // CanvasText (white in a dark theme) on Canvas, HighlightText on Highlight in the active option.
+      expect(getComputedStyle(mark).color).toBe(systemColor(option.classList.contains('--active') ? 'HighlightText' : 'CanvasText'));
+    }
   });
 
   it('Tab and a click choose too; a block without text takes the focus itself', async () => {

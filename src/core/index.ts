@@ -17,7 +17,7 @@ export { ENTITY_KIND, ENTITY_SCHEME, MAX_ENTITY_ID_LENGTH, MAX_ENTITY_LABEL_LENG
 export type { Entity } from './entity';
 export { readEntities } from './read-entities';
 
-export type { AutocompleteTrigger, CreateAutocomplete, DataProvider, Suggestion } from './autocomplete';
+export type { AutocompleteInsert, AutocompleteMatch, AutocompleteOptions, AutocompleteTrigger, CreateAutocomplete, DataProvider, SearchOptions, Suggestion } from './autocomplete';
 export type {
   CommandArgs,
   CommandFn,
@@ -64,7 +64,7 @@ export type {
   TypeChangeDetail,
   ValueChangeDetail,
 } from './editor';
-export type { Decoration, Dispose, EditorPlugin, EditorUpdate, PluginContext, Rect } from './plugin';
+export type { Decoration, Dispose, EditableAttribute, EditableAttributes, EditorInput, EditorPlugin, EditorUpdate, PluginContext, Rect } from './plugin';
 export type { PaperSize, PrintContext, Printer, PrintLayout, PrintLine, PrintOptions, PrintPage, PrintRun } from './print';
 export type { RegisterTextType, TextTypeLoader, TextTypeRegistry } from './registry';
 export type { AtomSpec, AttrSpec, BlockSpec, LabelKey, MarkSpec, RenderSpec, TextTypeSchema } from './schema';

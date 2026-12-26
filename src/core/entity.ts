@@ -44,6 +44,15 @@ const KIND = new RegExp(`^${ENTITY_KIND}$`);
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 const LINE_END = /[\n\r\u2028\u2029]/;
+/**
+ * A control character (C0, DEL): HTML drops a NUL of a document where Markdown keeps `%00`, and none means anything in an id
+ * or a label, so an id holds none and a label is read without them.
+ */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001F\u007F]/;
+/** The control characters a label is read without: all but the line ends, which become spaces, and the tab, a space too. */
+// eslint-disable-next-line no-control-regex
+const LABEL_CONTROLS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 /** Why a value is not one of the attribute `name` of an entity, or `undefined` when it is. */
 export const entityAttrProblem = (name: string, value: unknown): string | undefined => {
@@ -53,10 +62,11 @@ export const entityAttrProblem = (name: string, value: unknown): string | undefi
       return KIND.test(value) ? undefined : 'must be a lowercase letter, then up to 31 lowercase letters, digits and "-"';
     case 'id':
       if (!value || value.length > MAX_ENTITY_ID_LENGTH) return `must have 1 to ${MAX_ENTITY_ID_LENGTH} characters`;
+      if (CONTROL.test(value)) return 'must hold no control character';
       return LONE_SURROGATE.test(value) ? 'must be well-formed text (no lone surrogate)' : undefined;
     case 'label':
       if (!value || value.length > MAX_ENTITY_LABEL_LENGTH) return `must have 1 to ${MAX_ENTITY_LABEL_LENGTH} characters`;
-      return LINE_END.test(value) || LONE_SURROGATE.test(value) ? 'must be one line of well-formed text' : undefined;
+      return LINE_END.test(value) || CONTROL.test(value) || LONE_SURROGATE.test(value) ? 'must be one line of well-formed text, without control characters' : undefined;
     default:
       return undefined;
   }
@@ -66,15 +76,18 @@ export const entityAttrProblem = (name: string, value: unknown): string | undefi
 const LINE_ENDS = /\r\n?|[\n\u2028\u2029]/;
 
 /**
- * The attributes of an entity as read: in a label, each line end and the white space around it become one space, and the label
- * is trimmed, so that a label wrapped by an HTML formatter or by prose wrapping (`[@Léa\nDupont](km:user/42)`) is the
- * label on one line. Other attributes, and attributes that are not strings, are left as they are.
+ * The attributes of an entity as read: in a label, each line end and the white space around it become one space, a tab a space,
+ * the other control characters are removed, and the label is trimmed, so that a label wrapped by an HTML formatter or by prose
+ * wrapping (`[@Léa\nDupont](km:user/42)`) is the label on one line, and the same in every text type. Other attributes, and
+ * attributes that are not strings, are left as they are.
  */
 export const normalizeEntity = <T extends Readonly<Record<string, unknown>>>(attrs: T): T => {
   const label = attrs.label;
   if (typeof label !== 'string') return attrs;
   // Line by line, as `trim()` is linear where a pattern of the spaces around a line end would backtrack over long runs of spaces.
   const normal = label
+    .replace(LABEL_CONTROLS, '')
+    .replace(/\t/g, ' ')
     .split(LINE_ENDS)
     .map(line => line.trim())
     .filter(Boolean)

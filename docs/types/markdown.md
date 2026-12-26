@@ -90,8 +90,8 @@ Ask [@Léa](km:user/42) about [#release](km:tag/0.5.0) and [Ann-Sophie](km:user/
 ```
 
 - **`kind`**: 1 to 32 characters, `a` to `z`, digits and `-`, starting with a letter (`user`, `jira-issue`).
-- **`id`**: 1 to 256 characters, percent-encoded: every character but `A-Za-z0-9-._~` is written as `%XX` of its UTF-8 bytes (`a/b c` is `a%2Fb%20c`). Reading decodes escapes in either case and also takes `!$'*+,;=:@` as they are; a malformed escape (`%zz`, or bytes that are not UTF-8) makes it no entity.
-- **`label`**: the text in the brackets, 1 to 256 characters on one line, as plain text: Markdown inside it is not read (`[**@Léa**](km:user/42)` has the label `**@Léa**`), backslash escapes and character references are. `[`, `]` and `\` are escaped on writing.
+- **`id`**: 1 to 256 characters, without control characters (`%00` to `%1F`, `%7F` make no entity), percent-encoded: every character but `A-Za-z0-9-._~` is written as `%XX` of its UTF-8 bytes (`a/b c` is `a%2Fb%20c`). Reading decodes escapes in either case and also takes `!$'*+,;=:@` as they are; a malformed escape (`%zz`, or bytes that are not UTF-8) makes it no entity.
+- **`label`**: the text in the brackets, 1 to 256 characters on one line, without control characters (they are removed, a tab is a space), as plain text: Markdown inside it is not read (`[**@Léa**](km:user/42)` has the label `**@Léa**`), backslash escapes and character references are. `[`, `]` and `\` are escaped on writing.
 - It is one piece: an arrow key selects it whole, then moves past it; Backspace deletes it whole; marks apply to it whole (`**[@Léa](km:user/42)**`). It is read before links, so `[@Léa](km:user/42)` is never a link.
 
 What does not fit (a kind in capitals, an empty or malformed id, an id or a label too long) is not an entity: it reads as a link to a URL that is not safe, that is its text without a link (`[@Léa](km:User/42)` is the text `@Léa`), and an id with a space makes it no link at all (the source stays as typed). A `km:` URL is never a link (`isSafeUrl()` refuses it), and `<km:user/42>` is text. A document given with an entity that does not fit is written with its label only.
