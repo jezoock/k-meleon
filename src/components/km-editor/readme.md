@@ -589,11 +589,14 @@ Type: `Promise<boolean>`
 ### Depends on
 
 - [km-toolbar](../km-toolbar)
+- ds-suggestions
 
 ### Graph
 ```mermaid
 graph TD;
   km-editor --> km-toolbar
+  km-editor --> ds-suggestions
+  ds-suggestions --> ds-icon
   km-block-builder --> km-editor
   style km-editor fill:#f9f,stroke:#333,stroke-width:4px
 ```

@@ -1,4 +1,4 @@
-// The French texts of the editor, of its toolbar and of the block builder (`k-meleon/labels/fr`): a label table the host gives to `labels`
+// The French texts of the editor, of its toolbar, of the autocompletion and of the block builder (`k-meleon/labels/fr`): a label table the host gives to `labels`
 // (`editor.labels = fr`). It covers the standard vocabulary, the editor's own messages and the built-in text types; a key that
 // is not here keeps its English text. An entry point of its own, so that an English application does not load it.
 //
@@ -16,6 +16,12 @@ export const fr = {
   ...blockNames,
   // The editor.
   valueMissing: 'Veuillez renseigner ce champ.',
+  // The list of the autocompletion (`k-meleon/autocomplete`).
+  autocompleteList: 'Suggestions',
+  autocompleteLoading: 'Chargement…',
+  autocompleteEmpty: 'Aucune suggestion',
+  autocompleteCountOne: '{count}\u00a0suggestion',
+  autocompleteCount: '{count}\u00a0suggestions',
   // The toolbar and the commands of every editor.
   toolbar: 'Mise en forme du texte',
   undo: 'Annuler',

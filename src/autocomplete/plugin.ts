@@ -1,0 +1,427 @@
+// `createAutocomplete()`: an `EditorPlugin` that suggests, while the user types a trigger (`@lé`), what to insert in its place
+// (an entity, `[@Léa](km:user/42)` in Markdown). It uses the public plugin contract only (src/core/plugin.ts): the text
+// before the caret (`textBefore()`), the updates, decorations for the query, key handlers, the overlay layer for the list,
+// the ARIA attributes of the combobox pattern on the editable element, and `apply()` for the choice: one undo step of its own,
+// in the history of the editor or of the block builder around it. The list is `<ds-suggestions>` of dot-stash, which the
+// editor defines in both builds (src/components/km-editor/suggestion-list.ts); docs/adr/0011-autocomplete.md.
+//
+// The list opens on typing only: an edit of the user at the caret (a character typed or deleted) that leaves a trigger with
+// its query before the caret. A move of the caret keeps it open while it stays in the query, and closes it when it leaves;
+// an edit that is no typing (undo, redo, a paste over the query, a change of the value) closes it. Escape closes it until the
+// query changes or the trigger is typed again.
+
+import type { AutocompleteMatch, AutocompleteOptions, Dispose, EditableAttributes, EditorPlugin, EditorUpdate, KmNode, PluginContext, Rect, Suggestion } from '../core';
+import { autocompleteLabels } from './labels';
+import { Search, type SearchState } from './search';
+import type { SuggestionOption } from './suggestions';
+import { compileTrigger, matchTrigger, type CompiledTrigger } from './triggers';
+
+const LIST_TAG = 'ds-suggestions';
+/** The class of the list, which the theme styles (scss/themes/default/_autocomplete.scss). */
+export const LIST_CLASS = 'km-autocomplete';
+/** The class of the trigger and its query in the text, while the list is open. */
+export const QUERY_CLASS = 'km-autocomplete-query';
+/** The keys an open list takes; the others stay with the editor (Home, End, the characters). */
+const LIST_KEYS = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Enter', 'Tab', 'Escape'] as const;
+/** What, right after a choice, needs no space before it: a space, or a punctuation mark. */
+const NO_SPACE_BEFORE = /^[\s\p{P}]/u;
+
+/** A trigger before the caret, in the positions of the document. */
+interface Found {
+  trigger: CompiledTrigger;
+  query: string;
+  from: number;
+  to: number;
+}
+
+/** The part of ds-suggestions the plugin uses (the global type of dot-stash, `HTMLDsSuggestionsElement`, without its JSX). */
+type SuggestionList = HTMLElement & {
+  options: unknown;
+  open: boolean;
+  loading: boolean;
+  showEmpty: boolean;
+  tabChooses: boolean;
+  label: string;
+  labels: unknown;
+  readonly listId?: string;
+  readonly handleKey?: (event: KeyboardEvent) => boolean;
+  first(): Promise<void>;
+  place(anchor: (() => Rect | null | undefined) | null, options?: { bottom?: () => number | undefined }): Promise<void>;
+  componentOnReady?(): Promise<unknown>;
+};
+
+/** The ids of the elements of each editor's list: unique in the page. */
+let lists = 0;
+
+/** The top of a bar docked at the bottom of the screen (`data-km-docked`: the toolbar, the bar of the block builder), above which the list stays. */
+const dockedTop = (document: Document): number | undefined => {
+  let top: number | undefined;
+  for (const bar of Array.from(document.querySelectorAll<HTMLElement>('[data-km-docked]'))) {
+    const rect = bar.getBoundingClientRect();
+    if (rect.height > 0 && (top === undefined || rect.top < top)) top = rect.top;
+  }
+  return top;
+};
+
+const sameMatch = (a: Found | undefined, b: Found | undefined): boolean => !!a && !!b && a.trigger === b.trigger && a.from === b.from;
+
+/**
+ * The autocompletion of one editor: started by the setup of the plugin, stopped by its disposer, which takes away everything
+ * it set up (the list, its listeners, a pending search, the attributes and decorations, which the editor also removes).
+ */
+class Autocompletion {
+  private readonly search: Search;
+  private readonly idPrefix = `km-autocomplete-${++lists}`;
+  /** How far back the triggers read. */
+  private readonly window: number;
+  private list: SuggestionList | undefined;
+  private unmount: Dispose | undefined;
+  /** The trigger the list is open for. */
+  private match: Found | undefined;
+  /** A trigger closed with Escape (or right after a choice): it stays closed while its query is the same. */
+  private dismissed: { trigger: CompiledTrigger; from: number; query: string } | undefined;
+  /** The text before the caret, and the caret, at the last update: what tells typing from another edit. */
+  private last: { text: string; head: number };
+  private options: readonly SuggestionOption[] = [];
+  private answered = false;
+  private activeId: string | null = null;
+  private readonly disposers: Dispose[] = [];
+  private stopped = false;
+  private reported = new Set<string>();
+
+  constructor(
+    private readonly context: PluginContext,
+    private readonly triggers: readonly CompiledTrigger[],
+  ) {
+    this.window = Math.max(...triggers.map(trigger => trigger.window));
+    this.search = new Search(this.idPrefix, state => this.searched(state));
+    this.last = this.textAtCaret();
+    this.disposers.push(context.onUpdate(update => this.updated(update)));
+    for (const key of LIST_KEYS) this.disposers.push(context.onKey(key, event => this.key(event)));
+    const host = context.host;
+    host.addEventListener('focusout', this.focusOut);
+    // `readonly` or `disabled` set while the list is open: the user cannot edit, nothing is suggested.
+    const observer = new MutationObserver(() => context.readOnly && this.close());
+    observer.observe(host, { attributes: true, attributeFilter: ['readonly', 'disabled'] });
+    this.disposers.push(() => {
+      host.removeEventListener('focusout', this.focusOut);
+      observer.disconnect();
+    });
+  }
+
+  readonly dispose = (): void => {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.search.cancel();
+    this.match = undefined;
+    for (const dispose of this.disposers.splice(0)) dispose();
+    if (this.list) {
+      this.list.removeEventListener('optionSelected', this.selected);
+      this.list.removeEventListener('activeChange', this.activeChanged);
+      this.list.removeEventListener('suggestionsDismiss', this.dismissedByList);
+      this.list.open = false;
+      void this.list.place?.(null);
+    }
+    this.unmount?.();
+    this.list = this.unmount = undefined;
+  };
+
+  //#region THE TEXT
+
+  private textAtCaret(): { text: string; head: number } {
+    return { text: this.context.textBefore(this.window), head: this.context.selection.head };
+  }
+
+  /** The trigger before the caret, if one matches there: the one that starts nearest to the caret, then the first. */
+  private find(text: string): Found | undefined {
+    const { selection, readOnly } = this.context;
+    if (!selection.empty || selection.code || readOnly) return undefined;
+    const atStart = text.length < this.window;
+    let best: Found | undefined;
+    for (const trigger of this.triggers) {
+      const own = text.length > trigger.window ? text.slice(text.length - trigger.window) : text;
+      const found = matchTrigger(trigger, own, selection.block.type, own.length === text.length ? atStart : false);
+      if (!found) continue;
+      const from = selection.head - (own.length - found.start);
+      if (!best || from > best.from) best = { trigger, query: found.query, from, to: selection.head };
+    }
+    return best;
+  }
+
+  /**
+   * Whether an edit is typing at the caret: the text before it is the one of the last update with characters added at its end,
+   * or taken from it, and nothing else changed. Both texts end at the caret, at most `window` characters long.
+   */
+  private isTyping(text: string, head: number): boolean {
+    const { text: before, head: was } = this.last;
+    const added = head - was;
+    if (added === 0) return text === before;
+    const [longer, shorter, count] = added > 0 ? [text, before, added] : [before, text, -added];
+    const kept = longer.length - count;
+    if (kept < 0) return false;
+    const length = Math.min(kept, shorter.length);
+    return longer.slice(kept - length, kept) === shorter.slice(shorter.length - length);
+  }
+
+  private updated(update: EditorUpdate): void {
+    if (this.stopped) return;
+    const current = this.textAtCaret();
+    const typing = update.docChanged && update.origin === 'user' && this.isTyping(current.text, current.head);
+    this.last = current;
+    const found = this.find(current.text);
+    if (!found) {
+      this.dismissed = undefined;
+      this.close();
+      return;
+    }
+    // Undo, redo, a paste over the query, a new value: not typing.
+    if (update.docChanged && !typing) return this.close();
+    // A move of the caret keeps the list open in the query it is in, and opens none.
+    if (!update.docChanged && !sameMatch(found, this.match)) return this.close();
+    if (!this.match && !update.docChanged) return;
+    const dismissed = this.dismissed;
+    if (dismissed && dismissed.trigger === found.trigger && dismissed.from === found.from && dismissed.query === found.query) return this.close();
+    this.dismissed = undefined;
+    this.show(found);
+  }
+
+  //#endregion
+
+  //#region THE LIST
+
+  /** Opens the list for a trigger, or follows its query. */
+  private show(found: Found): void {
+    const list = this.listFor();
+    if (!list) return;
+    const opening = !sameMatch(found, this.match);
+    const changed = opening || found.query !== this.match?.query;
+    this.match = found;
+    this.context.setDecorations([{ kind: 'inline', from: found.from, to: found.to, class: QUERY_CLASS }]);
+    if (opening) {
+      const { trigger } = found;
+      const labels = autocompleteLabels(this.context.host);
+      list.label = trigger.label ?? labels.autocompleteList;
+      list.labels = { loading: labels.autocompleteLoading, empty: labels.autocompleteEmpty, count: { one: labels.autocompleteCountOne, other: labels.autocompleteCount } };
+      list.tabChooses = trigger.tabChooses;
+      list.showEmpty = false;
+      list.loading = false;
+      list.dir = getComputedStyle(this.context.host).direction === 'rtl' ? 'rtl' : 'ltr';
+      this.options = list.options = [];
+      this.answered = false;
+      list.open = true;
+    }
+    if (changed) this.search.run(found.trigger, found.query, opening);
+    this.syncAttributes();
+  }
+
+  /** The answer of a provider, or its waiting. */
+  private searched(state: SearchState): void {
+    const list = this.list;
+    const match = this.match;
+    if (!list || !match || state.trigger !== match.trigger || state.query !== match.query) return;
+    if (state.options) {
+      this.options = list.options = state.options;
+      this.answered = true;
+      list.showEmpty = state.trigger.showEmpty;
+      list.loading = false;
+      // The best match first, again, whatever was active before.
+      if (state.options.length) void list.first();
+    } else list.loading = state.loading;
+    this.syncAttributes();
+  }
+
+  /** Closes the list (it stays in the overlay, closed, for the next time). */
+  private close(): void {
+    this.search.cancel();
+    if (!this.match) return;
+    this.match = undefined;
+    this.options = [];
+    this.activeId = null;
+    if (this.list) {
+      this.list.open = false;
+      this.list.loading = false;
+    }
+    this.context.setDecorations([]);
+    this.syncAttributes();
+  }
+
+  /** Escape: closed until the query changes, or the trigger is typed again. */
+  private dismiss(): void {
+    const match = this.match;
+    if (match) this.dismissed = { trigger: match.trigger, from: match.from, query: match.query };
+    this.close();
+  }
+
+  /** Whether the list shows something: options, or a text (loading, no result). */
+  private get shown(): boolean {
+    const list = this.list;
+    return !!this.match && !!list && (this.options.length > 0 || list.loading || (list.showEmpty && this.answered));
+  }
+
+  /** The combobox attributes of the editable element while the list shows something; the editor's own else. */
+  private syncAttributes(): void {
+    if (this.stopped) return;
+    const listId = this.list?.listId;
+    const attributes: EditableAttributes =
+      this.shown && listId
+        ? {
+            'role': 'combobox',
+            'aria-expanded': 'true',
+            'aria-autocomplete': 'list',
+            'aria-haspopup': 'listbox',
+            'aria-controls': listId,
+            'aria-activedescendant': this.options.length ? this.activeId : null,
+          }
+        : {};
+    this.context.setAttributes(attributes);
+  }
+
+  /** The list, created the first time one opens, in the overlay layer of the editor. */
+  private listFor(): SuggestionList | undefined {
+    if (this.list) return this.list;
+    const document = this.context.host.ownerDocument;
+    if (!document.defaultView?.customElements.get(LIST_TAG)) {
+      // The editor defines it (both builds): without it, an editor of another version, or a page that left it out.
+      this.reportOnce('undefined', `k-meleon: <${LIST_TAG}> is not defined: the autocompletion shows no list. Load <km-editor> (it defines it) before the plugin runs.`);
+      return undefined;
+    }
+    const list = document.createElement(LIST_TAG) as SuggestionList;
+    list.classList.add(LIST_CLASS);
+    list.addEventListener('optionSelected', this.selected);
+    list.addEventListener('activeChange', this.activeChanged);
+    list.addEventListener('suggestionsDismiss', this.dismissedByList);
+    this.list = list;
+    this.unmount = this.context.mount(list);
+    void list.place(() => this.anchor(), { bottom: () => dockedTop(document) });
+    // The id of the listbox is known once the list is loaded (the lazy build loads it at its first opening).
+    void list.componentOnReady?.().then(() => this.syncAttributes());
+    return list;
+  }
+
+  /** Where the list goes: under the start of the trigger (or above it, where there is more room). */
+  private anchor(): Rect | undefined {
+    return this.match && !this.stopped ? this.context.coordsAt(this.match.from) : undefined;
+  }
+
+  private readonly selected = (event: Event): void => {
+    event.stopPropagation();
+    const option = (event as CustomEvent<{ option: SuggestionOption }>).detail?.option;
+    if (option?.suggestion) this.choose(option);
+  };
+
+  private readonly activeChanged = (event: Event): void => {
+    event.stopPropagation();
+    this.activeId = (event as CustomEvent<{ id: string | null }>).detail?.id ?? null;
+    this.syncAttributes();
+  };
+
+  private readonly dismissedByList = (event: Event): void => {
+    event.stopPropagation();
+    this.dismiss();
+  };
+
+  /** The focus left the editor (not for the list: a press in it keeps the focus in the text). */
+  private readonly focusOut = (event: FocusEvent): void => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && (this.list?.contains(next) || this.context.host.contains(next))) {
+      // Within the editor: only the text keeps the list (a button of the toolbar does not).
+      if (!(next instanceof HTMLElement) || !next.isContentEditable) this.close();
+      return;
+    }
+    this.close();
+  };
+
+  //#endregion
+
+  //#region KEYS
+
+  /** A key of the list, while it shows something: the list takes it, or the editor has it. */
+  private key(event: KeyboardEvent): boolean {
+    const list = this.list;
+    if (!list || !this.shown) return false;
+    if (list.handleKey) return list.handleKey(event);
+    // Not loaded yet (the lazy build loads its code at the first opening): Enter (and Tab) choose the first option, Escape
+    // closes, the arrows wait; nothing reaches the editor, which would split the paragraph or move the caret.
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return false;
+    const first = this.options.find(option => !option.disabled);
+    if (event.key === 'Escape') this.dismiss();
+    else if (event.key === 'Enter' || (event.key === 'Tab' && list.tabChooses)) {
+      if (!first) return false;
+      this.choose(first);
+    } else if (event.key === 'Tab') return false;
+    event.preventDefault();
+    return true;
+  }
+
+  //#endregion
+
+  //#region CHOOSING
+
+  /** Inserts what a suggestion gives in place of the trigger and its query, as one undo step. */
+  private choose(option: SuggestionOption): void {
+    const match = this.match;
+    if (!match || option.disabled || this.stopped) return;
+    const { trigger } = match;
+    const suggestion: Suggestion = option.suggestion;
+    const context = this.context;
+    let to = match.to;
+    // The closing of a pair right after the caret is replaced too (`[[Pro|]]` → `[[Projet]]`, not `[[Projet]]]]`).
+    if (trigger.close && context.textBetween(to, to + trigger.close.length) === trigger.close) to += trigger.close.length;
+    const matched: AutocompleteMatch = { trigger: trigger.source, query: match.query, from: match.from, to };
+    let content: string | KmNode[] | undefined;
+    const text = trigger.keepTrigger ? `${trigger.open}${suggestion.label}${trigger.close}` : suggestion.label;
+    if (trigger.insert === 'entity') content = [{ type: 'entity', attrs: { kind: trigger.entityKind!, id: suggestion.id, label: text } }];
+    else if (trigger.insert === 'text') content = text;
+    else {
+      try {
+        const given = trigger.insert(suggestion, matched);
+        content = typeof given === 'string' ? given : Array.isArray(given) ? [...given] : undefined;
+      } catch (error) {
+        console.error('k-meleon: the insert() of an autocompletion threw; nothing was inserted.', error);
+      }
+    }
+    this.close();
+    if (content === undefined || content.length === 0) return;
+    // A space after it, unless one follows already, or a punctuation mark.
+    if (trigger.space && !NO_SPACE_BEFORE.test(context.textBetween(to, to + 1))) {
+      content = typeof content === 'string' ? `${content} ` : [...content, { type: 'text', text: ' ' }];
+    }
+    if (!context.apply([{ op: 'replace', from: match.from, to, content }])) {
+      this.reportOnce('insert', `k-meleon: the autocompletion could not insert its choice here (the text type "${context.textType}" may have no entity).`);
+      return;
+    }
+    // What the choice left before the caret may be a trigger again (a text inserted in a `block` trigger): it is not reopened.
+    const again = this.find(context.textBefore(this.window));
+    this.dismissed = again ? { trigger: again.trigger, from: again.from, query: again.query } : undefined;
+    this.last = this.textAtCaret();
+    try {
+      trigger.source.onChoose?.(suggestion, matched);
+    } catch (error) {
+      console.error('k-meleon: the onChoose() of an autocompletion threw.', error);
+    }
+  }
+
+  //#endregion
+
+  private reportOnce(key: string, message: string): void {
+    if (this.reported.has(key)) return;
+    this.reported.add(key);
+    console.error(message);
+  }
+}
+
+/**
+ * Creates the autocompletion plugin: give it to `<km-editor>.plugins` (or to `TextType.plugins`). Throws a `TypeError` for
+ * options it cannot run. Experimental in 0.5.0 (docs/guides/autocomplete.md).
+ */
+export const createAutocomplete = (options: AutocompleteOptions): EditorPlugin => {
+  if (!options || typeof options !== 'object') throw new TypeError('createAutocomplete(): options must be an object');
+  if (!Array.isArray(options.triggers) || options.triggers.length === 0) throw new TypeError('createAutocomplete(): options.triggers must be a list of triggers');
+  const name = options.name ?? 'autocomplete';
+  if (typeof name !== 'string' || !name) throw new TypeError('createAutocomplete(): options.name must be a non-empty string');
+  const triggers = options.triggers.map(compileTrigger);
+  return {
+    name,
+    setup: context => new Autocompletion(context, triggers).dispose,
+  };
+};

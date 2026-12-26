@@ -330,6 +330,7 @@ graph TD;
   km-block-builder --> ds-sortable
   ds-suggestions --> ds-icon
   km-editor --> km-toolbar
+  km-editor --> ds-suggestions
   style km-block-builder fill:#f9f,stroke:#333,stroke-width:4px
 ```
 

@@ -339,6 +339,8 @@ export class KmToolbar {
       host.parentNode?.insertBefore(spacer, host);
       this.spacer = spacer;
       host.classList.add('km-toolbar--docked');
+      // What floats next to the text of the editor (a suggestion list) stays above it.
+      host.setAttribute('data-km-docked', '');
       this.positionDock();
       visual?.addEventListener('resize', this.scheduleDock);
       visual?.addEventListener('scroll', this.scheduleDock);
@@ -349,6 +351,7 @@ export class KmToolbar {
       window.removeEventListener('resize', this.scheduleDock);
       cancelAnimationFrame(this.dockFrame);
       host.classList.remove('km-toolbar--docked');
+      host.removeAttribute('data-km-docked');
       host.style.removeProperty('left');
       host.style.removeProperty('top');
       host.style.removeProperty('width');

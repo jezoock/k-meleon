@@ -2,7 +2,6 @@ import { AttachInternals, Component, Element, Event, EventEmitter, Host, Listen,
 // The lists of blocks are ds-sortable of dot-stash (drag and drop, keyboard moves and their announcements), built with k-meleon;
 // the "/" menu is ds-suggestions, the list of an editable combobox, which the autocompletion of the editors uses too.
 import 'dot-stash/components/ds-sortable.js';
-import 'dot-stash/components/ds-suggestions.js';
 import type { ContentLoss, EditorErrorDetail, EditorLabels, PromptDetail, ValueChangeDetail } from '../../core';
 import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, BlockType, ContainerBlock, TextBlock } from '../../core/blocks';
@@ -2557,6 +2556,8 @@ export class KmBlockBuilder {
       <div
         class={{ 'km-block-builder__bar': true, '--docked': this.isDocked }}
         key="bar"
+        // Docked at the bottom of the screen: what floats next to the text (a suggestion list) stays above it.
+        data-km-docked={this.isDocked ? '' : undefined}
         // A press on a tool keeps the focus, and the selection, where it is.
         onMouseDown={(event: MouseEvent) => event.preventDefault()}
         // What a tool does is a change of the history of its own, not more of the typing before it.

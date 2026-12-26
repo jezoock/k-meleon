@@ -48,6 +48,10 @@
       "types": "./dist/text-types/*.d.ts",
       "import": "./dist/text-types/*.js"
     },
+    "./autocomplete": {
+      "types": "./dist/autocomplete/index.d.ts",
+      "import": "./dist/autocomplete/index.js"
+    },
     "./labels/*": {
       "types": "./dist/labels/*.d.ts",
       "import": "./dist/labels/*.js"
@@ -81,7 +85,8 @@
   },
   "scripts": {
     "prebuild": "node scripts/build-css.mjs --cache",
-    "build": "stencil build --docs && node scripts/prune-components.mjs && npm run build:text-types && npm run build:blocks && npm run build:labels && npm run build:css",
+    "build": "stencil build --docs && node scripts/prune-components.mjs && npm run build:text-types && npm run build:blocks && npm run build:autocomplete && npm run build:labels && npm run build:css",
+    "build:autocomplete": "node scripts/build-autocomplete.mjs",
     "build:blocks": "node scripts/build-blocks.mjs",
     "build:css": "node scripts/build-css.mjs",
     "build:labels": "node scripts/build-labels.mjs",

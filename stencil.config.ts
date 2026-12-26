@@ -16,6 +16,10 @@ export const config: Config = {
   // km-block-builder uses ds-sortable of dot-stash (a collection): the lazy build defines that one only, not every component of
   // the collection. The output for custom elements still writes them all; scripts/prune-components.mjs removes them.
   excludeUnusedDependencies: true,
+  // The chunks of the lazy build: the editor with its toolbar, the builder, and each list of dot-stash apart, loaded when the page
+  // first shows one. ds-suggestions (with ds-icon, which it renders) is a dependency of km-editor, for the autocompletion
+  // (src/components/km-editor/suggestion-list.ts): without its own chunk, every editor would load it.
+  bundles: [{ components: ['km-editor', 'km-toolbar'] }, { components: ['km-block-builder'] }, { components: ['ds-sortable'] }, { components: ['ds-suggestions', 'ds-icon'] }],
   extras: {
     appendChildSlotFix: true,
     cloneNodeFix: true,
