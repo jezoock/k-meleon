@@ -179,4 +179,19 @@ describe('km-block-builder on a phone', () => {
     await settle(builder);
     expect(builder.querySelector('.km-block-builder__settings')).toBeNull();
   });
+
+  it('splits a block on Enter of an on-screen keyboard, which sends no key; the new one is in sight', async () => {
+    const { builder } = await open(p('OneTwo'));
+    await put(builder, item(builder, 0), 'start');
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
+    await settle(builder);
+    const event = new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true });
+    contentOf(item(builder, 0))?.dispatchEvent(event);
+    await settle(builder);
+    expect(event.defaultPrevented).toBe(true);
+    expect(texts(builder)).toEqual(['One', 'Two']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    expect(item(builder, 1).getBoundingClientRect().bottom).toBeLessThanOrEqual(844);
+    noSidewaysScroll();
+  });
 });

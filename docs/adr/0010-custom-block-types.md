@@ -56,7 +56,7 @@ The function is the page's code, trusted; what it renders is made of untrusted v
 
 ### Keys and focus
 
-A container of a page behaves as a quote where that loses nothing. A new one takes the focus in its first text, else on itself. Enter in its empty last block leaves it (a paragraph, else the first text type offered, after the container) when it keeps another block: with one, the container would be replaced, and its attributes with it unseen. Where it cannot be left (its `min`, or nothing may follow it), Enter adds a block, and so it now does in a list or a quote that cannot be left. Backspace does not unwrap a container of a page.
+A container of a page behaves as a quote where that loses nothing. A new one takes the focus in its first text, else on itself. Enter in its empty last block leaves it (a paragraph, else the first text type offered, after the container) when it keeps another block: with one, the container would be replaced, and its attributes with it unseen. Where it cannot be left (its `min`, or nothing may follow it), Enter adds a block, and so it now does in a list or a quote that cannot be left. Backspace in its only block, empty, turns it into a paragraph, as for a quote, when its attributes say nothing (all their defaults); one with a title or a tone is kept, and only the focus moves (KM-44).
 
 The base blocks keep their internal renderers: theirs need the upload of an image, keys and columns, which the public shape does not have.
 
@@ -64,9 +64,9 @@ The base blocks keep their internal renderers: theirs need the upload of an imag
 
 - A type of a page can look like itself in the builder and in the HTML with a definition of a few lines ([the callout](../../examples/blocks/callout.ts), [guide](../guides/block-types.md)).
 - A renderer gets attributes only: not the number of children, the language of the builder, nor the other blocks. A preview cannot translate a text of its own.
-- The values of an enumeration still show as they are in the settings (0008, open question 3).
+- The values of an enumeration are labelled in the settings by `labels`, as attribute names are: `<type>.<attribute>.<value>`, else `<attribute>.<value>`, else the value (KM-44). Nothing is added to the definition of a type.
 - A server registers the types too, or the values keep them as unknown blocks, and its HTML leaves them out.
 
 ## Open questions
 
-1. **Translated enumeration values and previews.** Recommendation: wait for a need.
+1. **Translated previews.** Enumeration values are translated (above); a text of its own in a preview is not. Recommendation: wait for a need.

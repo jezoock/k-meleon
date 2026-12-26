@@ -157,13 +157,17 @@ describe('Backspace', () => {
     }
   });
 
-  it('joins items of a list, and code with code only', () => {
+  it('joins items of a list, and never code', () => {
     const list = read(wrap('list', item('a'), item('b')));
     expect(backspacePlan(model, list, at(list, 0, 1).id, start)?.kind).toBe('join');
     const mixed = read(`${p('a')}\n${wrap('code', 'b')}\n${p('c')}\n${wrap('code', 'd')}\n${wrap('code', 'e')}`);
     expect(backspacePlan(model, mixed, at(mixed, 1).id, start)?.kind).toBe('move');
     expect(backspacePlan(model, mixed, at(mixed, 2).id, start)?.kind).toBe('move');
-    expect(backspacePlan(model, mixed, at(mixed, 4).id, start)?.kind).toBe('join');
+    expect(backspacePlan(model, mixed, at(mixed, 4).id, start)?.kind).toBe('move');
+    // Nor two blocks of one language, whose attributes are the same.
+    const js = (text: string) => `<!-- km:code {"language":"js"} -->\n${text}\n<!-- /km:code -->`;
+    const scripts = read(`${js('// a')}\n${js('b()')}`);
+    expect(backspacePlan(model, scripts, at(scripts, 1).id, start)?.kind).toBe('move');
   });
 });
 

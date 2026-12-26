@@ -283,11 +283,11 @@ describe('the base blocks: allowedBlocks without the paragraph', () => {
     expect(builder.value).toBe(wrap('heading', 'Title'));
     builder.allowedBlocks = undefined;
     await keys(builder, '{Enter}');
-    // Within the text of a heading, never a line end.
-    expect(builder.value).toBe(wrap('heading', 'Title'));
-    await put(builder, item(builder, 0));
+    // Within the text of a heading, never a line end: two headings.
+    expect(builder.value).toBe(`${wrap('heading', 'Tit')}\n${wrap('heading', 'le')}`);
+    await put(builder, item(builder, 1));
     await across(builder, '{Enter}');
-    expect(typesOf(builder)).toEqual(['heading', 'paragraph']);
+    expect(typesOf(builder)).toEqual(['heading', 'heading', 'paragraph']);
   });
 });
 

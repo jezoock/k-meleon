@@ -2,15 +2,16 @@
 // (`CaretContext`, which says when the editor itself would do nothing with the key). The component reads the caret and acts.
 
 import { jsonEqual } from '../../core/blocks/attrs';
-import type { Block, BlockModel, BlockOperation, BlockTree, TextBlock } from '../../core/blocks';
+import type { Block, BlockModel, BlockOperation, BlockTree, ContainerBlock, TextBlock } from '../../core/blocks';
 import { isBaseBlockType } from '../../core/blocks/define';
 import type { JsonValue } from '../../core/document';
-import type { CaretContext } from '../../engine';
+import type { CaretContext, SplitContent } from '../../engine';
 import { behaviorOf } from './behaviors';
 import { indexTree, siblingsOf } from './structure';
 import type { BlockPlace, Offered } from './structure';
 
-const hasDefaultAttrs = (model: BlockModel, block: TextBlock): boolean => {
+/** Whether the attributes of a block say nothing (their defaults): it can go without losing a title, a tone, a level. */
+const hasDefaultAttrs = (model: BlockModel, block: TextBlock | ContainerBlock): boolean => {
   const specs = model.registry.get(block.type)?.attrs ?? {};
   return Object.entries(block.attrs).every(([name, value]) => specs[name]?.default !== undefined && jsonEqual(value, specs[name].default as JsonValue));
 };
@@ -31,10 +32,17 @@ export const previousOf = (tree: BlockTree, id: string): Block | undefined => {
   return undefined;
 };
 
-/** What Enter does at the end of a text block: a new block after it, or out of its container. */
+/**
+ * What Enter does in a text block: a new block after it, out of its container, an empty one before it, or two blocks in its
+ * place. `block` is the new one, which takes the caret unless it `stays`.
+ */
 export interface EnterPlan {
   operation: BlockOperation | BlockOperation[];
   block: Block;
+  /** The caret stays where it is, in the block Enter was pressed in (an empty block was put before it). */
+  stays?: true;
+  /** The block is split: `block` is its second part. */
+  splits?: true;
 }
 
 /**
@@ -60,13 +68,22 @@ const textBlockFor = (
 
 /**
  * Whether Enter in an empty block leaves its container: it is the last one of a list, of a quote, or of a container of the
- * page that keeps another block. A container of the page is never replaced by the paragraph: its attributes (a title, a
- * tone) would go with it unseen.
+ * page that keeps another block. Enter never replaces a container of the page by the paragraph: its attributes (a title, a
+ * tone) would go with it unseen (Backspace does, for one whose attributes say nothing: `isUnwrapped()`).
  */
 const isExit = (model: BlockModel, { parent, index }: BlockPlace): boolean => {
   if (!parent || index !== parent.children.length - 1) return false;
   const type = model.registry.get(parent.type);
   return isBaseBlockType(type) ? !!behaviorOf(type).exits : parent.children.length > 1;
+};
+
+/**
+ * Whether Backspace in the only block of a container, empty, turns the container into a paragraph: a list or a quote, or a
+ * container of the page whose attributes say nothing. One with a title or a tone of its own is never taken away by a key.
+ */
+const isUnwrapped = (model: BlockModel, container: ContainerBlock): boolean => {
+  const type = model.registry.get(container.type);
+  return isBaseBlockType(type) ? !!behaviorOf(type).exits : hasDefaultAttrs(model, container);
 };
 
 /**
@@ -88,36 +105,81 @@ const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { bloc
 };
 
 /**
- * `undefined`: Enter is the editor's (the caret is not at the free end of the content, the type keeps Enter, or no block may
- * go there). `'nothing'`: Enter does nothing, not even a line end (a heading). A container that cannot be left (nothing
- * may follow it) takes another block as anywhere else. `offered`: the types the builder offers, which bound the block Enter makes.
+ * The block Enter makes beside a block: more of the same for an item of a list, else a text block as `textBlockFor()` finds
+ * one. `placed` says what operation puts it there.
  */
-export const enterPlan = (model: BlockModel, tree: BlockTree, id: string, caret: CaretContext, offered: Offered = () => true): EnterPlan | 'nothing' | undefined => {
+const besideBlock = (model: BlockModel, tree: BlockTree, block: TextBlock, offered: Offered, placed: (next: Block) => BlockOperation): EnterPlan | undefined => {
+  if (!behaviorOf(model.registry.get(block.type)).repeatsOnEnter) return textBlockFor(model, tree, block.textType, offered, placed);
+  const next = createFrom(model, block.type, block.textType);
+  return next && model.apply(tree, placed(next)).ok ? { operation: placed(next), block: next } : undefined;
+};
+
+/**
+ * The block split in two at the caret: its first part keeps the block (its id), the second is a block of the same type, text
+ * type and attributes after it, as a block editor does (a heading split in two is two headings of that level). Only where the
+ * builder offers the type and the rules take another one there.
+ */
+const splitPlan = (
+  model: BlockModel,
+  tree: BlockTree,
+  { block, parent, index }: BlockPlace & { block: TextBlock },
+  offered: Offered,
+  split: () => SplitContent | undefined,
+): EnterPlan | undefined => {
+  if (!offered(block.type)) return undefined;
+  const content = split();
+  if (!content) return undefined;
+  const created = model.createBlock(block.type, { textType: block.textType, attrs: block.attrs, value: content.after });
+  if (!created.ok) return undefined;
+  const operation: BlockOperation[] = [
+    { op: 'setText', id: block.id, value: content.before },
+    { op: 'insert', parent: parent?.id ?? null, index: index + 1, block: created.block },
+  ];
+  return model.apply(tree, operation).ok ? { operation, block: created.block, splits: true } : undefined;
+};
+
+/**
+ * `undefined`: Enter is the editor's (the caret is not at the free end of the content nor where it splits, the type keeps Enter,
+ * or no block may go there). `'nothing'`: Enter does nothing, not even a line end (a heading). A container that cannot be left
+ * (nothing may follow it) takes another block as anywhere else. `offered`: the types the builder offers, which bound the block
+ * Enter makes. `split`: the content of the editor split at the caret, asked only where Enter splits.
+ */
+export const enterPlan = (
+  model: BlockModel,
+  tree: BlockTree,
+  id: string,
+  caret: CaretContext,
+  offered: Offered = () => true,
+  split?: () => SplitContent | undefined,
+): EnterPlan | 'nothing' | undefined => {
   const place = indexTree(tree).places.get(id);
   if (!place || place.block.kind !== 'text') return undefined;
   const { block, parent } = place;
   const behavior = behaviorOf(model.registry.get(block.type));
   if (behavior.keepsEnter) return undefined;
   const otherwise = behavior.singleLine ? 'nothing' : undefined;
-  if (!caret.atFreeEnd) return otherwise;
+  if (!caret.atFreeEnd) {
+    if (caret.split === 'start') {
+      // An empty block before, the caret left in the text.
+      const before = besideBlock(model, tree, block, offered, next => ({ op: 'insert', parent: parent?.id ?? null, index: place.index, block: next }));
+      return before ? { ...before, stays: true } : otherwise;
+    }
+    const parts = caret.split && split && splitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered, split);
+    return parts || otherwise;
+  }
   if (caret.empty && !block.value.trim() && isExit(model, place)) {
     const exit = exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered);
     if (exit) return exit;
   }
-  const after = (next: Block): BlockOperation => ({ op: 'insert', parent: parent?.id ?? null, index: place.index + 1, block: next });
   // Another item of a list is more of what is there; a paragraph is a new block.
-  if (behavior.repeatsOnEnter) {
-    const next = createFrom(model, block.type, block.textType);
-    return next && model.apply(tree, after(next)).ok ? { operation: after(next), block: next } : otherwise;
-  }
-  return textBlockFor(model, tree, block.textType, offered, after) ?? otherwise;
+  return besideBlock(model, tree, block, offered, next => ({ op: 'insert', parent: parent?.id ?? null, index: place.index + 1, block: next })) ?? otherwise;
 };
 
 /** What Backspace does at the start of a text block. */
 export type BackspacePlan =
   /** The block is empty: it goes, and the focus goes to the end of the block before it. */
   | { kind: 'delete'; operation: BlockOperation; previous: Block }
-  /** The block is empty and all of a list or a quote: a paragraph takes the place of the container. */
+  /** The block is empty and all of its container: a paragraph takes the place of the container. */
   | { kind: 'unwrap'; operation: BlockOperation; block: Block }
   /** Its text joins the block before it, a text block of the same text type beside it, when their editor can hold both as they are. */
   | { kind: 'join'; block: TextBlock; into: TextBlock }
@@ -130,7 +192,7 @@ export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, ca
   if (!place || place.block.kind !== 'text' || !caret.atFreeStart) return undefined;
   const empty = caret.empty && !place.block.value.trim();
   const { parent } = place;
-  if (empty && parent && parent.children.length === 1 && isExit(model, place)) {
+  if (empty && parent && parent.children.length === 1 && isUnwrapped(model, parent)) {
     const unwrapped = textBlockFor(model, tree, place.block.textType, offered, block => ({ op: 'replace', id: parent.id, block }));
     if (unwrapped) return { kind: 'unwrap', operation: unwrapped.operation as BlockOperation, block: unwrapped.block };
   }
@@ -142,12 +204,16 @@ export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, ca
   }
   const sibling = place.index > 0 ? siblingsOf(tree, place.parent)[place.index - 1] : undefined;
   const ownTypeOnly = !!sibling && [place.block, sibling].some(block => behaviorOf(model.registry.get(block.type)).joinsOwnType);
-  // A block that joins another goes with its type and its attributes: only one whose attributes say nothing (their defaults).
+  // Code never joins: its lines glued to those of another block would be one line (a comment would take the next one with it).
+  const isCode = behaviorOf(model.registry.get(place.block.type)).keepsEnter;
+  // A block that joins another goes with its type and its attributes: only one whose attributes say nothing (their defaults),
+  // or what the block before it, of its type, says too (the two parts of a split).
   if (
     sibling?.kind === 'text' &&
+    !isCode &&
     sibling.textType === place.block.textType &&
     (!ownTypeOnly || sibling.type === place.block.type) &&
-    hasDefaultAttrs(model, place.block) &&
+    (hasDefaultAttrs(model, place.block) || (sibling.type === place.block.type && jsonEqual(sibling.attrs, place.block.attrs))) &&
     model.apply(tree, { op: 'remove', id }).ok
   )
     return { kind: 'join', block: place.block, into: sibling };
