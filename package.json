@@ -131,7 +131,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "dot-stash": "https://github.com/jezoock/dot-stash/releases/download/v0.6.0/dot-stash-0.6.0.tgz",
+    "dot-stash": "https://github.com/jezoock/dot-stash/releases/download/v0.7.0/dot-stash-0.7.0.tgz",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-history": "^1.5.3",
     "prosemirror-inputrules": "^1.7.0",
