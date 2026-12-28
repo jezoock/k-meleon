@@ -93,15 +93,25 @@ describe('createAutocomplete: a mention', () => {
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']);
     expect(activeLabel(editor)).toBe('Léa Martin');
-    // What matches the query is marked, accents aside. The value and the query in the text with it: a failure then says
-    // where the last character stopped.
-    await vi.waitFor(() =>
-      expect({
-        value: editor.value,
-        query: editor.querySelector('.km-autocomplete-query')?.textContent,
-        mark: listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent,
-      }).toEqual({ value: 'Hi @lé', query: '@lé', mark: 'Lé' }),
-    );
+    // What matches the query is marked, accents aside. The value and the query in the text with it, and on a failure what the
+    // list was given and whether it had a frame to draw it in: the list draws an update at the next animation frame.
+    let frames = 0;
+    let frame = requestAnimationFrame(function count() {
+      frames++;
+      frame = requestAnimationFrame(count);
+    });
+    onTestFinished(() => cancelAnimationFrame(frame));
+    await vi.waitFor(() => {
+      const given = JSON.stringify((listOf(editor) as List).options);
+      expect(
+        {
+          value: editor.value,
+          query: editor.querySelector('.km-autocomplete-query')?.textContent,
+          mark: listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent,
+        },
+        `${frames} frames; the list was given ${given}`,
+      ).toEqual({ value: 'Hi @lé', query: '@lé', mark: 'Lé' });
+    });
     await userEvent.keyboard('{ArrowDown}');
     expect(activeLabel(editor)).toBe('Léon Durand');
     // The arrows stop at the ends.
