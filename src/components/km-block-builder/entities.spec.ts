@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlockModel, createBlockTypeRegistry, registerBaseBlockTypes, walkBlocks } from '../../core/blocks';
 import { readEntities } from '../../core/read-entities';
 import { createTextTypeRegistry } from '../../core/registry';
+import type { TextType } from '../../core/text-type';
 import { html } from '../../types/html';
 import { markdown } from '../../types/markdown';
 import { entitiesOfBlocks } from './entities';
@@ -51,7 +52,7 @@ describe('entitiesOfBlocks', () => {
   });
 
   it('gives what the recipe of the guide gives on a server', () => {
-    const textTypes: Record<string, typeof markdown> = { html, markdown };
+    const textTypes: Record<string, TextType> = { html, markdown };
     const mentioned: unknown[] = [];
     walkBlocks(tree().blocks, block => {
       const type = block.kind === 'text' && textTypes[block.textType];

@@ -1,6 +1,6 @@
 // Builds the website (npm run build:site), published on GitHub Pages by .github/workflows/pages.yml: the landing page, the
-// playground and the block builder (site/), the lazy build of k-meleon and its themes, the block model and the French texts
-// that the block builder page imports, the example text types of the playground (examples/text-types/) and the example block type of the block builder page
+// playground, the block builder and the autocompletion (site/), the lazy build of k-meleon and its themes, the block model, the
+// French texts and the autocompletion that those pages import, the example text types of the playground (examples/text-types/) and the example block type of the block builder page
 // (examples/blocks/), and the integration
 // examples, built with a relative base path.
 //
@@ -89,6 +89,8 @@ for (const file of ['dist/css/k-meleon.css', 'node_modules/dot-stash/dist/css/de
 
 // The block model and the French texts, which the block builder page imports (k-meleon/blocks, k-meleon/labels/fr).
 cpSync(join(root, 'dist/blocks'), join(out, 'blocks-model'), { recursive: true });
+// The autocompletion (k-meleon/autocomplete), which the autocompletion page imports: a module of its own, without imports.
+cpSync(join(root, 'dist/autocomplete'), join(out, 'autocomplete-lib'), { recursive: true });
 cpSync(join(root, 'dist/labels'), join(out, 'labels'), { recursive: true });
 cpSync(join(root, 'examples/blocks/callout.css'), join(out, 'blocks/callout.css'));
 

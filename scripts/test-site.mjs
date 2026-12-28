@@ -1,7 +1,7 @@
 // Smoke test of the website (npm run test:site, after npm run build:site): serves site/dist as a static host would, under a
 // sub-path (/k-meleon/, like GitHub Pages), and opens it in Chromium. It checks that the playground upgrades <km-editor>, that
 // typing changes the value panel and the log, that the states and the form work, that the block builder page works, that the
-// landing page and the published examples load, and that no console error, page error or failed request appears.
+// autocompletion page inserts mentions, pages and character names without asking another server, that the landing page and the published examples load, and that no console error, page error or failed request appears.
 //
 //   node scripts/test-site.mjs [--dir site/dist]
 //
@@ -183,6 +183,62 @@ describe('website', () => {
     // The French texts.
     await page.check('#french');
     await page.waitForFunction(() => document.querySelector('#builder [data-action="moveDown"]')?.getAttribute('aria-label') === 'Descendre');
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
+  it('the autocompletion page inserts a mention, a page and a character name, asks no other server, and logs no error', async () => {
+    const { page, problems, close } = await open('autocomplete/');
+    const elsewhere = [];
+    page.on('request', request => !request.url().startsWith(base) && !request.url().startsWith('data:') && elsewhere.push(request.url()));
+    await page.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 3);
+
+    /** The shown options of the list of an editor. */
+    const options = editor => page.locator(`${editor} ds-suggestions.km-autocomplete.--placed .ds-suggestions__label`);
+    const value = id => page.locator(id).textContent();
+    const atEnd = async editor => {
+      await page.locator(`${editor} .km-editor__content`).click();
+      await page.keyboard.press('Control+End');
+    };
+
+    // A mention, from a list in the page.
+    await atEnd('#notes');
+    await page.keyboard.type('the @lé');
+    await options('#notes').first().waitFor();
+    assert.deepEqual(await options('#notes').allTextContents(), ['Léa Martin', 'Léon Durand']);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#notes-value').textContent.includes('[@Léon Durand](km:user/7)'));
+    await page.waitForFunction(() => document.querySelector('#notes-entities').textContent.includes('user 7: @Léon Durand'));
+    // A page, from the JSON file of the site.
+    await page.keyboard.type('[[road');
+    await options('#notes').getByText('Roadmap').waitFor();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#notes-value').textContent.includes('[Roadmap](km:page/roadmap)'));
+
+    // A character name of the screenplay, on a new cue.
+    await atEnd('#script');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('m');
+    await options('#script').getByText('MARC').waitFor();
+    await page.keyboard.press('Enter');
+    await options('#script').first().waitFor({ state: 'hidden' });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Fine.');
+    assert.match(await value('#script-value'), /She looks up\.\n\nMARC\nFine\.$/);
+
+    // The same plugin in a block of the builder.
+    const block = page.locator('#page .km-block-builder__block[data-type="paragraph"]').last();
+    await block.locator('.km-editor__content').click();
+    await page.keyboard.type('Cc @no');
+    await options('#page').getByText('Nora Quinn').waitFor();
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.querySelector('#page-value').textContent.includes('Cc [@Nora Quinn](km:user/9)'));
+    await page.waitForFunction(() => document.querySelector('#page-entities').textContent.includes('user 9: @Nora Quinn'));
+    assert.equal(await page.locator('#page-entities li').count(), 3);
+
+    assert.deepEqual(elsewhere, []);
     assert.deepEqual(problems, []);
     await close();
   });

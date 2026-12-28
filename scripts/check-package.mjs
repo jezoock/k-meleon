@@ -104,6 +104,12 @@ check(fr.default?.bold === 'Gras' && fr.fr === fr.default, 'import of k-meleon/l
 const autocomplete = await import('k-meleon/autocomplete');
 const plugin = autocomplete.createAutocomplete?.({ triggers: [{ trigger: '@', kind: 'user', provider: { search: () => [] } }] });
 check(plugin?.name === 'autocomplete' && typeof plugin.setup === 'function', 'import of k-meleon/autocomplete: no createAutocomplete');
+const list = autocomplete.staticSource?.(['L\u00e9a', 'Paul']).search('le', { signal: new AbortController().signal, limit: 8 });
+check(list?.length === 1 && list[0].id === 'L\u00e9a', 'staticSource of k-meleon/autocomplete: ' + JSON.stringify(list));
+const served = autocomplete.jsonSource?.({ url: 'https://example.com/?q={query}', fetch: async () => new Response('[{"id":1,"label":"A"}]', { headers: { 'content-type': 'application/json' } }) });
+const answered = await served?.search('a', { signal: new AbortController().signal, limit: 8 });
+check(answered?.[0]?.id === '1', 'jsonSource of k-meleon/autocomplete: ' + JSON.stringify(answered));
+check(autocomplete.characterNames?.().block === 'character', 'import of k-meleon/autocomplete: no characterNames');
 // The plugin is plain code on the plugin contract: it imports no component and no runtime of Stencil.
 const autocompleteSource = fs.readFileSync(fileURLToPath(import.meta.resolve('k-meleon/autocomplete')), 'utf8');
 check(!/^\\s*import\\b|\\bimport\\(/m.test(autocompleteSource), 'k-meleon/autocomplete imports a module: ' + (autocompleteSource.match(/^\\s*import\\b.*$/m) ?? [''])[0]);
@@ -168,7 +174,7 @@ import { defineCustomElement as defineToolbar } from 'k-meleon/components/km-too
 import type { ValueChangeDetail } from 'k-meleon';
 import fr from 'k-meleon/labels/fr';
 import { createBlockModel, createBlockTypeRegistry, defineBlockType, registerBlockType, type BlockTree } from 'k-meleon/blocks';
-import { createAutocomplete, type DataProvider, type Suggestion } from 'k-meleon/autocomplete';
+import { characterNames, createAutocomplete, jsonSource, staticSource, type DataProvider, type JsonSourceOptions, type Suggestion } from 'k-meleon/autocomplete';
 
 defineCustomElements();
 defineEditor();
@@ -178,6 +184,12 @@ if (editor) editor.labels = fr;
 const people: DataProvider = { search: async (query, { signal, limit }): Promise<Suggestion[]> => (signal.aborted ? [] : [{ id: '42', label: query }].slice(0, limit)) };
 if (editor) editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: people, onChoose: (suggestion, match) => void [suggestion.id, match.from] }] })];
 const version: string = VERSION;
+const json: JsonSourceOptions = { url: (query, { limit }) => new URL('https://example.com/?q=' + query + '&n=' + limit), filter: false, credentials: 'omit' };
+const builder: HTMLKmBlockBuilderElement | null = document.querySelector('km-block-builder');
+if (builder) {
+  builder.plugins = [createAutocomplete({ triggers: [{ trigger: '#', kind: 'tag', provider: staticSource(['design'], { anywhere: true }) }, { trigger: '@', kind: 'user', provider: jsonSource(json) }, characterNames({ names: ['June'] })] })];
+  void builder.getEntities().then(entities => entities.map(entity => entity.id));
+}
 const onInput = (event: KmEditorCustomEvent<ValueChangeDetail>): void => void event.detail;
 registerTextType('markdown', () => import('k-meleon/types/markdown'));
 const blockModel = createBlockModel({ registry: createBlockTypeRegistry([defineBlockType({ name: 'paragraph', label: 'Paragraph', text: { defaultType: 'plain' } })]) });

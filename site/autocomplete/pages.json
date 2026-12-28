@@ -1,0 +1,9 @@
+{
+  "pages": [
+    { "id": "roadmap", "label": "Roadmap", "description": "What comes next" },
+    { "id": "release-notes", "label": "Release notes", "description": "What changed" },
+    { "id": "style-guide", "label": "Style guide", "description": "How we write" },
+    { "id": "onboarding", "label": "Onboarding", "description": "Your first week" },
+    { "id": "meeting-notes", "label": "Meeting notes", "description": "Mondays" }
+  ]
+}

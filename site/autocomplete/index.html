@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Autocompletion - k-meleon</title>
+    <meta name="description" content="Try the autocompletion of k-meleon: mentions, tags, pages and the character names of a screenplay." />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../css/default.css" />
+    <link rel="stylesheet" href="../css/k-meleon.css" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <!-- The optional font of the screenplay type. -->
+    <link rel="stylesheet" href="../css/fonts/courier-prime.css" />
+    <script src="../assets/site.js"></script>
+    <!-- The script tag integration, as the guide documents it: the lazy build of dist/, which defines every component. -->
+    <script type="module" src="../k-meleon/k-meleon.esm.js"></script>
+    <!-- The plugins of the page (k-meleon/autocomplete). -->
+    <script type="module" src="autocomplete.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="../">k-<span>meleon</span></a>
+        <nav class="site-nav" aria-label="Main">
+          <ul>
+            <li><a href="../">Home</a></li>
+            <li><a href="../playground/">Playground</a></li>
+            <li><a href="../blocks/">Block builder</a></li>
+            <li><a href="./" aria-current="page">Autocomplete</a></li>
+            <li><a href="../#integrate">Integrate</a></li>
+            <li><a href="https://github.com/jezoock/k-meleon">GitHub</a></li>
+          </ul>
+        </nav>
+        <button id="theme-toggle" type="button" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section aria-labelledby="title">
+        <div class="wrap">
+          <h1 id="title">Autocompletion</h1>
+          <p class="lead">
+            <code>createAutocomplete()</code> of <code>k-meleon/autocomplete</code>, an editor plugin: type a trigger, choose with the arrows and Enter (or Tab, or a click), and
+            the choice is inserted as a linked entity. The list closes with Escape.
+            <a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/autocomplete.md">The guide</a>.
+          </p>
+
+          <div class="playground">
+            <div>
+              <h2 style="font-size: 1.3rem">Mentions, tags and pages</h2>
+              <p class="hint">
+                Type <code>@</code> for people and <code>#</code> for tags (lists in the page), <code>[[</code> for pages (a JSON file of this site, fetched once and filtered
+                here).
+              </p>
+              <km-editor id="notes" type="markdown" toolbar label="Notes"></km-editor>
+            </div>
+            <div>
+              <div class="panel">
+                <h3 id="notes-value-title">Value</h3>
+                <pre id="notes-value" tabindex="0" aria-labelledby="notes-value-title"></pre>
+              </div>
+              <div class="panel">
+                <h3><code>getEntities()</code></h3>
+                <ul id="notes-entities" aria-label="Entities of the notes"></ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="playground">
+            <div>
+              <h2 style="font-size: 1.3rem">Character names in a screenplay</h2>
+              <p class="hint">
+                At the end of the script, press Enter twice and type the first letter of a name (<kbd>j</kbd>, <kbd>m</kbd>, or <kbd>n</kbd> for someone who has not spoken yet).
+                Enter chooses, and Enter again goes to the dialogue.
+              </p>
+              <km-editor id="script" type="screenplay" toolbar label="Script"></km-editor>
+            </div>
+            <div>
+              <div class="panel">
+                <h3 id="script-value-title">Value (Fountain)</h3>
+                <pre id="script-value" tabindex="0" aria-labelledby="script-value-title"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="playground">
+            <div>
+              <h2 style="font-size: 1.3rem">In the block builder</h2>
+              <p class="hint">
+                <code>builder.plugins</code> gives the same plugin to the editor of every text block, new ones included. Try <code>@</code>, <code>#</code> or <code>[[</code> in a
+                paragraph.
+              </p>
+              <km-block-builder id="page" label="Page"></km-block-builder>
+            </div>
+            <div>
+              <div class="panel">
+                <h3 id="page-value-title">Value</h3>
+                <pre id="page-value" tabindex="0" aria-labelledby="page-value-title"></pre>
+              </div>
+              <div class="panel">
+                <h3><code>getEntities()</code></h3>
+                <ul id="page-entities" aria-label="Entities of the page"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          The code of this page is
+          <a href="https://github.com/jezoock/k-meleon/tree/main/site/autocomplete">in the repository</a>.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
