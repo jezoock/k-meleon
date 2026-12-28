@@ -113,9 +113,11 @@ class Autocompletion {
     for (const key of LIST_KEYS) this.disposers.push(context.onKey(key, event => this.key(event)));
     const host = context.host;
     host.addEventListener('focusout', this.focusOut);
-    // `readonly` or `disabled` set while the list is open: the user cannot edit, nothing is suggested.
+    // Read-only or disabled while the list is open: the user cannot edit, nothing is suggested. What is observed is the text
+    // ceasing to be editable, not the `readonly` attribute of the editor: that one may change first (Stencil delays the rest
+    // of a render while a child of the editor, the list itself, is drawing), when `context.readOnly` is still `false`.
     const observer = new MutationObserver(() => context.readOnly && this.close());
-    observer.observe(host, { attributes: true, attributeFilter: ['readonly', 'disabled'] });
+    observer.observe(host, { attributes: true, attributeFilter: ['contenteditable'], subtree: true });
     this.disposers.push(() => {
       host.removeEventListener('focusout', this.focusOut);
       observer.disconnect();
@@ -139,14 +141,19 @@ class Autocompletion {
     this.list = this.unmount = undefined;
   };
 
-  /** A trigger with the provider of this editor, where its provider reads the editor (`DataProvider.connect()`). */
+  /**
+   * A trigger with the provider of this editor, where its provider reads the editor (`DataProvider.connect()`). Where that
+   * fails, the provider itself is searched, and the console says so once for the plugin.
+   */
   private connect(trigger: CompiledTrigger): CompiledTrigger {
     if (typeof trigger.provider.connect !== 'function') return trigger;
+    const what = `k-meleon: the connect() of the provider of the autocompletion for ${describeTrigger(trigger)}`;
     try {
       const provider = trigger.provider.connect(this.context);
       if (typeof provider?.search === 'function') return { ...trigger, provider };
+      this.reportOnce(`connect-${trigger.index}`, `${what} returned no provider.`);
     } catch (error) {
-      console.error(`k-meleon: the connect() of the provider of the autocompletion for ${describeTrigger(trigger)} threw.`, error);
+      this.reportOnce(`connect-${trigger.index}`, `${what} threw.`, 'error', error);
     }
     return trigger;
   }
@@ -503,10 +510,10 @@ class Autocompletion {
 
   //#endregion
 
-  private reportOnce(key: string, message: string, level: 'error' | 'warn' = 'error'): void {
+  private reportOnce(key: string, message: string, level: 'error' | 'warn' = 'error', ...details: unknown[]): void {
     if (this.reported.has(key)) return;
     this.reported.add(key);
-    console[level](message);
+    console[level](message, ...details);
   }
 }
 

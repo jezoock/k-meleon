@@ -86,26 +86,29 @@ export interface JsonSourceOptions {
   /**
    * Where the suggestions are: an `http:` or `https:` URL, absolute or relative to the page. In a string, `{query}` is replaced
    * by the query, percent-encoded (never in the scheme or the host), and `{limit}` by the most suggestions shown. A function
-   * gets the query percent-encoded already: put it in the URL as it is.
+   * gets the query percent-encoded already: put it in the URL as it is. It returns `undefined` or `null` to send no request.
    */
-  url: string | ((query: string, options: { limit: number }) => string | URL);
+  url: string | ((query: string, options: { limit: number }) => string | URL | null | undefined);
   /** Where the list is in the response: a path of property names (`'data.users'`), or a function. Default: the response is the list. */
   items?: string | ((data: unknown) => unknown);
   /** The suggestion of an item, or `null` to leave it out. Default: its `id`, `label`, `description` and `image`, nothing else. */
   map?: (item: unknown) => Suggestion | null | undefined;
   /**
    * Fetch the list once and filter it here, as `staticSource()` does, instead of asking the server for each query (a static
-   * JSON file). The URL then has no `{query}`. The list is kept by the source; a failed load is tried again. Default `false`.
+   * JSON file). The URL then has no `{query}` nor `{limit}`, and a function gets `''` and no limit
+   * (`Number.MAX_SAFE_INTEGER`). The list is kept by the source; a failed load is tried again. Default `false`.
    */
   filter?: boolean | StaticSourceOptions;
-  /** Headers of the request, over `Accept: application/json`. */
-  headers?: Readonly<Record<string, string>>;
+  /** Headers of the request (an object, pairs or `Headers`), with `Accept: application/json` unless an `Accept` is given. */
+  headers?: HeadersInit;
   /** Whether cookies go with the request. Default `'same-origin'`. */
   credentials?: 'omit' | 'same-origin' | 'include';
   /** Replaces `fetch()` (a token to add, a `POST`, a test): it gets the URL checked, and the `init` of the request, with its `signal`. */
   fetch?: (url: string, init: RequestInit) => PromiseLike<Response>;
   /** The longest response read, in bytes (once decompressed). Default 1,000,000. */
   maxBytes?: number;
+  /** The longest a request and its response may take, in milliseconds. Default 30,000. */
+  timeout?: number;
 }
 
 /**

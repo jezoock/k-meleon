@@ -173,7 +173,7 @@ export namespace Components {
          */
         "getDocument": () => Promise<KmDocument>;
         /**
-          * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text: `{ kind, id, label }`. In the source view, those of the typed source. Experimental in 0.5.0; `readEntities()` of `k-meleon` reads them from a value without an editor (in Node too).
+          * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text: `{ kind, id, label }`. In the source view, those of the typed source. While the text type loads, it is waited for: the answer is that of the value read in it, not of the plain text shown meanwhile. Experimental in 0.5.0; `readEntities()` of `k-meleon` reads them from a value without an editor (in Node too).
           * @experimental
          */
         "getEntities": () => Promise<Entity[]>;

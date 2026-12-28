@@ -93,9 +93,15 @@ describe('createAutocomplete: a mention', () => {
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']);
     expect(activeLabel(editor)).toBe('Léa Martin');
-    // What matches the query is marked, accents aside.
-    await vi.waitFor(() => expect(listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent).toBe('Lé'));
-    expect(editor.querySelector('.km-autocomplete-query')?.textContent).toBe('@lé');
+    // What matches the query is marked, accents aside. The value and the query in the text with it: a failure then says
+    // where the last character stopped.
+    await vi.waitFor(() =>
+      expect({
+        value: editor.value,
+        query: editor.querySelector('.km-autocomplete-query')?.textContent,
+        mark: listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent,
+      }).toEqual({ value: 'Hi @lé', query: '@lé', mark: 'Lé' }),
+    );
     await userEvent.keyboard('{ArrowDown}');
     expect(activeLabel(editor)).toBe('Léon Durand');
     // The arrows stop at the ends.
@@ -505,6 +511,21 @@ describe('createAutocomplete: its life', () => {
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     content(editor).blur();
     await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+  });
+
+  it('closes when read-only takes effect after the attribute, the list drawing at that moment', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await nextFrame();
+    editor.readonly = true;
+    // Asked to draw again after the editor was: Stencil then ends the editor's render, which makes the text read-only, only
+    // once the list has drawn, later than the `readonly` attribute.
+    (listOf(editor) as List).label = 'Other';
+    await vi.waitFor(() => expect(content(editor).getAttribute('contenteditable')).toBe('false'));
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+    expect(content(editor).getAttribute('role')).toBe('textbox');
   });
 
   it('follows the caret in the query, and closes when it leaves it, or on a selection', async () => {

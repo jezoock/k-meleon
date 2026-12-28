@@ -51,6 +51,38 @@ They wait.`;
 
 const screenplayOf = (trigger: AutocompleteTrigger = characterNames(), value = SCRIPT) => editorOf('screenplay', value, [createAutocomplete({ triggers: [trigger] })]);
 
+describe('a provider that connects to each editor', () => {
+  it('says once for the plugin that connect() threw or returned no provider, whatever the editors', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    onTestFinished(() => errors.mockRestore());
+    const search = () => [{ id: '1', label: 'Lea' }];
+    const connect = vi.fn(() => {
+      throw new Error('no');
+    });
+    const nothing = vi.fn(() => undefined as never);
+    const plugin = createAutocomplete({
+      triggers: [
+        { trigger: '@', insert: 'text', provider: { search, connect } },
+        { trigger: '#', insert: 'text', provider: { search, connect: nothing } },
+      ],
+    });
+    await mount('<km-editor type="markdown" value="a"></km-editor><km-editor type="markdown"></km-editor>');
+    const [first, second] = Array.from(document.querySelectorAll<Editor>('km-editor'));
+    for (const editor of [first, second]) {
+      await vi.waitFor(() => expect(editor.classList.contains('km-editor--markdown')).toBe(true));
+      editor.plugins = [plugin];
+    }
+    await vi.waitFor(() => expect(connect.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(nothing.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const told = errors.mock.calls.map(call => String(call[0])).filter(message => message.includes('connect()'));
+    expect(told).toEqual([expect.stringContaining('"@" threw'), expect.stringContaining('"#" returned no provider')]);
+    // The provider itself is searched.
+    await first.setFocus({ at: 'end' });
+    await userEvent.keyboard(' @');
+    await shows(first, 'Lea');
+  });
+});
+
 describe('characterNames in a screenplay', () => {
   it('action, Enter twice, a cue: the names of the script; Enter chooses, and Enter goes to the dialogue', async () => {
     const editor = await screenplayOf();
@@ -104,7 +136,21 @@ describe('characterNames in a screenplay', () => {
 
   it('on a long script, reads it once for a cue', async () => {
     const value = Array.from({ length: 600 }, (_, i) => `INT. ROOM ${i} - DAY\n\nThey talk.\n\nJUNE\nHi.\n\nMARC\nHello.`).join('\n\n');
-    const editor = await screenplayOf(characterNames(), `${value}\n\nThey wait.`);
+    // The trigger, with the reads of the document counted.
+    const trigger = characterNames();
+    const reads = vi.fn();
+    const connect = trigger.provider.connect!;
+    trigger.provider.connect = context =>
+      connect(
+        new Proxy(context, {
+          get: (target, key) => {
+            if (key === 'getDocument') reads();
+            const member: unknown = Reflect.get(target, key);
+            return typeof member === 'function' ? member.bind(target) : member;
+          },
+        }),
+      );
+    const editor = await screenplayOf(trigger, `${value}\n\nThey wait.`);
     await userEvent.keyboard('{Enter}{Enter}');
     const start = performance.now();
     await userEvent.keyboard('m');
@@ -114,6 +160,7 @@ describe('characterNames in a screenplay', () => {
     await userEvent.keyboard('a');
     await shows(editor, 'MARC');
     console.log(`characterNames, 3,000 blocks: the first letter of a cue shows its list in ${first.toFixed(0)} ms, the next in ${(performance.now() - again).toFixed(0)} ms`);
+    expect(reads).toHaveBeenCalledTimes(1);
     await userEvent.keyboard('{Enter}');
     await closed(editor);
     // A cue without its speech yet is written as a forced one.

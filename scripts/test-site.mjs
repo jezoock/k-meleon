@@ -196,6 +196,14 @@ describe('website', () => {
     /** The shown options of the list of an editor. */
     const options = editor => page.locator(`${editor} ds-suggestions.km-autocomplete.--placed .ds-suggestions__label`);
     const value = id => page.locator(id).textContent();
+
+    // At load, before any typing: the panels list the mentions of the values shown.
+    const notes = await value('#notes-entities');
+    assert.match(notes, /user 42: @Léa Martin/);
+    assert.match(notes, /tag design: #design/);
+    const inBlocks = await value('#page-entities');
+    assert.match(inBlocks, /user 7: @Léon Durand/);
+    assert.match(inBlocks, /page roadmap: Roadmap/);
     const atEnd = async editor => {
       await page.locator(`${editor} .km-editor__content`).click();
       await page.keyboard.press('Control+End');

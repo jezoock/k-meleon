@@ -64,7 +64,9 @@ const people = jsonSource({ url: '/api/people?q={query}&limit={limit}' });
 const pages = jsonSource({ url: '/data/pages.json', items: 'pages', filter: { anywhere: true } });
 ```
 
-The response is a list, or holds one (`items`), of objects with `id` (a string or a number), `label`, and optionally `description` and `image`. Anything else in them is ignored; give `map` to read another shape:
+The response is a list, or holds one (`items`), of objects with `id` (a string, or a safe integer), `label`, and optionally `description` and `image`. Anything else in them is ignored; give `map` to read another shape.
+
+Send large ids as strings: a number beyond `Number.MAX_SAFE_INTEGER` (a 64-bit id) is rounded when the JSON is read, so the item is left out rather than stored with the id of another one. A `map` of yours gets the number rounded already.
 
 ```js
 const users = jsonSource({
@@ -74,16 +76,17 @@ const users = jsonSource({
 });
 ```
 
-| Option        | Default         | What it does                                                                                                                                                                                                                                                                |
-| ------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`         | (required)      | An `http:` or `https:` URL, absolute or relative to the page. In a string, `{query}` is the query, percent-encoded, and `{limit}` the most suggestions shown. A function `(query, { limit }) => string \| URL` gets the query **percent-encoded already**: use it as it is. |
-| `items`       | the response    | Where the list is: a path of property names (`'data.users'`), or a function `(data) => list`.                                                                                                                                                                               |
-| `map`         | four strings    | `(item) => Suggestion \| null`; `null` leaves the item out. The default reads `id`, `label`, `description` and `image`.                                                                                                                                                     |
-| `filter`      | `false`         | `true`, or the options of `staticSource()`: fetch the list once (the URL takes no `{query}`; a function gets `''`), then filter it in the page. A failed load is tried again at the next keystroke. The list is kept as long as the source.                                 |
-| `headers`     | none            | Headers added to `Accept: application/json`.                                                                                                                                                                                                                                |
-| `credentials` | `'same-origin'` | `'omit'`, `'same-origin'` or `'include'`, as in `fetch()`.                                                                                                                                                                                                                  |
-| `fetch`       | `fetch()`       | `(url, init) => Promise<Response>`, in its place: to add a fresh token, to `POST`, to use your HTTP client. It gets the URL checked and the `init` of the request (give `init.signal` to your request, so that an abort cancels it).                                        |
-| `maxBytes`    | `1000000`       | The longest response read, in bytes once decompressed.                                                                                                                                                                                                                      |
+| Option        | Default         | What it does                                                                                                                                                                                                                                                                                                                                                        |
+| ------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`         | (required)      | An `http:` or `https:` URL, absolute or relative to the page. In a string, `{query}` is the query, percent-encoded, and `{limit}` the most suggestions shown. A function `(query, { limit }) => string \| URL` gets the query **percent-encoded already**: use it as it is. It returns `undefined` or `null` to send no request (the answer is then an empty list). |
+| `items`       | the response    | Where the list is: a path of property names (`'data.users'`), or a function `(data) => list`.                                                                                                                                                                                                                                                                       |
+| `map`         | four strings    | `(item) => Suggestion \| null`; `null` leaves the item out. The default reads `id`, `label`, `description` and `image`.                                                                                                                                                                                                                                             |
+| `filter`      | `false`         | `true`, or the options of `staticSource()`: fetch the list once, then filter it in the page. The URL takes neither `{query}` nor `{limit}`, the list being asked for whole (a function gets `''` and `Number.MAX_SAFE_INTEGER`). A failed load is tried again at the next keystroke. The list is kept as long as the source.                                        |
+| `headers`     | none            | An object, pairs or `Headers`. `Accept: application/json` is sent with them, unless they give an `Accept`. A custom `fetch` gets them as a plain object, names in small letters.                                                                                                                                                                                    |
+| `credentials` | `'same-origin'` | `'omit'`, `'same-origin'` or `'include'`, as in `fetch()`.                                                                                                                                                                                                                                                                                                          |
+| `fetch`       | `fetch()`       | `(url, init) => Promise<Response>`, in its place: to add a fresh token, to `POST`, to use your HTTP client. It gets the URL checked and the `init` of the request (give `init.signal` to your request, so that an abort cancels it).                                                                                                                                |
+| `maxBytes`    | `1000000`       | The longest response read, in bytes once decompressed.                                                                                                                                                                                                                                                                                                              |
+| `timeout`     | `30000`         | The longest a request and its response may take, in milliseconds. Past it the request is aborted and the search fails; the next one asks again.                                                                                                                                                                                                                     |
 
 Options it cannot run throw a `TypeError` when the source is made.
 
@@ -113,7 +116,7 @@ A provider that reads the editor it suggests in (the other words of the document
 
 ## Character names in a screenplay
 
-`characterNames()` is a trigger for the character lines of the [screenplay type](screenplay.md): it suggests the characters the script has already.
+`characterNames()` is a trigger for the character lines of the [screenplay type](../types/screenplay.md): it suggests the characters the script has already.
 
 ```js
 import { characterNames, createAutocomplete } from 'k-meleon/autocomplete';
@@ -177,7 +180,7 @@ The [Autocomplete page of the site](https://jezoock.github.io/k-meleon/autocompl
 
 ## Entry point
 
-`k-meleon/autocomplete` is an entry point of its own, apart from `k-meleon`, so that an application without autocompletion loads none of it (about 17 kB, 6.4 kB compressed). It is plain code on the plugin contract: it imports no component, so it works with the lazy build (`k-meleon/loader`, the script tag) and with the standalone custom elements (`k-meleon/components/km-editor.js`) alike. Its types (`AutocompleteTrigger`, `DataProvider`, `Suggestion`…) are those of `k-meleon`.
+`k-meleon/autocomplete` is an entry point of its own, apart from `k-meleon`, so that an application without autocompletion loads none of it (minified, 28.1 kB, 10.4 kB compressed; 19.5 kB, 7.2 kB for an application that imports `createAutocomplete()` alone, which drops the ready-made sources). It is plain code on the plugin contract: it imports no component, so it works with the lazy build (`k-meleon/loader`, the script tag) and with the standalone custom elements (`k-meleon/components/km-editor.js`) alike. Its types (`AutocompleteTrigger`, `DataProvider`, `Suggestion`…) are those of `k-meleon`.
 
 `<ds-suggestions>` is defined by the editor in both builds: the lazy build loads its code when a list first opens; `defineCustomElement()` of `km-editor` defines it with the editor, with the one Stencil runtime of the application. Nothing to import or define for it.
 

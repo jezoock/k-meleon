@@ -113,16 +113,30 @@ describe('jsonSource: the URL', () => {
     expect(urls()).toEqual(['https://api.example.com/search?q=a%26b']);
   });
 
+  it('sends no request where a function gives no URL, and refuses what is no URL', async () => {
+    const { fetch } = server();
+    const answer = (given: unknown) => ask(jsonSource({ url: () => given as string, fetch }), 'a');
+    for (const given of [undefined, null]) expect(await answer(given), String(given)).toEqual([]);
+    for (const given of [false, true, 0, 7, {}, ['/people']]) await expect(answer(given), JSON.stringify(given)).rejects.toThrow(TypeError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('checks its options when the source is made', () => {
     const bad: Partial<Record<keyof JsonSourceOptions, unknown>>[] = [
       { url: '' },
       { url: 7 },
       { url: '/people.json' },
       { url: '/people?q={query}', filter: true },
+      { url: '/people.json?limit={limit}', filter: true },
       { items: 7 },
       { map: 'label' },
       { fetch: 'fetch' },
       { headers: 'a: b' },
+      { headers: { 'not a name': 'x' } },
+      { timeout: 0 },
+      { timeout: 1.5 },
+      { timeout: 2 ** 31 },
+      { timeout: Infinity },
       { credentials: 'always' },
       { maxBytes: 0 },
       { maxBytes: 1.5 },
@@ -135,9 +149,35 @@ describe('jsonSource: the request and the response', () => {
   it('asks with GET, same-origin credentials, Accept JSON and the headers given, and a signal that aborts it', async () => {
     const { fetch } = server();
     await ask(source({ fetch }), 'a');
-    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', credentials: 'same-origin' });
+    expect(fetch.mock.calls[0][1].headers).toEqual({ accept: 'application/json' });
     await ask(source({ fetch, credentials: 'omit', headers: { Authorization: 'Bearer t' } }), 'a');
-    expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: 'omit', headers: { Accept: 'application/json', Authorization: 'Bearer t' } });
+    expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: 'omit' });
+    expect(fetch.mock.calls[1][1].headers).toEqual({ accept: 'application/json', authorization: 'Bearer t' });
+  });
+
+  it('takes the headers as an object, pairs or Headers, and an Accept given replaces the default, however it is written', async () => {
+    const sent = async (headers: HeadersInit) => {
+      const { fetch } = server();
+      await ask(source({ fetch, headers }), 'a');
+      return fetch.mock.calls[0][1].headers;
+    };
+    const expected = { accept: 'application/json', authorization: 'Bearer t' };
+    expect(await sent(new Headers({ Authorization: 'Bearer t' }))).toEqual(expected);
+    expect(await sent([['Authorization', 'Bearer t']])).toEqual(expected);
+    for (const name of ['accept', 'Accept', 'ACCEPT']) expect(await sent({ [name]: 'application/vnd.api+json' }), name).toEqual({ accept: 'application/vnd.api+json' });
+  });
+
+  it('gives up a request that takes longer than timeout, whether fetch heeds its signal or not', async () => {
+    const { fetch } = server(() => new Promise<Response>(() => undefined));
+    await expect(ask(source({ fetch, timeout: 20 }), 'a')).rejects.toThrow('did not answer within 20 ms');
+    expect(fetch.mock.calls[0][1].signal?.aborted).toBe(true);
+    // A body that never ends is given up too.
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({ cancel: () => void (cancelled = true) });
+    const slow = server(() => new Response(body, { headers: { 'content-type': 'application/json' } }));
+    await expect(ask(source({ fetch: slow.fetch, timeout: 20 }), 'a')).rejects.toThrow('did not answer');
+    await vi.waitFor(() => expect(cancelled).toBe(true));
   });
 
   it('uses the fetch of the page without one of its own', async () => {
@@ -270,6 +310,13 @@ describe('jsonSource: the items', () => {
     ]);
   });
 
+  it('takes a number as an id where it is exact only', async () => {
+    // JSON.parse() rounds the second one: it would be the id of another entity.
+    const body = '[{"id":9007199254740991,"label":"a"},{"id":12345678901234567890,"label":"b"},{"id":1.5,"label":"c"},{"id":"12345678901234567890","label":"d"}]';
+    const { fetch } = server(() => new Response(body, { headers: { 'content-type': 'application/json' } }));
+    expect((await ask(source({ fetch }), 'a')).map(item => item.id)).toEqual(['9007199254740991', '12345678901234567890']);
+  });
+
   it('leaves out what has no id or label', async () => {
     expect(
       await given([null, 7, 'text', [], {}, { id: '1' }, { label: 'a' }, { id: '', label: 'a' }, { id: true, label: 'a' }, { id: 1, label: 2 }, { id: 'ok', label: 'Ok' }]),
@@ -346,7 +393,28 @@ describe('jsonSource: a list filtered in the page', () => {
   it('gives a function URL an empty query', async () => {
     const url = vi.fn(() => '/people.json');
     await ask(jsonSource({ url, filter: true, fetch: server(() => json(FILE)).fetch }), 'ann', 5);
-    expect(url).toHaveBeenCalledWith('', { limit: 5 });
+    // The list is asked for whole: the limit of the list first shown would cut it for every later search.
+    expect(url).toHaveBeenCalledWith('', { limit: Number.MAX_SAFE_INTEGER });
+  });
+
+  it('gives up a load that never answers, and the next search loads again', async () => {
+    let answers = 0;
+    const { fetch } = server(() => (answers++ ? json(FILE) : new Promise<Response>(() => undefined)));
+    const people = jsonSource({ url: 'people.json', filter: true, timeout: 20, fetch });
+    await expect(ask(people, 'ann')).rejects.toThrow('did not answer');
+    expect(await labels(people, 'ann')).toEqual(['Anne Leroy']);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads nothing while a function gives no URL, and asks it again at the next search', async () => {
+    let ready = false;
+    const { fetch } = server(() => json(FILE));
+    const people = jsonSource({ url: () => (ready ? 'people.json' : null), filter: true, fetch });
+    expect(await labels(people, 'ann')).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    ready = true;
+    expect(await labels(people, 'ann')).toEqual(['Anne Leroy']);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('tries again after a failure', async () => {
