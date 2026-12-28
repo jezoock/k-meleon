@@ -30,6 +30,7 @@ import type {
 import { ConversionError } from '../../core/conversion';
 import { entitiesOf } from '../../core/entity';
 import { checkSchema, checkSyntax } from '../../core/format';
+import { readEntities } from '../../core/read-entities';
 import { SOURCE_TYPE, hasSourceView } from '../../core/source-view';
 import { getDefaultRegistry } from '../../default-registry';
 import { EditorEngine, buildToolbarSpec, convertDocument } from '../../engine';
@@ -789,12 +790,23 @@ export class KmEditor {
 
   /**
    * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text:
-   * `{ kind, id, label }`. In the source view, those of the typed source. Experimental in 0.5.0; `readEntities()` of `k-meleon`
-   * reads them from a value without an editor (in Node too).
+   * `{ kind, id, label }`. In the source view, those of the typed source. While the text type loads, it is waited for: the
+   * answer is that of the value read in it, not of the plain text shown meanwhile. Experimental in 0.5.0; `readEntities()`
+   * of `k-meleon` reads them from a value without an editor (in Node too).
    * @experimental
    */
   @Method()
   async getEntities(): Promise<Entity[]> {
+    this.ensureEngine();
+    // The type asked for is not the one the content is held in yet (it loads, or the editor left the page while it did):
+    // plain text has no entity, so the value is read in that type, as the editor will once it has it.
+    const pending = this.isLoadingType ? this.type || 'plain' : this.interruptedType;
+    if (pending !== undefined) {
+      const registry = getDefaultRegistry();
+      // A type that fails to load leaves the content as it is.
+      const type = await registry.load(pending).catch(() => undefined);
+      if (type) return readEntities(type, this.ensureEngine().getValue(), { resolveType: name => registry.get(name) });
+    }
     return entitiesOf(await this.getDocument());
   }
 

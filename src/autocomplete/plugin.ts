@@ -93,22 +93,31 @@ class Autocompletion {
   private stopped = false;
   /** While a choice is applied: the update it makes is no typing, whatever text it leaves before the caret. */
   private choosing = false;
-  private reported = new Set<string>();
+  /** The triggers, each with the provider of this editor. */
+  private readonly triggers: readonly CompiledTrigger[];
+  /** Whether the text type of the editor has the textblock of a `block` trigger, by its name, once asked. */
+  private readonly hasBlock = new Map<string, boolean>();
 
   constructor(
     private readonly context: PluginContext,
-    private readonly triggers: readonly CompiledTrigger[],
+    triggers: readonly CompiledTrigger[],
+    /** What the plugin told on the console, in any of its editors. */
+    private readonly reported: Set<string>,
   ) {
+    // Before this listens to updates: a provider that keeps what it read from the editor drops it before it is asked.
+    this.triggers = triggers.map(trigger => this.connect(trigger));
     this.window = Math.max(...triggers.map(trigger => trigger.window));
-    this.search = new Search(this.idPrefix, state => this.searched(state));
+    this.search = new Search(this.idPrefix, state => this.searched(state), reported);
     this.last = this.textAtCaret();
     this.disposers.push(context.onUpdate(update => this.updated(update)));
     for (const key of LIST_KEYS) this.disposers.push(context.onKey(key, event => this.key(event)));
     const host = context.host;
     host.addEventListener('focusout', this.focusOut);
-    // `readonly` or `disabled` set while the list is open: the user cannot edit, nothing is suggested.
+    // Read-only or disabled while the list is open: the user cannot edit, nothing is suggested. What is observed is the text
+    // ceasing to be editable, not the `readonly` attribute of the editor: that one may change first (Stencil delays the rest
+    // of a render while a child of the editor, the list itself, is drawing), when `context.readOnly` is still `false`.
     const observer = new MutationObserver(() => context.readOnly && this.close());
-    observer.observe(host, { attributes: true, attributeFilter: ['readonly', 'disabled'] });
+    observer.observe(host, { attributes: true, attributeFilter: ['contenteditable'], subtree: true });
     this.disposers.push(() => {
       host.removeEventListener('focusout', this.focusOut);
       observer.disconnect();
@@ -131,6 +140,23 @@ class Autocompletion {
     this.unmount?.();
     this.list = this.unmount = undefined;
   };
+
+  /**
+   * A trigger with the provider of this editor, where its provider reads the editor (`DataProvider.connect()`). Where that
+   * fails, the provider itself is searched, and the console says so once for the plugin.
+   */
+  private connect(trigger: CompiledTrigger): CompiledTrigger {
+    if (typeof trigger.provider.connect !== 'function') return trigger;
+    const what = `k-meleon: the connect() of the provider of the autocompletion for ${describeTrigger(trigger)}`;
+    try {
+      const provider = trigger.provider.connect(this.context);
+      if (typeof provider?.search === 'function') return { ...trigger, provider };
+      this.reportOnce(`connect-${trigger.index}`, `${what} returned no provider.`);
+    } catch (error) {
+      this.reportOnce(`connect-${trigger.index}`, `${what} threw.`, 'error', error);
+    }
+    return trigger;
+  }
 
   //#region THE TEXT
 
@@ -189,6 +215,7 @@ class Autocompletion {
       return;
     }
     const found = this.find(current.text);
+    if (!found && update.docChanged && update.origin === 'user') this.tellMissingBlocks();
     const typing = !!found && update.docChanged && this.isTyping(update, current.text, current.head, found);
     this.last = current;
     if (!found) {
@@ -206,6 +233,29 @@ class Autocompletion {
     this.dismissed = undefined;
     if (!sameMatch(found, this.match) && !this.takesChoice(found)) return this.close();
     this.show(found);
+  }
+
+  /**
+   * A `block` trigger in an editor whose text type has no such textblock (`character` outside a screenplay) can never open: the
+   * console says so, once for the plugin, when the user writes there.
+   */
+  private tellMissingBlocks(): void {
+    for (const trigger of this.triggers) {
+      const block = trigger.block;
+      if (block === undefined || this.reported.has(`no-block-${trigger.index}`)) continue;
+      let has = this.hasBlock.get(block);
+      if (has === undefined) {
+        // Whether the schema takes one at the start of the document; nothing is changed.
+        has = this.context.selection.block.type === block || this.context.canApply([{ op: 'replace', from: 0, to: 0, content: [{ type: block }] }]);
+        this.hasBlock.set(block, has);
+      }
+      if (!has)
+        this.reportOnce(
+          `no-block-${trigger.index}`,
+          `k-meleon: the autocompletion of ${describeTrigger(trigger)} does not open in the text type "${this.context.textType}", which has no such textblock.`,
+          'warn',
+        );
+    }
   }
 
   /** Whether the editor takes what the trigger inserts there: an entity, in a text type (or a textblock) that has one. */
@@ -460,10 +510,10 @@ class Autocompletion {
 
   //#endregion
 
-  private reportOnce(key: string, message: string, level: 'error' | 'warn' = 'error'): void {
+  private reportOnce(key: string, message: string, level: 'error' | 'warn' = 'error', ...details: unknown[]): void {
     if (this.reported.has(key)) return;
     this.reported.add(key);
-    console[level](message);
+    console[level](message, ...details);
   }
 }
 
@@ -477,8 +527,10 @@ export const createAutocomplete = (options: AutocompleteOptions): EditorPlugin =
   const name = options.name ?? 'autocomplete';
   if (typeof name !== 'string' || !name) throw new TypeError('createAutocomplete(): options.name must be a non-empty string');
   const triggers = options.triggers.map(compileTrigger);
+  // One plugin may be that of many editors (the blocks of a builder): each thing is told once for all of them.
+  const reported = new Set<string>();
   return {
     name,
-    setup: context => new Autocompletion(context, triggers).dispose,
+    setup: context => new Autocompletion(context, triggers, reported).dispose,
   };
 };

@@ -17,7 +17,20 @@ export { ENTITY_KIND, ENTITY_SCHEME, MAX_ENTITY_ID_LENGTH, MAX_ENTITY_LABEL_LENG
 export type { Entity } from './entity';
 export { readEntities } from './read-entities';
 
-export type { AutocompleteInsert, AutocompleteMatch, AutocompleteOptions, AutocompleteTrigger, CreateAutocomplete, DataProvider, SearchOptions, Suggestion } from './autocomplete';
+export type {
+  AutocompleteInsert,
+  AutocompleteMatch,
+  AutocompleteOptions,
+  AutocompleteTrigger,
+  CharacterNamesOptions,
+  CreateAutocomplete,
+  DataProvider,
+  JsonSourceOptions,
+  SearchOptions,
+  StaticSourceOptions,
+  StaticSuggestion,
+  Suggestion,
+} from './autocomplete';
 export type {
   CommandArgs,
   CommandFn,

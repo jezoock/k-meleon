@@ -297,30 +297,49 @@ const MAX_DEFERRED_ROUNDS = 8;
 /** Whether an argument was given a value: a string that is not empty, or anything else but `null`. */
 const hasValue = (value: unknown): boolean => value !== undefined && value !== null && value !== '';
 
+/** What was told of the plugins the editors of a holder share (`activePlugins()`), by plugin. */
+const toldRefusals = new WeakMap<object, Set<string>>();
+
+/**
+ * Reports a refused plugin on the console. In the editors of a holder that keeps their history (the blocks of a builder), which
+ * share its plugins, a plugin that does not suit their type is told once for each reason, not once for each block.
+ */
+const refuse = (plugin: unknown, shared: boolean, message: string, ...details: unknown[]) => {
+  if (shared && typeof plugin === 'object' && plugin !== null) {
+    let told = toldRefusals.get(plugin);
+    if (!told) toldRefusals.set(plugin, (told = new Set()));
+    if (told.has(message)) return;
+    told.add(message);
+  }
+  console.error(message, ...details);
+};
+
 /**
  * The plugins that are active in an editor: the host's, then the type's, each name once. A plugin without a name, with the name
  * of one before it, or whose data the editor cannot use (a chord that is none, an input rule without `match`: `pluginProblem()`),
  * is refused (and reported on the console): none of it applies, not its commands, keys, rules or setup.
  */
-const activePlugins = (host: readonly EditorPlugin[], type: TextType): PluginEntry[] => {
+const activePlugins = (host: readonly EditorPlugin[], type: TextType, shared: boolean): PluginEntry[] => {
   const names = new Set<string>();
   const entries: PluginEntry[] = [];
   const candidates: PluginEntry[] = [...host.map(plugin => ({ plugin, host: true })), ...(type.plugins ?? []).map(plugin => ({ plugin, host: false }))];
   for (const entry of candidates) {
     const name = (entry.plugin as Partial<EditorPlugin> | null)?.name;
     if (typeof name !== 'string' || !name) {
-      console.error('k-meleon: a plugin without a name was refused.', entry.plugin);
+      refuse(entry.plugin, shared, 'k-meleon: a plugin without a name was refused.', entry.plugin);
       continue;
     }
     if (names.has(name)) {
-      console.error(
+      refuse(
+        entry.plugin,
+        shared,
         `k-meleon: the plugin "${name}" was refused: an active plugin has that name already${entry.host ? '' : ` (a plugin of the host, before those of the type "${type.name}")`}.`,
       );
       continue;
     }
     const problem = pluginProblem(entry.plugin, type);
     if (problem) {
-      console.error(`k-meleon: the plugin "${name}" was refused: ${problem}.`, entry.plugin);
+      refuse(entry.plugin, shared, `k-meleon: the plugin "${name}" was refused: ${problem}.`, entry.plugin);
       continue;
     }
     names.add(name);
@@ -403,7 +422,7 @@ export class EditorEngine {
     this.textType = options.textType;
     this.schema = compile(options.textType).schema;
     this.hostPlugins = [...(options.plugins ?? [])];
-    this.active = activePlugins(this.hostPlugins, options.textType);
+    this.active = activePlugins(this.hostPlugins, options.textType, !!options.hostHistory?.());
     this.commands = this.commandsOfPlugins();
     this.runtime = new PluginRuntime({
       get view() {
@@ -1240,7 +1259,7 @@ export class EditorEngine {
     if (next.length === this.hostPlugins.length && next.every((plugin, index) => plugin === this.hostPlugins[index])) return;
     // The new key bindings, rules and commands first: if they cannot be made, the plugins running go on.
     const before = { hostPlugins: this.hostPlugins, active: this.active, commands: this.commands, plugins: this.plugins };
-    const active = activePlugins(next, this.textType);
+    const active = activePlugins(next, this.textType, this.isHostHistory);
     // The same plugins active (another one given was refused): they keep running.
     if (active.length === before.active.length && active.every((entry, index) => entry.plugin === before.active[index].plugin)) {
       this.hostPlugins = next;

@@ -122,7 +122,7 @@ builder.value = '<!-- km:acme/note -->\nRemember\n<!-- /km:acme/note -->\n<!-- k
 builder.addEventListener('kmInput', event => console.log(event.detail.value));
 ```
 
-See [Writing a block type](docs/guides/block-types.md) to add your own, [the readme of km-block-builder](src/components/km-block-builder/readme.md) for its actions, keys, accessibility and styling, and [ADR 0008](docs/adr/0008-block-builder.md) for its design.
+Its `plugins` property gives every text block the same plugins (mentions, tags: [Autocompletion](docs/guides/autocomplete.md)), and `getEntities()` lists what the page mentions. See [Writing a block type](docs/guides/block-types.md) to add your own, [the readme of km-block-builder](src/components/km-block-builder/readme.md) for its actions, keys, accessibility and styling, and [ADR 0008](docs/adr/0008-block-builder.md) for its design.
 
 ### Toolbar
 
@@ -184,7 +184,7 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 
 ### Plugins and linked entities (experimental)
 
-A plugin adds code to an editor: it watches the text at the caret, decorates it, takes keys and shows an element next to the caret, as an autocompletion of mentions does. `editor.plugins = [plugin]` gives the host's; a text type can bring its own. What it inserts is a linked entity, the `entity` atom, which Markdown writes `[@Léa](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa</span>`; `editor.getEntities()` and `readEntities(type, value)` (of `k-meleon`, in Node too) list them. `createAutocomplete()` of `k-meleon/autocomplete` is that autocompletion, on the list of dot-stash: `editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider }] })]`. All are experimental in 0.5.0. See [Editor plugins](docs/guides/plugins.md) and [Autocompletion](docs/guides/autocomplete.md).
+A plugin adds code to an editor: it watches the text at the caret, decorates it, takes keys and shows an element next to the caret, as an autocompletion of mentions does. `editor.plugins = [plugin]` gives the host's; a text type can bring its own. What it inserts is a linked entity, the `entity` atom, which Markdown writes `[@Léa](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa</span>`; `editor.getEntities()` and `readEntities(type, value)` (of `k-meleon`, in Node too) list them. `createAutocomplete()` of `k-meleon/autocomplete` is that autocompletion, on the list of dot-stash: `editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider }] })]`, with ready-made providers for a list (`staticSource`) and for JSON (`jsonSource`), and the character names of a screenplay (`characterNames`). All are experimental in 0.5.0. See [Editor plugins](docs/guides/plugins.md) and [Autocompletion](docs/guides/autocomplete.md).
 
 ### With a script tag
 

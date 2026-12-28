@@ -99,6 +99,18 @@ The builder has **one history** for the whole page: typing, the commands of the 
 
 "Block settings" in the toolbar of a block opens a panel of its attributes, a field for each from its `AttrSpec` (`values`: a list; `boolean`: a box; `number`; `format: 'url'`, checked with `isSafeUrl`; `json`), and, for a text block whose type allows several, its text type (converted by its editor, which asks first when content would be lost). A field is applied when it changes (Enter, or leaving it) as one change of the history; a value the type refuses is shown with why, and not applied. The panel is a column beside the blocks on a builder of 640 px or more, a sheet at the bottom of the screen on a narrower one or a touch screen; it follows the selected block; Escape or its close button close it. Labels are those of the attribute in `labels` (`alt`, or `heading.level` for one type), else its name.
 
+## Plugins and entities
+
+`builder.plugins = [...]` (a property, experimental in 0.5.0) gives the editor of every text block the host's [plugins](../../../docs/guides/plugins.md): the blocks there, those added later, those in containers; before the plugins of the block's text type. The same rules as `<km-editor>.plugins`: assign a new array to change them; the same objects in the same order change nothing. One plugin object serves every block, and what it cannot do in a block is told once, not once a block. An [autocompletion](../../../docs/guides/autocomplete.md#in-the-block-builder-plugins) is one:
+
+```js
+builder.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: staticSource(people) }] })];
+```
+
+Its keys go before the builder's ([Keyboard](#keyboard)), and a choice is one step of the builder's history. Entities need a text type that has them (`markdown`, `html`): the default type of a paragraph, `plain`, has none.
+
+`await builder.getEntities()` lists the linked entities of the whole page, in order (`{ kind, id, label }`), read from the value: blocks not drawn yet included, blocks of unknown types not.
+
 ## Toolbars
 
 One formatting toolbar (`<km-toolbar>`), above the blocks, is connected to the editor of the selected text block; it shows that type's commands, without undo and redo (the builder's). It and the history buttons stay in sight while the page scrolls.
@@ -201,6 +213,7 @@ field: form-associated (`name`, `required`, `readonly`, `disabled`, a disabled `
 | `labels`            | `labels`             | The texts of the builder, of its editors and of their toolbars, to translate them: an object or a JSON string. The keys of the builder start with `block` (`blockMoveUp`: "Move up"; see the readme); the label of a block type is the text of its name (`paragraph`); the other keys are those of `<km-editor>`. `k-meleon/labels/fr` has them all in French.                                                                                                                                                                                                                                                                                   | `EditorLabels \| string`                                                  | `{}`        |
 | `name`              | `name`               | The name of the field in the form data: the form data gets `value` under it (a builder without a name submits nothing).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `string`                                                                  | `undefined` |
 | `pendingUploads`    | `pending-uploads`    | How many uploads of images are pending (read-only; `kmUploadChange` says when it changes). While one is, the builder is invalid (`validity.customError`), so that a form is not submitted without the picture.                                                                                                                                                                                                                                                                                                                                                                                                                                   | `number`                                                                  | `undefined` |
+| `plugins`           | --                   | The plugins of the host (`EditorPlugin`, docs/guides/plugins.md), given to the editor of every text block, those in containers and those added later included: `builder.plugins = [mentions]`. As `<km-editor>.plugins`: a property only (no attribute), before the plugins of the block's text type; a new array of the same plugin objects, in the same order, changes nothing. One plugin object serves every block: what it keeps of an editor belongs in its `setup()`. Experimental in 0.5.0.                                                                                                                                              | `EditorPlugin[]`                                                          | `[]`        |
 | `readonly`          | `readonly`           | The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).                                                                                                                                                                                                                                                                                                                                                                                                       | `boolean`                                                                 | `undefined` |
 | `required`          | `required`           | The builder must have content for its form to be submitted (`valueMissing`): a block that is not an empty text block.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `boolean`                                                                 | `undefined` |
 | `upload`            | --                   | The upload of the host, for the files the user picks, drops or pastes into an image: it stores the file and resolves with the URL it is served at (or `{ url, alt, width, height }`); `signal` is aborted when the upload is cancelled or no longer wanted. Only a URL `isSafeUrl()` accepts is kept, never a `data:` or `blob:` one. Without it, an image takes a URL only.                                                                                                                                                                                                                                                                     | `(file: File, context: BlockUploadContext) => Promise<BlockUploadResult>` | `undefined` |
@@ -243,6 +256,19 @@ The content as JSON: `{ format: 'k-meleon/blocks', version: 1, blocks }` (docs/b
 #### Returns
 
 Type: `Promise<BlockDocumentJson>`
+
+
+
+### `getEntities() => Promise<Entity[]>`
+
+The linked entities of the whole page (`entity` atoms: the mentions an autocompletion inserted), in the order of the blocks
+and of the text: `{ kind, id, label }`, as `<km-editor>.getEntities()`. Read from the value of each text block in its text
+type (loaded if it is not yet), not from the editors. A block of a type the page does not have is not read, nor is one
+whose text type cannot be loaded. Experimental in 0.5.0.
+
+#### Returns
+
+Type: `Promise<Entity[]>`
 
 
 

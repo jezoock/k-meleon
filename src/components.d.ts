@@ -53,6 +53,11 @@ export namespace Components {
          */
         "getDocument": () => Promise<BlockDocumentJson>;
         /**
+          * The linked entities of the whole page (`entity` atoms: the mentions an autocompletion inserted), in the order of the blocks and of the text: `{ kind, id, label }`, as `<km-editor>.getEntities()`. Read from the value of each text block in its text type (loaded if it is not yet), not from the editors. A block of a type the page does not have is not read, nor is one whose text type cannot be loaded. Experimental in 0.5.0.
+          * @experimental
+         */
+        "getEntities": () => Promise<Entity[]>;
+        /**
           * The accessible name of the list of blocks. Default: the text `blockList` of `labels` ("Blocks").
          */
         "label": string;
@@ -70,6 +75,12 @@ export namespace Components {
           * @readonly
          */
         "pendingUploads": number;
+        /**
+          * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md), given to the editor of every text block, those in containers and those added later included: `builder.plugins = [mentions]`. As `<km-editor>.plugins`: a property only (no attribute), before the plugins of the block's text type; a new array of the same plugin objects, in the same order, changes nothing. One plugin object serves every block: what it keeps of an editor belongs in its `setup()`. Experimental in 0.5.0.
+          * @experimental 
+          * @default []
+         */
+        "plugins": EditorPlugin[];
         /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */
@@ -162,7 +173,7 @@ export namespace Components {
          */
         "getDocument": () => Promise<KmDocument>;
         /**
-          * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text: `{ kind, id, label }`. In the source view, those of the typed source. Experimental in 0.5.0; `readEntities()` of `k-meleon` reads them from a value without an editor (in Node too).
+          * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text: `{ kind, id, label }`. In the source view, those of the typed source. While the text type loads, it is waited for: the answer is that of the value read in it, not of the plain text shown meanwhile. Experimental in 0.5.0; `readEntities()` of `k-meleon` reads them from a value without an editor (in Node too).
           * @experimental
          */
         "getEntities": () => Promise<Entity[]>;
@@ -509,6 +520,12 @@ declare namespace LocalJSX {
           * @readonly
          */
         "pendingUploads"?: number;
+        /**
+          * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md), given to the editor of every text block, those in containers and those added later included: `builder.plugins = [mentions]`. As `<km-editor>.plugins`: a property only (no attribute), before the plugins of the block's text type; a new array of the same plugin objects, in the same order, changes nothing. One plugin object serves every block: what it keeps of an editor belongs in its `setup()`. Experimental in 0.5.0.
+          * @experimental 
+          * @default []
+         */
+        "plugins"?: EditorPlugin[];
         /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */

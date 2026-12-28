@@ -4,6 +4,7 @@ import type { EditorErrorDetail, KmDocument, KmElementNode, TextType, TypeChange
 import { registerTextType } from '../../default-registry';
 import { mount, nextFrame } from '../../../test/helpers/browser';
 import { markdown } from '../../../test/fixtures/text-types';
+import { markdown as richMarkdown } from '../../types/markdown';
 
 // The text types of the registry in the editor (KM-05): `type` resolves through the registry, loads on demand, and can change
 // on a live editor. The registry is the page's (`registerTextType()` of the sources reaches the build the browser loaded, as
@@ -276,6 +277,33 @@ describe('km-editor, text types of the registry', () => {
       const third = await mount<Editor>(`<km-editor type="${name}" value="e;f"></km-editor>`);
       expect(lines(third)).toEqual(['e', 'f']);
       expect(loads).toBe(1);
+    });
+
+    it('is waited for by getEntities(), which never answers from the plain text shown meanwhile', async () => {
+      const name = uniqueName();
+      const loading = gate<TextType>();
+      registerTextType(name, () => loading.promise);
+      const value = 'Ask [@Léa](km:user/42)';
+      document.body.innerHTML = `<km-editor type="${name}" value="${value}"></km-editor><km-editor type="${name}" value="${value}"></km-editor>`;
+      const [shown, removed] = Array.from(document.querySelectorAll<Editor>('km-editor'));
+      await Promise.all([shown.componentOnReady(), removed.componentOnReady()]);
+      await nextFrame();
+
+      let answered = false;
+      const asked = shown.getEntities().finally(() => (answered = true));
+      // Removed while its type loads: it does not take the type, and still answers for its value.
+      removed.remove();
+      await nextFrame();
+      const fromRemoved = removed.getEntities();
+      await nextFrame();
+      expect(answered).toBe(false);
+      expect(await shown.getValue()).toBe(value);
+
+      loading.resolve({ ...richMarkdown, name });
+      const entities = [{ kind: 'user', id: '42', label: '@Léa' }];
+      expect(await asked).toEqual(entities);
+      expect(await fromRemoved).toEqual(entities);
+      expect(await shown.getEntities()).toEqual(entities);
     });
 
     it('is also loaded by a change of type on a live editor, which goes on meanwhile', async () => {

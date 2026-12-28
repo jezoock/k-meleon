@@ -93,9 +93,20 @@ describe('createAutocomplete: a mention', () => {
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     expect(labelsOf(editor)).toEqual(['Léa Martin', 'Léon Durand']);
     expect(activeLabel(editor)).toBe('Léa Martin');
-    // What matches the query is marked, accents aside.
-    await vi.waitFor(() => expect(listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent).toBe('Lé'));
-    expect(editor.querySelector('.km-autocomplete-query')?.textContent).toBe('@lé');
+    // What matches the query is marked, accents aside. The list draws it at the next animation frame, which WebKit in CI can
+    // give more than a second late (no frame in the whole of a `waitFor`, the list already given the mark): it is waited for,
+    // not raced against the clock. The value and the query with the mark: a failure then says where the last letter stopped.
+    const asked = performance.now();
+    await nextFrame();
+    const waited = performance.now() - asked;
+    if (waited > 500) console.warn(`The next animation frame came after ${waited.toFixed(0)} ms.`);
+    await vi.waitFor(() =>
+      expect({
+        value: editor.value,
+        query: editor.querySelector('.km-autocomplete-query')?.textContent,
+        mark: listOf(editor)?.querySelector('.ds-suggestions__mark')?.textContent,
+      }).toEqual({ value: 'Hi @lé', query: '@lé', mark: 'Lé' }),
+    );
     await userEvent.keyboard('{ArrowDown}');
     expect(activeLabel(editor)).toBe('Léon Durand');
     // The arrows stop at the ends.
@@ -495,6 +506,8 @@ describe('createAutocomplete: its life', () => {
     await userEvent.keyboard(' @l');
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     editor.readonly = true;
+    // The editor makes its text read-only when it renders, at an animation frame (late in WebKit, at times: see above).
+    await nextFrame();
     await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
     expect(content(editor).getAttribute('role')).toBe('textbox');
     editor.readonly = false;
@@ -505,6 +518,22 @@ describe('createAutocomplete: its life', () => {
     await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
     content(editor).blur();
     await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+  });
+
+  it('closes when read-only takes effect after the attribute, the list drawing at that moment', async () => {
+    const editor = await editorOf();
+    editor.plugins = [mentions()];
+    await userEvent.keyboard(' @l');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await nextFrame();
+    editor.readonly = true;
+    // Asked to draw again after the editor was: Stencil then ends the editor's render, which makes the text read-only, only
+    // once the list has drawn, later than the `readonly` attribute.
+    (listOf(editor) as List).label = 'Other';
+    await nextFrame();
+    await vi.waitFor(() => expect(content(editor).getAttribute('contenteditable')).toBe('false'));
+    await vi.waitFor(() => expect(listOf(editor)?.open).toBe(false));
+    expect(content(editor).getAttribute('role')).toBe('textbox');
   });
 
   it('follows the caret in the query, and closes when it leaves it, or on a selection', async () => {
