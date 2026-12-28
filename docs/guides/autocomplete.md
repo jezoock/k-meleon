@@ -21,7 +21,159 @@ editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', 
 
 Typing `@lé` shows the people whose name the server gives for `lé`; Enter (or Tab, or a click) inserts `@Léa Martin`, an entity that Markdown writes `[@Léa Martin](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa Martin</span>`. `editor.getEntities()`, and `readEntities(type, value)` on a server, list them ([Entities](plugins.md#entities)).
 
-<!-- KM-43: ready-made providers (staticSource, jsonSource), the block builder's `plugins`, the screenplay's character names and the demo go here. -->
+## Ready-made sources
+
+Two providers come with the plugin, for a list in memory and for JSON. Both are exported by `k-meleon/autocomplete`, and are **experimental in 0.5.0**, as the rest.
+
+### A list in memory: `staticSource()`
+
+```js
+import { createAutocomplete, staticSource } from 'k-meleon/autocomplete';
+
+const people = staticSource([
+  { id: '42', label: 'Léa Martin', description: 'Design', keywords: ['lea@example.org'] },
+  { id: '7', label: 'Léon Durand', description: 'Sales' },
+]);
+const tags = staticSource(['design', 'launch']); // a string is its own id and label
+
+editor.plugins = [
+  createAutocomplete({
+    triggers: [
+      { trigger: '@', kind: 'user', provider: people },
+      { trigger: '#', kind: 'tag', provider: tags },
+    ],
+  }),
+];
+```
+
+- A query matches without case nor accents (`lea` finds Léa). The labels that start with it come first, then those with a word that starts with it (a word starts after a space or a punctuation mark: `luc` finds Jean-Luc), then the items whose `keywords` do. With `{ anywhere: true }` it also matches inside words, last: for languages written without spaces. Within a rank, the order of your list is kept.
+- `description` is not searched (a query would match a whole team): put what must be found in `keywords`, which are never shown.
+- An empty query (`@` alone) gives the first items.
+- The list is read once, when the source is made: make a new source for a new list. An item without a string `label` is left out, the first of two with one `id` is kept, and a choice gets your object back (its `data` in `onChoose`).
+- It answers at once, without debounce nor cache, and is meant for thousands of items: a search of 10,000 takes a few milliseconds.
+
+### JSON: `jsonSource()`
+
+```js
+import { createAutocomplete, jsonSource } from 'k-meleon/autocomplete';
+
+// The server filters: GET /api/people?q=l%C3%A9&limit=8
+const people = jsonSource({ url: '/api/people?q={query}&limit={limit}' });
+
+// A static file, fetched once and filtered in the page: { "pages": [{ "id": "p1", "label": "Plan" }] }
+const pages = jsonSource({ url: '/data/pages.json', items: 'pages', filter: { anywhere: true } });
+```
+
+The response is a list, or holds one (`items`), of objects with `id` (a string or a number), `label`, and optionally `description` and `image`. Anything else in them is ignored; give `map` to read another shape:
+
+```js
+const users = jsonSource({
+  url: 'https://api.example.com/users?search={query}',
+  items: 'data.users',
+  map: user => (user.active ? { id: user.id, label: user.name, image: user.avatar } : null),
+});
+```
+
+| Option        | Default         | What it does                                                                                                                                                                                                                                                                |
+| ------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`         | (required)      | An `http:` or `https:` URL, absolute or relative to the page. In a string, `{query}` is the query, percent-encoded, and `{limit}` the most suggestions shown. A function `(query, { limit }) => string \| URL` gets the query **percent-encoded already**: use it as it is. |
+| `items`       | the response    | Where the list is: a path of property names (`'data.users'`), or a function `(data) => list`.                                                                                                                                                                               |
+| `map`         | four strings    | `(item) => Suggestion \| null`; `null` leaves the item out. The default reads `id`, `label`, `description` and `image`.                                                                                                                                                     |
+| `filter`      | `false`         | `true`, or the options of `staticSource()`: fetch the list once (the URL takes no `{query}`; a function gets `''`), then filter it in the page. A failed load is tried again at the next keystroke. The list is kept as long as the source.                                 |
+| `headers`     | none            | Headers added to `Accept: application/json`.                                                                                                                                                                                                                                |
+| `credentials` | `'same-origin'` | `'omit'`, `'same-origin'` or `'include'`, as in `fetch()`.                                                                                                                                                                                                                  |
+| `fetch`       | `fetch()`       | `(url, init) => Promise<Response>`, in its place: to add a fresh token, to `POST`, to use your HTTP client. It gets the URL checked and the `init` of the request (give `init.signal` to your request, so that an abort cancels it).                                        |
+| `maxBytes`    | `1000000`       | The longest response read, in bytes once decompressed.                                                                                                                                                                                                                      |
+
+Options it cannot run throw a `TypeError` when the source is made.
+
+### Security
+
+The query is whatever was typed, and a response is data from the network. `jsonSource()` guards against both:
+
+- **The query stays a value.** It is percent-encoded, so `&`, `#`, `/` or `?` typed stay part of it. A template takes `{query}` in the path, the query string or the fragment, never in the scheme or the host (refused when the source is made), and a query that would still change the path (`..` in a segment) sends no request. A function URL is your code: it gets the query encoded, and is checked for its scheme only.
+- **`http:` and `https:` only.** `javascript:`, `data:`, `blob:` and `file:` URLs are refused: when the source is made, or at the search for a function. A page not served over HTTP (`file:`) cannot use a relative URL.
+- **The response is checked**: the status must be a success (`response.ok`), the content type JSON (`application/json`, `text/json` or a `+json` type), and the body is read as a stream and dropped past `maxBytes`. It is read with `JSON.parse()`.
+- **Nothing of it is merged.** The default mapping builds a new object of four strings from the item's own properties, so `__proto__` or `constructor` keys are data like any other. With your own `map`, keep it that way: no `Object.assign()` nor spread of an item.
+
+What it does not do: redirects are followed, and `headers` go with them as `fetch()` sends them, so the endpoint is trusted (give `fetch` with `redirect: 'error'` otherwise); and an `image` is loaded from wherever the response says (your Content Security Policy is what limits that). Your server still authorizes each request: anyone can send it.
+
+A request or a response that is refused is a failure of the provider: the list shows nothing, the console says so once, and the editor goes on.
+
+## A provider of your own
+
+A provider is an object with `search()` (the contract above, [Providers](#providers)). What to see to:
+
+- **Abort.** Give `signal` to `fetch()`, or stop your work when it aborts. A rejection after an abort is ignored: nothing is reported.
+- **Errors.** Throw or reject: the plugin reports it once on the console and shows nothing until a search succeeds again. Do not answer `[]` for a failure: the answer would be cached for five minutes.
+- **Caching.** The answers of an asynchronous provider are cached by query in each editor (`cache`, per trigger): with `cache: false` for results that must be fresh. A provider answering synchronously is not cached, and is asked at each keystroke: keep it fast.
+- **Limit.** Give at most `limit` suggestions.
+
+A provider that reads the editor it suggests in (the other words of the document, the attributes of its block) has `connect(context)`: it is called once per editor, before any search, with the [plugin context](plugins.md), and what it returns is searched in that editor. `context.getDocument()` builds the whole document: read it when a list opens, keep what you need, and drop it when `context.onUpdate()` says the document changed elsewhere.
+
+## Character names in a screenplay
+
+`characterNames()` is a trigger for the character lines of the [screenplay type](screenplay.md): it suggests the characters the script has already.
+
+```js
+import { characterNames, createAutocomplete } from 'k-meleon/autocomplete';
+
+const editor = document.querySelector('km-editor'); // type="screenplay"
+editor.plugins = [createAutocomplete({ triggers: [characterNames({ names: ['Nora Quinn'] })] })];
+```
+
+In the flow of writing (an action line, Enter twice, the cue), the list opens at the first letter of the cue, not on the empty line, where Enter still leaves it. Enter or Tab writes the name, with no list left open: the next Enter goes to the dialogue. Once a name is typed in full there is no list either, so writing a cue out and pressing Enter works as without it.
+
+- The names are those of the cues of the script, without extensions (`(V.O.)`, `(O.S.)`, `(CONT'D)`), the `^` of dual dialogue and the `@` of a forced cue; without case nor accents, written as they first appear. Inline notes and omitted text are not read. The most frequent come first, then the first to speak. The cue being written is not suggested to itself.
+- `names` adds characters who have not spoken yet (a cast list), in capitals, after those of the script.
+- A query matches the start of a name or of one of its words.
+- The script is read when a cue is started, not at each keystroke.
+- In the source view there are no suggestions (plugins do not run there). In the block builder, each block is its own editor: the names are those of the script of that block, and `names`.
+
+## In the block builder: `plugins`
+
+`<km-block-builder>.plugins` gives plugins to the editor of every text block: those there, those added later, those in columns and quotes. A property only, experimental as `<km-editor>.plugins`, and the same rules: assign a new array to change them, and the same plugin objects in the same order change nothing.
+
+```js
+import { characterNames, createAutocomplete, staticSource } from 'k-meleon/autocomplete';
+
+builder.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: staticSource(people) }] })];
+
+// Text blocks in Markdown: the default type of a paragraph, plain, takes no entity.
+builder.value = '<!-- km:paragraph {"textType":"markdown"} -->\nHello\n<!-- /km:paragraph -->';
+
+builder.addEventListener('kmChange', async () => {
+  const mentioned = await builder.getEntities(); // [{ kind: 'user', id: '42', label: '@Léa Martin' }, …]
+});
+```
+
+- One plugin serves every block: its state is per editor (`setup()`), and a source may be shared (`jsonSource()` with `filter` fetches its file once for all of them).
+- The plugins of the host come before those of the block's text type.
+- A trigger that does not suit a block does not open there, and the console says so once for the plugin, not once a block: an entity trigger in a paragraph of plain text, `characterNames()` outside a screenplay. So one autocompletion can serve a page of mixed blocks.
+- `builder.getEntities()` lists the entities of the whole page, in order. It reads the value, not the editors, so it includes blocks not drawn yet; it does not read a block of a type the page does not have.
+
+On a server, `k-meleon/blocks` and `readEntities()` of `k-meleon` do the same, without a DOM:
+
+```js
+import { readEntities } from 'k-meleon';
+import { createBlockModel, createBlockTypeRegistry, registerBaseBlockTypes, walkBlocks } from 'k-meleon/blocks';
+import { html } from 'k-meleon/types/html';
+import { markdown } from 'k-meleon/types/markdown';
+
+const registry = createBlockTypeRegistry();
+registerBaseBlockTypes(registry); // and your own block types
+const textTypes = { html, markdown };
+
+const mentioned = [];
+walkBlocks(createBlockModel({ registry }).parse(value).tree.blocks, block => {
+  const type = block.kind === 'text' && textTypes[block.textType];
+  if (type) mentioned.push(...readEntities(type, block.value));
+});
+```
+
+## Demo
+
+The [Autocomplete page of the site](https://jezoock.github.io/k-meleon/autocomplete/) shows mentions, tags and pages, the character names of a screenplay and the block builder with plugins; [its code](../../site/autocomplete) is short.
 
 ## Entry point
 
@@ -79,6 +231,7 @@ A pattern is matched against at most `2 × maxLength` characters before the care
 ```ts
 interface DataProvider {
   search(query: string, options: { signal: AbortSignal; limit: number }): readonly Suggestion[] | PromiseLike<readonly Suggestion[]>;
+  connect?(context: PluginContext): DataProvider; // for a provider that reads its editor (below)
 }
 
 interface Suggestion {
@@ -152,6 +305,6 @@ The list is in the overlay layer of the editor ([The overlay layer](plugins.md#t
 
 The custom properties are those of `<ds-suggestions>` (`--ds-suggestions-max-height`, `-width`, `-background`, `-color`, `-border-color`, `-radius`, `-shadow`, `-active-background`, `-active-color`, `-description-color`, `-mark-color`, `-mark-background`, `-image-size`).
 
-## In the block builder
+## Keys in the block builder
 
-A text type can bring the autocompletion (`TextType.plugins`), and so can a plugin set on the editor of a block. In a block, the keys go to the list before the builder: Enter chooses (the block is not split), Escape closes the list (the caret stays in the block), the arrows move in the list (not to the next block). While the list is open, the builder's "/" menu does not open, and closes if it was; the text is then the combobox of the plugin's list, and the menu closing never takes its attributes away. The choice is one step of the builder's history.
+The autocompletion reaches the blocks by `builder.plugins` ([above](#in-the-block-builder-plugins)) or by their text type (`TextType.plugins`). In a block, the keys go to the list before the builder: Enter chooses (the block is not split), Escape closes the list (the caret stays in the block), the arrows move in the list (not to the next block). While the list is open, the builder's "/" menu does not open, and closes if it was; the text is then the combobox of the plugin's list, and the menu closing never takes its attributes away. The choice is one step of the builder's history.

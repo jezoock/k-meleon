@@ -99,6 +99,18 @@ The builder has **one history** for the whole page: typing, the commands of the 
 
 "Block settings" in the toolbar of a block opens a panel of its attributes, a field for each from its `AttrSpec` (`values`: a list; `boolean`: a box; `number`; `format: 'url'`, checked with `isSafeUrl`; `json`), and, for a text block whose type allows several, its text type (converted by its editor, which asks first when content would be lost). A field is applied when it changes (Enter, or leaving it) as one change of the history; a value the type refuses is shown with why, and not applied. The panel is a column beside the blocks on a builder of 640 px or more, a sheet at the bottom of the screen on a narrower one or a touch screen; it follows the selected block; Escape or its close button close it. Labels are those of the attribute in `labels` (`alt`, or `heading.level` for one type), else its name.
 
+## Plugins and entities
+
+`builder.plugins = [...]` (a property, experimental in 0.5.0) gives the editor of every text block the host's [plugins](../../../docs/guides/plugins.md): the blocks there, those added later, those in containers; before the plugins of the block's text type. The same rules as `<km-editor>.plugins`: assign a new array to change them; the same objects in the same order change nothing. One plugin object serves every block, and what it cannot do in a block is told once, not once a block. An [autocompletion](../../../docs/guides/autocomplete.md#in-the-block-builder-plugins) is one:
+
+```js
+builder.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: staticSource(people) }] })];
+```
+
+Its keys go before the builder's ([Keyboard](#keyboard)), and a choice is one step of the builder's history. Entities need a text type that has them (`markdown`, `html`): the default type of a paragraph, `plain`, has none.
+
+`await builder.getEntities()` lists the linked entities of the whole page, in order (`{ kind, id, label }`), read from the value: blocks not drawn yet included, blocks of unknown types not.
+
 ## Toolbars
 
 One formatting toolbar (`<km-toolbar>`), above the blocks, is connected to the editor of the selected text block; it shows that type's commands, without undo and redo (the builder's). It and the history buttons stay in sight while the page scrolls.
