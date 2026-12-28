@@ -4,6 +4,92 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+Autocompletion from linked data.
+
+- **Plugins.** An editor runs plugins, and a host can give its own through `plugins`.
+- **Linked entities.** What a plugin inserts can be a linked entity, an atom that Markdown writes `[@Léa](km:user/42)`. `getEntities()` and `readEntities()` list them.
+- **Autocompletion.** `createAutocomplete()`, in the new entry point `k-meleon/autocomplete`, suggests entities or text while the user types a trigger (`@lé`). The list sits next to the caret: `<ds-suggestions>` of dot-stash 0.7.0. Ready-made sources cover a list, a JSON endpoint and the character names of a screenplay.
+- **The block builder.** It takes the same plugins, and its "/" menu moves to the same list. Enter in the middle of a block now splits it.
+
+Plugins, entities and autocompletion are experimental in 0.5.0: they may change in a minor release.
+
+### Added
+
+- Editor plugins: the experimental `plugins` property of `<km-editor>` (KM-40, [docs/guides/plugins.md](docs/guides/plugins.md), [ADR 0006](docs/adr/0006-plugins-and-entities.md) amendments).
+  - A plugin brings commands, key bindings and input rules as data, and a `setup(context)` that runs while the rich view is shown. Its disposer runs when the plugin stops.
+  - `PluginContext` gives:
+    - `onUpdate`;
+    - `setDecorations`: inline, block and widget decorations;
+    - `onKey`, before every keymap;
+    - `coordsAt`;
+    - `mount`, into a top-layer overlay that stays above dialogs and popovers;
+    - `apply`;
+    - `setAttributes()`, an allow-list of the ARIA combobox attributes on the editable element (KM-42);
+    - `canApply()` (KM-42).
+
+    The core types gain `EditorUpdate.input` (paste, drop, cut, history or composition) and `SelectionInfo.code`, which is also in the detail of `kmSelectionChange` (KM-42).
+
+  - Host plugins come before those of the text type. A new array of the same plugin objects, in the same order, changes nothing.
+  - Bad plugin data, errors and rejected setups are refused or reported with the plugin's name, and the other plugins keep running.
+
+- Linked entities, an `entity` atom (KM-40):
+  - The Markdown and HTML types read and write it: `[@Léa](km:user/42)`, with the reserved `km:` prefix ([Markdown](docs/types/markdown.md#linked-entities)), and `<span data-km-entity="user" data-id="42">@Léa</span>` ([HTML](docs/types/html.md#linked-entities)). The other types keep the label, and a conversion reports the loss.
+  - `getEntities()` of `<km-editor>` lists the entities of the content, waiting for a text type that loads (KM-43). `readEntities(type, value)` of `k-meleon` reads them from a value, in Node too.
+  - Ids and labels are bounded, and C0 control characters are not valid in ids (KM-42).
+  - The theme draws them with `.km-entity` and `--km-content-entity-color`, `--km-content-entity-background` and `--km-content-entity-radius`.
+- `createAutocomplete()`, in the new entry point `k-meleon/autocomplete` (KM-42, [docs/guides/autocomplete.md](docs/guides/autocomplete.md), [ADR 0011](docs/adr/0011-autocomplete.md)):
+  - **Triggers.** It has four kinds:
+    - a prefix at the start of a word (`@`, `#`);
+    - a pair (`[[` … `]]`);
+    - a regular expression;
+    - a textblock type.
+
+    Each kind has its options (`kind`, `insert`, `in`, `minLength`, `maxLength`, `spaces`, `limit`, `debounce`, `cache`, `tabChooses`, `showEmpty`, `onChoose`…). Matching reads a bounded text before the caret.
+
+  - **Providers.** `search(query, { signal, limit })` may be synchronous or return a promise.
+    - Asynchronous answers are debounced (150 ms), aborted when the query changes, cached per editor (50 queries for 5 minutes) and dropped when late. "Loading" shows after 300 ms.
+    - A failure is reported once. Suggestions whose id or label cannot make an entity are left out.
+  - **Choosing.** Enter, Tab or a click inserts an entity or text in one undo step, also in the history of the block builder. Escape closes the list.
+  - **Accessibility.** While the list shows options, the text is an ARIA combobox. The labels are translated, in French in `k-meleon/labels/fr`.
+  - **Placement and theme.** The list is placed next to the caret, above a toolbar docked at the bottom of the screen. The theme draws it in light, dark and forced colors (`.km-autocomplete`, `.km-autocomplete-query`).
+  - **Size.** The entry point is apart from `k-meleon`, so the main entry does not grow: 28.1 kB, 10.4 kB compressed (KM-43).
+
+- Ready-made sources in `k-meleon/autocomplete` (KM-43):
+  - `staticSource(items)`, a list in memory searched without case or accents. Label starts come first, then word starts, then `keywords`.
+  - `jsonSource(options)`, a JSON endpoint, or a static file fetched once and filtered in the page (`filter`).
+    - The query is always encoded and cannot change the host or the scheme, and only `http:` and `https:` are accepted.
+    - The response must be a success with a JSON content type. It is read as a stream up to `maxBytes` (1 MB) within `timeout` (30 s), and parsed with `JSON.parse()`.
+    - Items are read as four strings, so there is no prototype pollution. Credentials are `same-origin` by default.
+    - The threat model is in ADR 0011.
+  - `characterNames()`, a trigger for the character lines of the screenplay type. It suggests the characters the script has, without extensions (`(V.O.)`, `(CONT'D)`), the most frequent first, then the names the host gives.
+  - `DataProvider.connect(context)`, for a provider that reads the editor it suggests in.
+- In `<km-block-builder>`:
+  - the experimental `plugins` property, given to the editor of every text block (KM-43);
+  - `getEntities()` for the whole page, read from the value, so it includes blocks not drawn yet (KM-43);
+  - while a plugin's list is open in a block, Enter, Escape and the arrows go to the list, and no "/" menu opens (KM-42).
+- The settings panel of the builder labels the values of attributes with `labels` (`<type>.<attribute>.<value>`, else `<attribute>.<value>`) (KM-44).
+- An Autocomplete page on the site, with mentions, pages, a screenplay and a block builder (KM-43).
+
+### Changed
+
+- k-meleon uses dot-stash 0.7.0, for `<ds-suggestions>` (KM-41, [dot-stash#14](https://github.com/jezoock/dot-stash/pull/14)).
+  - `<km-editor>` depends on it. In the lazy build, `ds-suggestions` is a chunk of its own, loaded when a list first opens.
+  - The custom-elements `km-editor` defines it with the application's runtime. That costs 6.7 kB compressed, even without autocompletion.
+- The "/" menu of the block builder is a `<ds-suggestions>`, with the same keys, labels and behaviour (KM-42).
+- Enter in the middle of a top-level paragraph, heading or list item of the builder splits it into two blocks of the same type, text type and attributes (a list item into two items), as one change of the history (KM-44).
+  - Backspace right after a split takes it back.
+  - Any other join of two text blocks merges their documents where they meet. Code blocks never join.
+  - Shift-Enter in a heading does what Enter does. Lines pasted in a heading are joined with spaces.
+
+### Fixed
+
+- In the built package of 0.4.0, a declarative syntax or an input rule whose pattern does not compile was accepted, because the minifier removed the check (KM-40).
+- A tag syntax (HTML) threw a `RangeError` on an element with very many children (KM-40).
+- Backspace in the empty only block of a host container deletes the container only when its attributes are the defaults (KM-44).
+- A key typed while the "/" menu redrew could choose the option of the previous filter (`/sep`, then Tab, chose Paragraph) (KM-42).
+
 ## [0.4.0] - 2026-12-25
 
 The block builder. `<km-block-builder>` edits a page of typed blocks: headings, lists, quotes, code, separators, columns, images and blocks a host defines. Every text block is a `<km-editor>` of its own text type. Its value is still a string, the text of each block between comment delimiters, and it stays the string it was set to until the first edit. The block model behind it is published, framework-free, as `k-meleon/blocks`, with a static HTML rendering that is safe by construction. k-meleon now uses dot-stash 0.6.0. In `<km-editor>`, the selected text is a value too, which an application can read, and replace later.
@@ -215,7 +301,8 @@ First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit pl
 - Long toolbar button labels no longer widen the page on narrow screens (KM-15).
 - The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).
 
-[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jezoock/k-meleon/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/jezoock/k-meleon/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jezoock/k-meleon/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/jezoock/k-meleon/compare/v0.2.0...v0.2.1
