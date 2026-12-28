@@ -1,0 +1,7 @@
+{
+  "people": [
+    { "id": "42", "label": "Léa Martin", "description": "Design" },
+    { "id": "7", "label": "Léon Durand", "description": "Sales" },
+    { "id": "9", "label": "Paul Roux" }
+  ]
+}
