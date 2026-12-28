@@ -28,9 +28,10 @@ interface ProviderState {
   /** Whether it answered at once the last time (`undefined`: not asked yet). */
   sync: boolean | undefined;
   cache: AnswerCache<SuggestionOption[]> | undefined;
-  /** Whether its last failure was told on the console. */
-  reported: boolean;
 }
+
+/** The provider of a trigger failed, as `reported` keeps it. */
+const failureKey = (trigger: CompiledTrigger): string => `failed-${trigger.index}`;
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> => !!value && typeof (value as PromiseLike<unknown>).then === 'function';
 
@@ -45,10 +46,13 @@ export class Search {
   /**
    * @param idPrefix makes the ids of the options of each trigger unique in the page.
    * @param listener hears every state of the current search.
+   * @param reported what was told on the console: shared by the editors of one plugin, so that the blocks of a builder do
+   * not each tell the same failure.
    */
   constructor(
     private readonly idPrefix: string,
     private readonly listener: (state: SearchState) => void,
+    private readonly reported: Set<string> = new Set(),
   ) {}
 
   /**
@@ -84,7 +88,7 @@ export class Search {
   private providerOf(trigger: CompiledTrigger): ProviderState {
     let state = this.providers.get(trigger);
     if (!state) {
-      state = { sync: undefined, cache: trigger.cache ? new AnswerCache(trigger.cache.size, trigger.cache.ttl) : undefined, reported: false };
+      state = { sync: undefined, cache: trigger.cache ? new AnswerCache(trigger.cache.size, trigger.cache.ttl) : undefined };
       this.providers.set(trigger, state);
     }
     return state;
@@ -128,7 +132,7 @@ export class Search {
       return;
     }
     const provider = this.providerOf(trigger);
-    provider.reported = false;
+    this.reported.delete(failureKey(trigger));
     if (keep) provider.cache?.set(query, options);
     this.settle();
     this.listener({ trigger, query, options, loading: false, failed: false });
@@ -136,9 +140,8 @@ export class Search {
 
   private fail(token: number, trigger: CompiledTrigger, query: string, error: unknown): void {
     if (token !== this.token) return;
-    const provider = this.providerOf(trigger);
-    if (!provider.reported) {
-      provider.reported = true;
+    if (!this.reported.has(failureKey(trigger))) {
+      this.reported.add(failureKey(trigger));
       const name = trigger.kind === 'block' ? `block "${trigger.block}"` : trigger.kind === 'pattern' ? `pattern ${trigger.pattern}` : `"${trigger.open}"`;
       console.error(`k-meleon: the provider of the autocompletion for ${name} failed; the list is empty.`, error);
     }

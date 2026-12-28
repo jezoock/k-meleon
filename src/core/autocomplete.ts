@@ -5,7 +5,7 @@
 // Experimental in 0.5.0.
 
 import type { JsonValue, KmNode, Position } from './document';
-import type { EditorPlugin } from './plugin';
+import type { EditorPlugin, PluginContext } from './plugin';
 import type { IconName } from './text-type';
 
 /**
@@ -50,6 +50,71 @@ export interface SearchOptions {
  */
 export interface DataProvider {
   search(query: string, options: SearchOptions): readonly Suggestion[] | PromiseLike<readonly Suggestion[]>;
+  /**
+   * For a provider that reads the editor it suggests in (the character names of a screenplay). Called at each setup of the
+   * plugin, once per editor, before any search; what it returns is searched in that editor instead of this provider, so that
+   * what it keeps is of one editor, also where several editors share one plugin. Its listeners (`context.onUpdate()`) are
+   * called before the plugin asks it, and are removed with the plugin.
+   */
+  connect?(context: PluginContext): DataProvider;
+}
+
+/**
+ * An item of `staticSource()` of `k-meleon/autocomplete`: a suggestion, and the other words it is found by.
+ * @experimental
+ */
+export interface StaticSuggestion extends Suggestion {
+  /** Searched as the label is (a nickname, an email address), after the labels that match; never shown. */
+  keywords?: readonly string[];
+}
+
+/**
+ * The options of `staticSource()`.
+ * @experimental
+ */
+export interface StaticSourceOptions {
+  /** Also match inside words, after the matches at the start of a label or of a word (for languages written without spaces). Default `false`. */
+  anywhere?: boolean;
+}
+
+/**
+ * The options of `jsonSource()` of `k-meleon/autocomplete`: suggestions from a JSON endpoint (docs/guides/autocomplete.md,
+ * "Security").
+ * @experimental
+ */
+export interface JsonSourceOptions {
+  /**
+   * Where the suggestions are: an `http:` or `https:` URL, absolute or relative to the page. In a string, `{query}` is replaced
+   * by the query, percent-encoded (never in the scheme or the host), and `{limit}` by the most suggestions shown. A function
+   * gets the query percent-encoded already: put it in the URL as it is.
+   */
+  url: string | ((query: string, options: { limit: number }) => string | URL);
+  /** Where the list is in the response: a path of property names (`'data.users'`), or a function. Default: the response is the list. */
+  items?: string | ((data: unknown) => unknown);
+  /** The suggestion of an item, or `null` to leave it out. Default: its `id`, `label`, `description` and `image`, nothing else. */
+  map?: (item: unknown) => Suggestion | null | undefined;
+  /**
+   * Fetch the list once and filter it here, as `staticSource()` does, instead of asking the server for each query (a static
+   * JSON file). The URL then has no `{query}`. The list is kept by the source; a failed load is tried again. Default `false`.
+   */
+  filter?: boolean | StaticSourceOptions;
+  /** Headers of the request, over `Accept: application/json`. */
+  headers?: Readonly<Record<string, string>>;
+  /** Whether cookies go with the request. Default `'same-origin'`. */
+  credentials?: 'omit' | 'same-origin' | 'include';
+  /** Replaces `fetch()` (a token to add, a `POST`, a test): it gets the URL checked, and the `init` of the request, with its `signal`. */
+  fetch?: (url: string, init: RequestInit) => PromiseLike<Response>;
+  /** The longest response read, in bytes (once decompressed). Default 1,000,000. */
+  maxBytes?: number;
+}
+
+/**
+ * The options of `characterNames()` of `k-meleon/autocomplete`.
+ * @experimental
+ */
+export interface CharacterNamesOptions {
+  /** Characters to suggest besides those of the script (a cast list); put in capitals, after those the script has. */
+  names?: readonly string[];
 }
 
 /**

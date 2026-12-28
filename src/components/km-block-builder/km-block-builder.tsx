@@ -2,7 +2,7 @@ import { AttachInternals, Component, Element, Event, EventEmitter, Host, Listen,
 // The lists of blocks are ds-sortable of dot-stash (drag and drop, keyboard moves and their announcements), built with k-meleon;
 // the "/" menu is ds-suggestions, the list of an editable combobox, which the autocompletion of the editors uses too.
 import 'dot-stash/components/ds-sortable.js';
-import type { ContentLoss, EditorErrorDetail, EditorLabels, PromptDetail, ValueChangeDetail } from '../../core';
+import type { ContentLoss, EditorErrorDetail, EditorLabels, EditorPlugin, Entity, PromptDetail, ValueChangeDetail } from '../../core';
 import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, BlockType, ContainerBlock, TextBlock } from '../../core/blocks';
 import { oneLine } from '../../core/attrs';
@@ -36,6 +36,7 @@ import { columnCountOperations, columnsOf, removeColumnOperations } from './colu
 import { BlockDocument } from './document';
 import type { HistoryFocus } from './document';
 import { caretEdge, restoreOrder } from './dom';
+import { entitiesOfBlocks } from './entities';
 import { blockKeyStep, editorKeyAction, historyKey, isPlainKey, isShiftOnly, isToolbarShortcut, rovingIndex } from './keys';
 import { builderText, excerpt, sortableLabels, typeLabel, valueLabel } from './labels';
 import type { BlockBuilderLabelKey } from './labels';
@@ -228,6 +229,15 @@ export class KmBlockBuilder {
    * (`paragraph`); the other keys are those of `<km-editor>`. `k-meleon/labels/fr` has them all in French.
    */
   @Prop() labels: EditorLabels | string = {};
+
+  /**
+   * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md), given to the editor of every text block, those in
+   * containers and those added later included: `builder.plugins = [mentions]`. As `<km-editor>.plugins`: a property only (no
+   * attribute), before the plugins of the block's text type; a new array of the same plugin objects, in the same order, changes
+   * nothing. One plugin object serves every block: what it keeps of an editor belongs in its `setup()`. Experimental in 0.5.0.
+   * @experimental
+   */
+  @Prop() plugins: EditorPlugin[] = [];
 
   /**
    * The block types the builder offers in "+", "/" and "Transform to…": a list of names, or the names separated by spaces
@@ -742,6 +752,18 @@ export class KmBlockBuilder {
   @Method()
   async getDocument(): Promise<BlockDocumentJson> {
     return this.doc.toJSON();
+  }
+
+  /**
+   * The linked entities of the whole page (`entity` atoms: the mentions an autocompletion inserted), in the order of the blocks
+   * and of the text: `{ kind, id, label }`, as `<km-editor>.getEntities()`. Read from the value of each text block in its text
+   * type (loaded if it is not yet), not from the editors. A block of a type the page does not have is not read, nor is one
+   * whose text type cannot be loaded. Experimental in 0.5.0.
+   * @experimental
+   */
+  @Method()
+  async getEntities(): Promise<Entity[]> {
+    return entitiesOfBlocks(this.doc.tree, getDefaultRegistry());
   }
 
   /**
@@ -2788,6 +2810,7 @@ export class KmBlockBuilder {
             readonly={!!this.readonly}
             disabled={this.isDisabled}
             labels={this.labels}
+            plugins={this.plugins}
             // The history is the builder's: the toolbars of the editor have no undo and redo of their own.
             data-km-history="host"
           ></km-editor>,
