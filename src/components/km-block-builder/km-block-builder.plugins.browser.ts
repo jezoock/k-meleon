@@ -19,8 +19,15 @@ type List = HTMLDsSuggestionsElement;
 const listOf = (editor: Element) => editor.querySelector<List>('.km-editor__overlay ds-suggestions.km-autocomplete');
 const labelsOf = (editor: Element) =>
   listOf(editor)?.open ? Array.from(listOf(editor)?.querySelectorAll('.ds-suggestions__label') ?? [], label => label.textContent) : ([] as (string | null)[]);
-const shows = (editor: Element, ...names: string[]) => expect.poll(() => !!listOf(editor)?.classList.contains('--placed') && labelsOf(editor)).toEqual(names);
-const closed = (editor: Element) => expect.poll(() => labelsOf(editor)).toEqual([]);
+// The next animation frame before a poll: the list draws at one, which WebKit in CI can give up to 2 s late (KM-43).
+const shows = async (editor: Element, ...names: string[]) => {
+  await nextFrame();
+  await expect.poll(() => !!listOf(editor)?.classList.contains('--placed') && labelsOf(editor)).toEqual(names);
+};
+const closed = async (editor: Element) => {
+  await nextFrame();
+  await expect.poll(() => labelsOf(editor)).toEqual([]);
+};
 
 const block = (text: string, textType = 'markdown', type = 'paragraph') =>
   `<!-- km:${type}${textType === 'plain' ? '' : ` {"textType":"${textType}"}`} -->\n${text}\n<!-- /km:${type} -->`;
@@ -179,6 +186,19 @@ describe('km-block-builder: plugins', () => {
     expect(texts(builder)).toHaveLength(3);
   });
 
+  it('a plugin that returns false for Enter leaves the split of a block to the builder', async () => {
+    const enter = vi.fn(() => false);
+    const builder = await mountBuilder([block('Hi'), block('Next')].join('\n'));
+    await give(builder, { name: 'listening', setup: context => void context.onKey('Enter', enter) });
+    await editorsOf(builder)[0].setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
+    await userEvent.keyboard('Two');
+    await settle(builder);
+    expect(texts(builder)).toEqual(['Hi', 'Two', 'Next']);
+    expect(enter).toHaveBeenCalledTimes(1);
+  });
+
   it('a choice is one step of the history of the builder, and Undo gives back the typed query', async () => {
     const builder = await mountBuilder(block('Hi'));
     await give(builder, mentions());
@@ -253,6 +273,51 @@ describe('km-block-builder: plugins', () => {
     await userEvent.keyboard('{Enter}{Enter}Bye.');
     await settle(builder);
     expect(builder.value).toBe(block(`${script}\n\nJUNE\nBye.`, 'screenplay'));
+  });
+});
+
+describe('km-block-builder: the characters of the page', () => {
+  /** The editors of the screenplay blocks, once their type is loaded, with `characterNames()`. */
+  const screenplays = async (builder: Builder) => {
+    const editors = () => editorsOf(builder).filter(editor => editor.type === 'screenplay');
+    await expect.poll(() => editors().every(editor => editor.classList.contains('km-editor--screenplay'))).toBe(true);
+    return editors();
+  };
+  const cast = () => createAutocomplete({ triggers: [characterNames()] });
+
+  it('suggests the characters of every screenplay block, in containers too, and drops one another block no longer has', async () => {
+    const builder = await mountBuilder(
+      [block('NORA\nHi.', 'screenplay'), block('NOBODY\nNot a script.'), inside('quote', block('NEIL\nNo.', 'screenplay')), block('They wait.', 'screenplay')].join('\n'),
+    );
+    const [first, quoted, last] = await screenplays(builder);
+    await give(builder, cast());
+    await last.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}{Enter}n');
+    // As often: the first to speak in the page, first.
+    await shows(last, 'NORA', 'NEIL');
+    // Renamed in its block, by the user.
+    await first.setFocus({ at: 'start' });
+    await userEvent.keyboard('{Shift>}{End}{/Shift}ada');
+    await settle(builder);
+    await last.setFocus({ at: 'end' });
+    await userEvent.keyboard('e');
+    await shows(last, 'NEIL');
+    await userEvent.keyboard('{Backspace}');
+    await shows(last, 'NEIL');
+    // Changed while the caret stays in the cue (an editor of another block tells the builder of a new text).
+    quoted.dispatchEvent(new CustomEvent('kmInput', { bubbles: true, detail: { value: 'NADIA\nNo.' } }));
+    await userEvent.keyboard('a');
+    await shows(last, 'NADIA');
+  });
+
+  it('reads a block whose editor is not there, from the model', async () => {
+    const builder = await mountBuilder([block('NORA\nHi.', 'screenplay'), block('They wait.', 'screenplay')].join('\n'));
+    const [first, last] = await screenplays(builder);
+    await give(builder, cast());
+    first.remove();
+    await last.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}{Enter}n');
+    await shows(last, 'NORA');
   });
 });
 

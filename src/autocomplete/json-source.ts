@@ -3,7 +3,10 @@
 //
 // - the query, which is whatever was typed, sending the request elsewhere: it is percent-encoded, a template takes it in the
 //   path, the query string or the fragment only, and a query that would still change the path (`..`) sends no request;
-// - a URL that is no request to a server (`javascript:`, `data:`, `blob:`, `file:`): `http:` and `https:` only;
+// - a URL that is no request to a server: `http:` and `https:`, or a URL of the page's own origin (the scheme of an
+//   application: `app:`, `capacitor:`, `tauri:`); `javascript:`, `data:` and `blob:` never, and a `file:` URL, which
+//   `fetch()` cannot read, only with a `fetch` of the application;
+// - a separator in the path (`%2F`, `%5C`) of a URL the application serves itself, which may decode it into file names;
 // - a response that is too large (read as a stream, cut past `maxBytes`), an error page or anything but JSON;
 // - data that would reach the prototypes or carry more than a suggestion: `JSON.parse()`, own properties only, and a
 //   suggestion built of four strings; no object of the response is copied or merged.
@@ -26,6 +29,10 @@ const PROBE = 'kmqueryprobe';
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 /** Where a template is checked without a page (a server that renders one): the page checks it again at each request. */
 const NO_PAGE = 'http://localhost/';
+/** Refused whatever the page: they hold code or data of their own, they ask no one. */
+const REFUSED = new Set(['javascript:', 'data:', 'blob:']);
+/** A `/` or a `\` of a query, percent-encoded. */
+const SEPARATOR = /%(?:2F|5C)/i;
 
 /**
  * A query as a URL component writes it: `encodeURIComponent()`, and `!'()*` too, which a URL parser would rewrite in some
@@ -34,15 +41,42 @@ const NO_PAGE = 'http://localhost/';
 export const encodeQuery = (query: string): string =>
   encodeURIComponent(query.replace(LONE_SURROGATE, '\uFFFD')).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 
-/** An `http:` or `https:` URL, resolved against the page; a `TypeError` for anything else. */
-const resolveUrl = (url: unknown, base: string | undefined): URL => {
+const isHttp = (url: URL): boolean => url.protocol === 'http:' || url.protocol === 'https:';
+
+/**
+ * The scheme and authority of a URL with a host part (`app://localhost`, `file://`), `undefined` for one without (`about:blank`).
+ * Read from the text of the URL: `origin` is `"null"` for the scheme of an application, and engines that predate the current
+ * URL standard leave its `host` empty, the authority in its path, so that `host` alone would take `app://evil/` for the page's.
+ */
+const originOf = (url: URL): string | undefined => /^[^:]*:\/\/[^/?#]*/.exec(url.href)?.[0];
+
+/** Whether a URL has the scheme and the host of the page it was resolved against. */
+const isOfPage = (url: URL, page: string | undefined): boolean => {
+  const origin = originOf(url);
+  if (origin === undefined || page === undefined) return false;
+  try {
+    return originOf(new URL(page)) === origin;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A URL resolved against the page: `http:`, `https:`, or of the page's own origin whatever its scheme (an application served
+ * over `app:` or `capacitor:`); a `file:` one only for a `fetch` of the application (`hostFetch`). A `TypeError` for anything else.
+ */
+const resolveUrl = (url: unknown, base: string | undefined, hostFetch: boolean): URL => {
   let resolved: URL;
   try {
     resolved = new URL(url as string, base);
   } catch {
     throw new TypeError(`jsonSource(): "${String(url)}" is not a URL`);
   }
-  if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') throw new TypeError(`jsonSource(): the URL must be an http: or https: one, not "${resolved.protocol}"`);
+  if (isHttp(resolved)) return resolved;
+  if (REFUSED.has(resolved.protocol) || !isOfPage(resolved, base))
+    throw new TypeError(`jsonSource(): the URL must be an http: or https: one, or of the origin of the page, not "${resolved.protocol}"`);
+  if (resolved.protocol === 'file:' && !hostFetch)
+    throw new TypeError('jsonSource(): fetch() of a browser cannot read a file: URL: on a file: page, give an absolute http: or https: URL, or options.fetch that reads the file');
   return resolved;
 };
 
@@ -52,17 +86,19 @@ const fill = (template: string, query: string, limit: number): string => templat
 
 /**
  * The URL of a template for an encoded query, or `undefined` when the query would change the path (a segment `.` or `..`,
- * alone or with what the template has around it). A `TypeError` for a template that is no `http:` or `https:` URL, or that
- * takes the query anywhere but in its path, query string or fragment.
+ * alone or with what the template has around it; a `/` or `\` in the path of a URL that is not `http:` or `https:`). A
+ * `TypeError` for a template that is no URL `resolveUrl()` takes, or that takes the query anywhere but in its path, query
+ * string or fragment.
  */
-export const templateUrl = (template: string, encoded: string, limit: number, base = pageBase()): URL | undefined => {
-  const probe = resolveUrl(fill(template, PROBE, limit), base);
+export const templateUrl = (template: string, encoded: string, limit: number, base = pageBase(), hostFetch = false): URL | undefined => {
+  const probe = resolveUrl(fill(template, PROBE, limit), base, hostFetch);
   if ([probe.protocol, probe.username, probe.password, probe.host].some(part => part.includes(PROBE)))
     throw new TypeError(`jsonSource(): {query} cannot be in the scheme or the host of "${template}"`);
-  const url = resolveUrl(fill(template, encoded, limit), base);
+  const url = resolveUrl(fill(template, encoded, limit), base, hostFetch);
   // The path is the one of the template, with the query where the template has it, and nothing resolved away.
-  const same = url.host === probe.host && url.protocol === probe.protocol && url.pathname === probe.pathname.split(PROBE).join(encoded);
-  return same ? url : undefined;
+  const same = url.host === probe.host && url.protocol === probe.protocol && originOf(url) === originOf(probe) && url.pathname === probe.pathname.split(PROBE).join(encoded);
+  if (!same || (!isHttp(url) && SEPARATOR.test(encoded) && probe.pathname.includes(PROBE))) return undefined;
+  return url;
 };
 
 const abortError = (): Error => new DOMException('The search was aborted.', 'AbortError');
@@ -124,6 +160,7 @@ const fail = (problem: string): never => {
 const check = (options: JsonSourceOptions): void => {
   if (!options || typeof options !== 'object') fail('options must be an object');
   const { url, items, map, filter, headers, credentials, fetch, maxBytes, timeout } = options;
+  if (fetch !== undefined && typeof fetch !== 'function') fail('options.fetch must be a function');
   if (typeof url !== 'function') {
     if (typeof url !== 'string' || !url) fail('options.url must be a URL or a function');
     const template = url as string;
@@ -132,11 +169,10 @@ const check = (options: JsonSourceOptions): void => {
     // The limit is that of one list shown: the file asked for with it would be cut for every later search.
     if (filter && template.includes('{limit}')) fail('options.filter fetches the whole list once: the URL takes no {limit}');
     if (!filter && !asks) fail('options.url needs {query}; for a list to fetch once and filter here, set options.filter');
-    templateUrl(template, PROBE, 1, pageBase() ?? NO_PAGE);
+    templateUrl(template, PROBE, 1, pageBase() ?? NO_PAGE, !!fetch);
   }
   if (items !== undefined && typeof items !== 'string' && typeof items !== 'function') fail('options.items must be a path or a function');
   if (map !== undefined && typeof map !== 'function') fail('options.map must be a function');
-  if (fetch !== undefined && typeof fetch !== 'function') fail('options.fetch must be a function');
   if (headers !== undefined && (!headers || typeof headers !== 'object')) fail('options.headers must be an object');
   if (credentials !== undefined && !['omit', 'same-origin', 'include'].includes(credentials)) fail('options.credentials must be "omit", "same-origin" or "include"');
   if (maxBytes !== undefined && !(Number.isInteger(maxBytes) && maxBytes > 0)) fail('options.maxBytes must be a positive integer');
@@ -166,18 +202,22 @@ export const jsonSource = (options: JsonSourceOptions): DataProvider => {
   check(options);
   const { url, items, map = suggestionOf, filter, credentials = 'same-origin', maxBytes = MAX_BYTES, timeout = TIMEOUT } = options;
   const headers = headersOf(options.headers);
+  const hostFetch = !!options.fetch;
 
   /** The URL of a query; `undefined` for a query no request is sent for. */
   const urlOf = (query: string, limit: number): URL | undefined => {
     const encoded = encodeQuery(query);
-    if (typeof url === 'string') return templateUrl(url, encoded, limit);
+    if (typeof url === 'string') return templateUrl(url, encoded, limit, pageBase(), hostFetch);
     // A query of dots only would be a segment of the path wherever a function puts it in one.
     if (encoded === '.' || encoded === '..') return undefined;
     const given: unknown = url(encoded, { limit });
     // No URL: no request (the application has none to give yet, or none for this query).
     if (given === undefined || given === null) return undefined;
     if (typeof given !== 'string' && Object.prototype.toString.call(given) !== '[object URL]') fail('options.url must return a string, a URL, undefined or null');
-    return resolveUrl(given, pageBase());
+    const target = resolveUrl(given, pageBase(), hostFetch);
+    // As for a template: no separator from the query in a path the application serves itself. The path is searched for any
+    // separator, not for the query as encoded: a function may change it (lower its case, cut it, replace parts of it).
+    return !isHttp(target) && SEPARATOR.test(encoded) && SEPARATOR.test(target.pathname) ? undefined : target;
   };
 
   /** The JSON of a response, its status, type and size checked. */

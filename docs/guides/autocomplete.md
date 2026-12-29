@@ -76,26 +76,55 @@ const users = jsonSource({
 });
 ```
 
-| Option        | Default         | What it does                                                                                                                                                                                                                                                                                                                                                        |
-| ------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`         | (required)      | An `http:` or `https:` URL, absolute or relative to the page. In a string, `{query}` is the query, percent-encoded, and `{limit}` the most suggestions shown. A function `(query, { limit }) => string \| URL` gets the query **percent-encoded already**: use it as it is. It returns `undefined` or `null` to send no request (the answer is then an empty list). |
-| `items`       | the response    | Where the list is: a path of property names (`'data.users'`), or a function `(data) => list`.                                                                                                                                                                                                                                                                       |
-| `map`         | four strings    | `(item) => Suggestion \| null`; `null` leaves the item out. The default reads `id`, `label`, `description` and `image`.                                                                                                                                                                                                                                             |
-| `filter`      | `false`         | `true`, or the options of `staticSource()`: fetch the list once, then filter it in the page. The URL takes neither `{query}` nor `{limit}`, the list being asked for whole (a function gets `''` and `Number.MAX_SAFE_INTEGER`). A failed load is tried again at the next keystroke. The list is kept as long as the source.                                        |
-| `headers`     | none            | An object, pairs or `Headers`. `Accept: application/json` is sent with them, unless they give an `Accept`. A custom `fetch` gets them as a plain object, names in small letters.                                                                                                                                                                                    |
-| `credentials` | `'same-origin'` | `'omit'`, `'same-origin'` or `'include'`, as in `fetch()`.                                                                                                                                                                                                                                                                                                          |
-| `fetch`       | `fetch()`       | `(url, init) => Promise<Response>`, in its place: to add a fresh token, to `POST`, to use your HTTP client. It gets the URL checked and the `init` of the request (give `init.signal` to your request, so that an abort cancels it).                                                                                                                                |
-| `maxBytes`    | `1000000`       | The longest response read, in bytes once decompressed.                                                                                                                                                                                                                                                                                                              |
-| `timeout`     | `30000`         | The longest a request and its response may take, in milliseconds. Past it the request is aborted and the search fails; the next one asks again.                                                                                                                                                                                                                     |
+| Option        | Default         | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`         | (required)      | An `http:` or `https:` URL, or a URL of the page's own origin ([below](#applications-not-served-over-http)), absolute or relative to the page. In a string, `{query}` is the query, percent-encoded, and `{limit}` the most suggestions shown. A function `(query, { limit }) => string \| URL` gets the query **percent-encoded already**: use it as it is. It returns `undefined` or `null` to send no request (the answer is then an empty list). |
+| `items`       | the response    | Where the list is: a path of property names (`'data.users'`), or a function `(data) => list`.                                                                                                                                                                                                                                                                                                                                                        |
+| `map`         | four strings    | `(item) => Suggestion \| null`; `null` leaves the item out. The default reads `id`, `label`, `description` and `image`.                                                                                                                                                                                                                                                                                                                              |
+| `filter`      | `false`         | `true`, or the options of `staticSource()`: fetch the list once, then filter it in the page. The URL takes neither `{query}` nor `{limit}`, the list being asked for whole (a function gets `''` and `Number.MAX_SAFE_INTEGER`). A failed load is tried again at the next keystroke. The list is kept as long as the source.                                                                                                                         |
+| `headers`     | none            | An object, pairs or `Headers`. `Accept: application/json` is sent with them, unless they give an `Accept`. A custom `fetch` gets them as a plain object, names in small letters.                                                                                                                                                                                                                                                                     |
+| `credentials` | `'same-origin'` | `'omit'`, `'same-origin'` or `'include'`, as in `fetch()`.                                                                                                                                                                                                                                                                                                                                                                                           |
+| `fetch`       | `fetch()`       | `(url, init) => Promise<Response>`, in its place: to add a fresh token, to `POST`, to use your HTTP client. It gets the URL checked and the `init` of the request (give `init.signal` to your request, so that an abort cancels it).                                                                                                                                                                                                                 |
+| `maxBytes`    | `1000000`       | The longest response read, in bytes once decompressed.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `timeout`     | `30000`         | The longest a request and its response may take, in milliseconds. Past it the request is aborted and the search fails; the next one asks again.                                                                                                                                                                                                                                                                                                      |
 
 Options it cannot run throw a `TypeError` when the source is made.
+
+### Applications not served over HTTP
+
+A URL with the scheme and the host of the page (`document.baseURI`) is taken whatever its scheme, written relative or absolute: in an application served over `capacitor://localhost/`, `tauri://localhost/` or a protocol of your own (`app://…` in Electron), `url: 'people.json'` works as on a web page. Every other URL must be `http:` or `https:`.
+
+- The protocol must answer `fetch()`, with a JSON content type. In Electron, register it with `protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])`.
+- A handler that turns the path of a URL into the name of a file keeps inside its folder. A template sends no request for a query with `/` or `\` in such a path, but the handler is asked by more than this list.
+
+A **`file:` page** (`loadFile()` in Electron) is different: in a browser, `fetch()` cannot read `file:` URLs, so a relative URL there is refused when the source is made (at the search, for a function), and the message says so. Give an absolute `http:` or `https:` URL, or a `fetch` that reads the file. It gets the URL resolved against the page (`file:///…/people.json`) and gives back a `Response` with a JSON content type.
+
+In Electron, the page's own `fetch()` does that: its `file:` pages may fetch their files, with the content type of the extension, as long as the [`grantFileProtocolExtraPrivileges` fuse](https://www.electronjs.org/docs/latest/tutorial/fuses) is on (it is by default; checked with Electron 45).
+
+```js
+const people = jsonSource({ url: 'people.json', filter: true, fetch: (url, init) => fetch(url, init) });
+```
+
+With the fuse off, or in another host whose `file:` pages cannot fetch, the application reads the file and makes the response:
+
+```js
+// window.files.read(url) is yours: a bridge of your preload script to the main process, which reads the file (inside the
+// folder of the data only) and gives its text.
+const people = jsonSource({
+  url: 'people.json',
+  filter: true,
+  fetch: async url => new Response(await window.files.read(url), { headers: { 'content-type': 'application/json' } }),
+});
+```
+
+Electron recommends a protocol of your own over `file:`, which needs none of this.
 
 ### Security
 
 The query is whatever was typed, and a response is data from the network. `jsonSource()` guards against both:
 
-- **The query stays a value.** It is percent-encoded, so `&`, `#`, `/` or `?` typed stay part of it. A template takes `{query}` in the path, the query string or the fragment, never in the scheme or the host (refused when the source is made), and a query that would still change the path (`..` in a segment) sends no request. A function URL is your code: it gets the query encoded, and is checked for its scheme only.
-- **`http:` and `https:` only.** `javascript:`, `data:`, `blob:` and `file:` URLs are refused: when the source is made, or at the search for a function. A page not served over HTTP (`file:`) cannot use a relative URL.
+- **The query stays a value.** It is percent-encoded, so `&`, `#`, `/` or `?` typed stay part of it. A template takes `{query}` in the path, the query string or the fragment, never in the scheme or the host (refused when the source is made), and a query that would still change the path (`..` in a segment) sends no request. Nor does a query with `/` or `\` in the path of a URL that is not `http:` or `https:`, which an application may decode into file names. A function URL is your code: it gets the query encoded, and is checked for its scheme and, in such a path, for the same separators.
+- **`http:`, `https:`, or the origin of the page.** Any other URL is refused, when the source is made, or at the search for a function; `javascript:`, `data:` and `blob:` whatever the page. A `file:` URL is taken only from a `file:` page with a `fetch` of yours ([above](#applications-not-served-over-http)). There, every `file:` URL is of the origin of the page, whatever its folder (`file:///etc/passwd` included): a query cannot lead to one, but your `fetch` decides what is read, so keep it to the folder of the data.
 - **The response is checked**: the status must be a success (`response.ok`), the content type JSON (`application/json`, `text/json` or a `+json` type), and the body is read as a stream and dropped past `maxBytes`. It is read with `JSON.parse()`.
 - **Nothing of it is merged.** The default mapping builds a new object of four strings from the item's own properties, so `__proto__` or `constructor` keys are data like any other. With your own `map`, keep it that way: no `Object.assign()` nor spread of an item.
 
@@ -130,8 +159,10 @@ In the flow of writing (an action line, Enter twice, the cue), the list opens at
 - The names are those of the cues of the script, without extensions (`(V.O.)`, `(O.S.)`, `(CONT'D)`), the `^` of dual dialogue and the `@` of a forced cue; without case nor accents, written as they first appear. Inline notes and omitted text are not read. The most frequent come first, then the first to speak. The cue being written is not suggested to itself.
 - `names` adds characters who have not spoken yet (a cast list), in capitals, after those of the script.
 - A query matches the start of a name or of one of its words.
-- The script is read when a cue is started, not at each keystroke.
-- In the source view there are no suggestions (plugins do not run there). In the block builder, each block is its own editor: the names are those of the script of that block, and `names`.
+- The script is read when a cue is started, not at each keystroke, and read again after any change that reaches out of that cue: a new value, a paste, an undo, an edit of code, also one that removes later cues and leaves the caret where it was.
+- In the source view there are no suggestions (plugins do not run there).
+
+**In a block builder**, the names are those of the cues of every screenplay block of the page (the text blocks of the editor's text type, in columns and quotes too), and `names`; among names as frequent, the first to speak in the order of the page comes first. They are read from the builder's value, as `builder.getEntities()`, so a block counts whether its editor is drawn or not. A block is read once, then again when it changes: on a page of 300 screenplay blocks, about 2,700 elements together, the first list of the page takes a few milliseconds more, the next ones none to speak of. Outside a builder, an editor reads its own script only.
 
 ## In the block builder: `plugins`
 
@@ -180,7 +211,7 @@ The [Autocomplete page of the site](https://jezoock.github.io/k-meleon/autocompl
 
 ## Entry point
 
-`k-meleon/autocomplete` is an entry point of its own, apart from `k-meleon`, so that an application without autocompletion loads none of it (minified, 28.1 kB, 10.4 kB compressed; 19.5 kB, 7.2 kB for an application that imports `createAutocomplete()` alone, which drops the ready-made sources). It is plain code on the plugin contract: it imports no component, so it works with the lazy build (`k-meleon/loader`, the script tag) and with the standalone custom elements (`k-meleon/components/km-editor.js`) alike. Its types (`AutocompleteTrigger`, `DataProvider`, `Suggestion`…) are those of `k-meleon`.
+`k-meleon/autocomplete` is an entry point of its own, apart from `k-meleon`, so that an application without autocompletion loads none of it (minified, 29.5 kB, 11.0 kB compressed; 19.5 kB, 7.2 kB for an application that imports `createAutocomplete()` alone, which drops the ready-made sources). It is plain code on the plugin contract: it imports no component, so it works with the lazy build (`k-meleon/loader`, the script tag) and with the standalone custom elements (`k-meleon/components/km-editor.js`) alike. Its types (`AutocompleteTrigger`, `DataProvider`, `Suggestion`…) are those of `k-meleon`.
 
 `<ds-suggestions>` is defined by the editor in both builds: the lazy build loads its code when a list first opens; `defineCustomElement()` of `km-editor` defines it with the editor, with the one Stencil runtime of the application. Nothing to import or define for it.
 
@@ -273,6 +304,8 @@ The list opens on typing only: a character typed or deleted before the caret, fr
 ## The choice
 
 A choice replaces the trigger and its query (and, for a pair, a closing right after the caret) as one edit of the user: one undo step of its own, apart from the typing before it, so that Undo gives back the query as it was typed (`@lé`), and Redo the entity. In a block builder it is one step of the builder's history. `kmInput` and `kmChange` tell it as any edit. The list stays closed after it, also when what it inserted is a trigger and its query again (a text in a `block` trigger, a prefix without a space): Enter is then the editor's. What the editor refuses (a node the text type has not, an entity that does not fit) inserts nothing, and the console says once what was refused.
+
+A text inserted (`insert: 'text'`) follows the whitespace rule of the text type, as typed text does: in the `html` type, whose value collapses white space as HTML renders it, two spaces in a row (`'a  b'`) are written as one, and read back so ([HTML](../types/html.md)).
 
 ## Accessibility
 
