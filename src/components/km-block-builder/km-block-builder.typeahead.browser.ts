@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { compose, hasChromiumInput, nextFrame } from '../../../test/helpers/browser';
+import { clipboardEvent, compose, hasChromiumInput, nextFrame } from '../../../test/helpers/browser';
 import { contentOf, focused, item, itemsOf, mountBuilder, p, rootList, settle } from '../../../test/helpers/block-builder';
 import type { Builder } from '../../../test/helpers/block-builder';
 import { registerBlockType } from '../../core/blocks';
@@ -88,19 +88,17 @@ describe.each(conditions)('keys typed right after Enter, %s', (_name, slow) => {
       await settled(builder, () => item(builder, 2));
       await expect.poll(() => values(builder)).toEqual(['One', 'Two', 'Three']);
     });
-    // Each step is one of the history: the text typed in a block, then the Enter that made it.
-    await undo(builder);
-    expect(values(builder)).toEqual(['One', 'Two', '']);
+    // Each Enter is one step of the history, apart from the text typed (a run, or more where a pause split it).
+    const undoUntil = async (expected: string[]) => {
+      for (let steps = 0; steps < 6 && JSON.stringify(values(builder)) !== JSON.stringify(expected); steps++) await undo(builder);
+      expect(values(builder)).toEqual(expected);
+    };
+    await undoUntil(['One', 'Two', '']);
     await undo(builder);
     expect(values(builder)).toEqual(['One', 'Two']);
     expect(focused()).toBe(contentOf(item(builder, 1)));
-    await undo(builder);
-    await undo(builder);
-    expect(values(builder)).toEqual(['One']);
-    await redo(builder);
-    await redo(builder);
-    await redo(builder);
-    await redo(builder);
+    await undoUntil(['One']);
+    for (let steps = 0; steps < 10 && values(builder).join() !== 'One,Two,Three'; steps++) await redo(builder);
     expect(values(builder)).toEqual(['One', 'Two', 'Three']);
     // The caret is where the text ends.
     await userEvent.keyboard('|');
@@ -180,6 +178,16 @@ describe.each(conditions)('keys typed right after Enter, %s', (_name, slow) => {
     });
   });
 
+  it('include Enter at the start of the new block: an empty block goes before, the caret stays', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    await during(async () => {
+      await userEvent.keyboard('{Enter}{Enter}x');
+      await settled(builder, () => item(builder, 2));
+      await expect.poll(() => values(builder)).toEqual(['One', '', 'xTwo']);
+    });
+  });
+
   it('keep their trailing space in Markdown', async () => {
     const markdown = '<!-- km:paragraph {"textType":"markdown"} -->\nOne\n<!-- /km:paragraph -->';
     const builder = await mountBuilder(markdown);
@@ -191,6 +199,24 @@ describe.each(conditions)('keys typed right after Enter, %s', (_name, slow) => {
     await userEvent.keyboard('more');
     await settle(builder);
     expect(values(builder)).toEqual(['One', 'two more']);
+  });
+});
+
+describe('keys typed right after Backspace', () => {
+  const cases: [string, string, (builder: Builder) => Element, string[]][] = [
+    ['removes an empty block', `${p('One')}\n${p('')}`, builder => item(builder, 1), ['One!']],
+    ['joins two blocks', `${p('One')}\n${p('Two')}`, builder => item(builder, 1), ['One!Two']],
+    ['turns a list into a paragraph', `${p('One')}\n${list('')}`, builder => inner(item(builder, 1))[0], ['One', '!']],
+  ];
+
+  it.each(cases)('go where the caret goes when it %s, before the builder draws', async (_name, value, from, expected) => {
+    const builder = await mountBuilder(value);
+    await put(builder, from(builder));
+    const spy = lateFrames();
+    await userEvent.keyboard('{Backspace}!');
+    spy.mockRestore();
+    await settle(builder);
+    await expect.poll(() => values(builder)).toEqual(expected);
   });
 });
 
@@ -220,6 +246,56 @@ describe('keys typed before the new block is drawn', () => {
     expect(contentOf(item(builder, 0))?.textContent).toBe('One');
     await redo(builder);
     expect(values(builder)).toEqual(['One', 'Two']);
+  });
+
+  it('go out of a quote from its empty last paragraph', async () => {
+    const builder = await mountBuilder(block('quote', p('A')));
+    await put(builder, inner(item(builder, 0))[0], 'end');
+    const spy = lateFrames();
+    await userEvent.keyboard('{Enter}{Enter}B');
+    spy.mockRestore();
+    await settled(builder, () => item(builder, 1));
+    await expect.poll(() => values(builder)).toEqual(['quote', 'B']);
+    expect(textsOf(inner(item(builder, 0)))).toEqual(['A']);
+  });
+
+  it('leave the focus where the user clicks before the new block is drawn', async () => {
+    const builder = await mountBuilder(`${p('One')}\n${p('Next')}`);
+    await put(builder, item(builder, 0), 'end');
+    const spy = lateFrames();
+    await userEvent.keyboard('{Enter}Two');
+    await userEvent.click(contentOf(item(builder, 1)) as HTMLElement);
+    spy.mockRestore();
+    await settle(builder);
+    await expect.poll(() => values(builder)).toEqual(['One', 'Two', 'Next']);
+    expect(focused()).toBe(contentOf(item(builder, 2)));
+    expect(contentOf(item(builder, 0))?.textContent).toBe('One');
+  });
+
+  it('paste into the new block', async () => {
+    const builder = await mountBuilder(p('One'));
+    await put(builder, item(builder, 0), 'end');
+    const spy = lateFrames();
+    await userEvent.keyboard('{Enter}');
+    const data = new DataTransfer();
+    data.setData('text/plain', 'pasted');
+    (focused() as HTMLElement).dispatchEvent(clipboardEvent('paste', data));
+    await settled(builder, () => item(builder, 1));
+    spy.mockRestore();
+    await settle(builder);
+    await expect.poll(() => values(builder)).toEqual(['One', 'pasted']);
+  });
+
+  it.runIf(hasChromiumInput)('take text that comes without a key (dictation, a suggestion of a phone keyboard)', async () => {
+    const builder = await mountBuilder(p('One'));
+    await put(builder, item(builder, 0), 'end');
+    const spy = lateFrames();
+    await userEvent.keyboard('{Enter}');
+    await compose([], 'said');
+    await settled(builder, () => item(builder, 1));
+    spy.mockRestore();
+    await settle(builder);
+    await expect.poll(() => values(builder)).toEqual(['One', 'said']);
   });
 
   it.runIf(hasChromiumInput)('compose with an input method, which the new block keeps whole', async () => {

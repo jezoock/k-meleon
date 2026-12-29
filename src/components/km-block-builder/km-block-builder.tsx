@@ -1503,15 +1503,16 @@ export class KmBlockBuilder {
       this.endStandIn();
     }
     const done = this.backspace(id, caret, here);
-    if (standing && done) this.followBackspace(standing, before);
+    if (done) this.followBackspace(editor, home, before);
     return done;
   }
 
   /**
-   * After a Backspace in the editor that stands in: it has the focus still, so it goes on with the text the caret goes to,
-   * its own at once, another one's as a stand-in until that editor takes the focus.
+   * After a Backspace, the focus goes at once where the caret goes, not once drawn: the editor Backspace was pressed in may go
+   * with the render, and the keys typed until then with it. A text that has no editor yet (the paragraph that takes the place
+   * of a list) has this one stand in for it.
    */
-  private followBackspace({ editor, home }: StandIn, before: BlockTree) {
+  private followBackspace(editor: HTMLKmEditorElement, home: string, before: BlockTree) {
     const target = this.pendingFocus;
     if (target?.kind !== 'editor') return;
     const block = this.placeOf(target.id)?.block;
@@ -1519,13 +1520,17 @@ export class KmBlockBuilder {
     const redo = this.pendingSync?.focus;
     const selection = redo?.kind === 'editor' && redo.id === block.id ? redo.selection : undefined;
     const end = { anchor: Number.MAX_SAFE_INTEGER, head: Number.MAX_SAFE_INTEGER };
-    if (block.id === home) {
+    const there = this.drawnEditorOf(block.id);
+    const port = there && portOf(there);
+    if (port) {
       this.pendingFocus = undefined;
-      portOf(editor)?.restore(block.value, selection ?? end);
+      // The caret where the change puts it, else at the end or the start the target says.
+      port.restore(block.value, selection ?? (target.at === 'start' ? { anchor: 0, head: 0 } : end));
+      port.focus();
       return;
     }
     this.standInFor(editor, home, block.id, before);
-    this.takeKeys(selection ?? end);
+    this.takeKeys(selection ?? (target.at === 'start' ? { anchor: 0, head: 0 } : end));
   }
 
   /** Backspace at the start of a text block: `true` when the builder took it. */
