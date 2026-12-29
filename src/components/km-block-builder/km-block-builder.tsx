@@ -1427,7 +1427,15 @@ export class KmBlockBuilder {
     const target = event.target;
     if (this.isLocked || !(target instanceof HTMLElement) || !target.classList.contains('km-editor__content') || !this.owns(target)) return;
     // Text that comes without a key (dictation, a suggestion of an on-screen keyboard).
-    if (this.standIn?.editor.contains(target)) this.takeKeys();
+    if (this.standIn?.editor.contains(target) && !this.standIn.own) {
+      this.takeKeys();
+      // The browser may have chosen where the text goes before the content changed (WebKit): the editor types it.
+      if (event.inputType === 'insertText' && event.data && event.cancelable) {
+        event.preventDefault();
+        portOf(this.standIn.editor)?.type(event.data);
+        return;
+      }
+    }
     let taken = false;
     if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
       this.travel(event.inputType === 'historyUndo' ? 'undo' : 'redo', 'move');

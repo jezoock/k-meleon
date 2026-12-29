@@ -1531,6 +1531,18 @@ export class EditorEngine {
     this.setSelectionQuietly(TextSelection.between(doc.resolve(at(offsets.anchor)), doc.resolve(at(offsets.head))));
   }
 
+  /**
+   * Types a text at the selection, as the user would (input rules apply): for a host that takes an input whose own insertion
+   * cannot be trusted, because it changed what is being typed into.
+   */
+  typeText(text: string): void {
+    const view = this.view;
+    if (!view) return;
+    const { from, to } = view.state.selection;
+    const insert = () => view.state.tr.insertText(text, from, to).scrollIntoView();
+    if (!view.someProp('handleTextInput', handle => handle(view, from, to, text, insert))) view.dispatch(insert());
+  }
+
   private setSelectionQuietly(selection: Selection) {
     const previous = this.state;
     this.state = this.state.apply(this.state.tr.setSelection(selection));

@@ -38,6 +38,8 @@ export const settle = async (builder: Builder) => {
   await nextFrame();
   await Promise.all(Array.from(builder.querySelectorAll<HTMLKmEditorElement>('km-editor')).map(editor => editor.componentOnReady()));
   await expect.poll(() => builder.querySelector('km-editor.--loading')).toBeNull();
+  // A block Enter or the "/" menu took away stays drawn until the editor of the new block has taken over (stand-in.ts).
+  await expect.poll(() => builder.querySelector('.km-block-builder__block.--leaving'), { timeout: 10_000 }).toBeNull();
   await nextFrame();
 };
 

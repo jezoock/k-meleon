@@ -35,6 +35,8 @@ export interface EditorPort {
   takeOver(carried: CarriedContent): void;
   /** Whether an input method is composing text: the focus must not move then. */
   composing(): boolean;
+  /** Types a text at the caret, for a host that took an input before the browser inserted it. */
+  type(text: string): void;
   /** Focuses the editable element at once, without waiting for `setFocus()`; `at` as there. */
   focus(at?: 'start' | 'end'): void;
   /**

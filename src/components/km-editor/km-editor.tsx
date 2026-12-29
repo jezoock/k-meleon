@@ -1479,6 +1479,7 @@ export class KmEditor {
       carry: () => (this.sourceEngine ?? engine).carry(),
       takeOver: carried => (this.sourceEngine ?? engine).takeOver(carried),
       composing: () => (this.sourceEngine ?? engine).isComposing,
+      type: text => (this.sourceEngine ?? engine).typeText(text),
       focus: at => {
         if (!this.isDisabled) (this.sourceEngine ?? engine).focus(at);
       },

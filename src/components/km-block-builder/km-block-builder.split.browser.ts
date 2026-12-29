@@ -201,10 +201,21 @@ describe('keys that come before the builder has drawn a split', () => {
     await put(builder, item(builder, 0), 3);
     const content = contentOf(item(builder, 0)) as HTMLElement;
     key(content, 'Enter');
-    // Typed in the first editor, which still has the focus.
+    // Typed while the first editor still has the focus: the key, then its text. It goes to the second part (KM-47).
+    key(content, 'x');
     document.execCommand('insertText', false, 'x');
     await settle(builder);
-    expect(values(builder)).toEqual(['Onex', 'Two']);
+    expect(values(builder)).toEqual(['One', 'xTwo']);
+  });
+
+  it('text that comes without a key goes to the second part too', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    const content = contentOf(item(builder, 0)) as HTMLElement;
+    key(content, 'Enter');
+    content.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'x', bubbles: true, cancelable: true }));
+    await settle(builder);
+    expect(values(builder)).toEqual(['One', 'xTwo']);
   });
 
   it('two Enters in the same task make an empty block between the parts', async () => {
