@@ -472,6 +472,12 @@ describe('lines that are dropped, or pasted as HTML only, into a heading', () =>
       expect(values(builder)).toEqual(['Titlea b c']);
       await undo(builder);
       expect(values(builder)).toEqual(['Title']);
+      await redo(builder);
+      expect(values(builder)).toEqual(['Titlea b c']);
+      // The caret is back where it was.
+      await undo(builder);
+      await typed(builder, '|');
+      expect(values(builder)).toEqual(['Title|']);
     });
 
     it('are one line in Markdown too, of HTML only', async () => {
