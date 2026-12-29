@@ -347,3 +347,37 @@ describe('the values of an enumeration in the settings', () => {
     expect(await options(builder)).toEqual(['Note', 'warning', 'Peril']);
   });
 });
+
+describe('a quote with a citation, its only paragraph empty', () => {
+  const cited = (textType = 'plain', citation = 'Ada Lovelace') =>
+    `${p('Before')}\n<!-- km:quote ${JSON.stringify({ citation })} -->\n<!-- km:paragraph ${JSON.stringify({ textType })} -->\n\n<!-- /km:paragraph -->\n<!-- /km:quote -->`;
+  const inQuote = (builder: Builder) => inner(item(builder, 1))[0];
+  const whole = async (builder: Builder) => {
+    expect(typesOf(builder)).toEqual(['paragraph', 'quote']);
+    expect(builder.value).toContain('"citation":"Ada Lovelace"');
+    expect(focused()).toBe(contentOf(inQuote(builder)));
+  };
+
+  it.each(['{Backspace}', '{Enter}'])('keeps the citation as a paragraph after with %s; undo gives the quote back', async keys => {
+    const builder = await mountBuilder(cited());
+    await put(builder, inQuote(builder));
+    await typed(builder, keys);
+    expect(typesOf(builder)).toEqual(['paragraph', 'paragraph', 'paragraph']);
+    expect(values(builder)).toEqual(['Before', '', 'Ada Lovelace']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    await undo(builder);
+    await whole(builder);
+    await redo(builder);
+    expect(values(builder)).toEqual(['Before', '', 'Ada Lovelace']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    await undo(builder);
+    await whole(builder);
+  });
+
+  it('writes the citation as the text type reads it back', async () => {
+    const builder = await mountBuilder(cited('markdown', '# *Ada*'));
+    await put(builder, inQuote(builder));
+    await typed(builder, '{Backspace}');
+    expect(contentOf(item(builder, 2))?.innerHTML).toBe('<p># *Ada*</p>');
+  });
+});

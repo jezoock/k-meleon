@@ -228,3 +228,20 @@ describe('a text split in two at the caret', () => {
     expect(context(markdown, '```\ncode\n```', 3).split).toBeUndefined();
   });
 });
+
+describe('a line of plain text as a value', () => {
+  const write = (type: TextType, text: string) => new EditorEngine({ textType: type, value: '' }).writeText(text);
+
+  it('is written as the type writes it, what would read as something else escaped', () => {
+    expect(write(plain, '# not a heading')).toBe('# not a heading');
+    for (const [type, text] of [
+      [markdown, '# not *a* heading'],
+      [html, 'a < b & c'],
+      [markdown, 'Ada Lovelace'],
+    ] as const) {
+      const value = write(type, text) as string;
+      const read = new EditorEngine({ textType: type, value });
+      expect(read.getDocument().content).toEqual([{ type: 'paragraph', content: [{ type: 'text', text }] }]);
+    }
+  });
+});

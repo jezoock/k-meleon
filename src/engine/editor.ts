@@ -728,6 +728,18 @@ export class EditorEngine {
     return undefined;
   }
 
+  /**
+   * A line of plain text as a value of the type: what would read as something else is escaped. `undefined` when the type
+   * cannot say it as it is (it would not read back as that text).
+   */
+  writeText(text: string): string | undefined {
+    const block = { type: defaultBlockOf(this.textType), content: [{ type: 'text', text }] };
+    const { node } = toEngineDocument(this.schema, { type: 'doc', content: [block] });
+    const value = this.write(node);
+    const read = toEngineDocument(this.schema, readValue(this.textType, value, { resolveType: this.resolveType }));
+    return !read.losses.length && read.node.eq(node) && node.textContent === text ? value : undefined;
+  }
+
   /** Pastes a text at the selection, as the user pasting it would (a host that changed what the clipboard holds). */
   pasteText(text: string): void {
     this.view?.pasteText(text);

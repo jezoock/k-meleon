@@ -1469,7 +1469,15 @@ export class KmBlockBuilder {
     const before = this.doc.tree;
     const here: HistoryFocus = { kind: 'editor', id, selection: caret.selection };
     if (key === 'Enter') {
-      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret, this.offered(), () => portOf(editor)?.split());
+      const plan = enterPlan(
+        this.doc.model,
+        this.doc.tree,
+        id,
+        caret,
+        this.offered(),
+        () => portOf(editor)?.split(),
+        text => portOf(editor)?.write(text),
+      );
       if (plan === 'nothing') return true;
       if (!plan) return false;
       const block = indexTree(this.doc.tree).places.get(id)?.block as TextBlock;
@@ -1499,10 +1507,10 @@ export class KmBlockBuilder {
     // Backspace in the editor that stands in, when the builder takes it (else it stays the editor's): the editor has its own
     // content back before anything is done with it.
     if (standing) {
-      if (!caret.atFreeStart || !(this.splitToRejoin(id) || backspacePlan(this.doc.model, this.doc.tree, id, caret, this.offered()))) return false;
+      if (!caret.atFreeStart || !(this.splitToRejoin(id) || this.backspacePlanOf(editor, id, caret))) return false;
       this.endStandIn();
     }
-    const done = this.backspace(id, caret, here);
+    const done = this.backspace(editor, id, caret, here);
     if (done) this.followBackspace(editor, home, before);
     return done;
   }
@@ -1533,10 +1541,14 @@ export class KmBlockBuilder {
     this.takeKeys(selection ?? (target.at === 'start' ? { anchor: 0, head: 0 } : end));
   }
 
+  private backspacePlanOf(editor: HTMLKmEditorElement, id: string, caret: CaretContext) {
+    return backspacePlan(this.doc.model, this.doc.tree, id, caret, this.offered(), text => portOf(editor)?.write(text));
+  }
+
   /** Backspace at the start of a text block: `true` when the builder took it. */
-  private backspace(id: string, caret: CaretContext, here: HistoryFocus): boolean {
+  private backspace(editor: HTMLKmEditorElement, id: string, caret: CaretContext, here: HistoryFocus): boolean {
     if (caret.atFreeStart && this.rejoin(id)) return true;
-    const plan = backspacePlan(this.doc.model, this.doc.tree, id, caret, this.offered());
+    const plan = this.backspacePlanOf(editor, id, caret);
     if (!plan) return false;
     const toEnd = (block: Block): FocusTarget => (block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'end' } : { kind: 'block', id: block.id });
     if (plan.kind === 'move') {

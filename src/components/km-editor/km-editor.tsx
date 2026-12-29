@@ -1469,6 +1469,7 @@ export class KmEditor {
       isStep: () => (this.sourceEngine ?? engine).isStepChange,
       join: value => (this.sourceEngine ? undefined : engine.joinWith(value)),
       split: () => (this.sourceEngine ? undefined : engine.splitContent()),
+      write: text => engine.writeText(text),
       paste: text => (this.sourceEngine ?? engine).pasteText(text),
       restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
       carry: () => (this.sourceEngine ?? engine).carry(),

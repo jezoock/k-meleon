@@ -17,6 +17,11 @@ export interface BlockBehavior {
    * Backspace in its only block, empty, turns the container into a paragraph.
    */
   exits?: boolean;
+  /**
+   * The attribute of a container that is words of its own (the citation of a quote): where a key takes the container away,
+   * they stay, as a paragraph after.
+   */
+  words?: string;
   /** A new one puts the focus in its first text, not on itself (list, quote). */
   focusInside?: boolean;
   /** Enter never puts a line end in its text: it makes a block after it, or does nothing (a heading). */
@@ -29,7 +34,7 @@ const BEHAVIORS: Readonly<Record<string, BlockBehavior>> = {
   'heading': { singleLine: true },
   'list': { exits: true, focusInside: true },
   'list-item': { repeatsOnEnter: true, joinsOwnType: true },
-  'quote': { exits: true, focusInside: true },
+  'quote': { exits: true, focusInside: true, words: 'citation' },
   'code': { keepsEnter: true, joinsOwnType: true },
 };
 

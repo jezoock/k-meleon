@@ -54,14 +54,14 @@ const textBlockFor = (
   tree: BlockTree,
   textType: string,
   offered: Offered,
-  placed: (block: Block) => BlockOperation | BlockOperation[],
+  placed: (block: Block) => BlockOperation | BlockOperation[] | undefined,
 ): EnterPlan | undefined => {
   for (const type of new Set([model.defaultBlock, ...model.registry.names()])) {
     if (!offered(type) || !model.registry.get(type)?.text) continue;
     const block = createFrom(model, type, textType);
     if (!block) continue;
     const operation = placed(block);
-    if (model.apply(tree, operation).ok) return { operation, block };
+    if (operation && model.apply(tree, operation).ok) return { operation, block };
   }
   return undefined;
 };
@@ -86,17 +86,39 @@ const isUnwrapped = (model: BlockModel, container: ContainerBlock): boolean => {
   return isBaseBlockType(type) ? !!behaviorOf(type).exits : hasDefaultAttrs(model, container);
 };
 
+/** A line of plain text as a value of the text type of the editor; `undefined` when the type cannot say it as it is. */
+export type WriteText = (text: string) => string | undefined;
+
+/**
+ * What puts a text block in the place of a container, the container going with its attributes. The words it has of its own
+ * (the citation of a quote) do not go with it: they follow, in another block of the same type. Nothing where they cannot: the
+ * container is then not taken away by a key. `textType` is the one `write` writes.
+ */
+const inPlaceOf =
+  (model: BlockModel, tree: BlockTree, container: ContainerBlock, textType: string, write: WriteText | undefined) =>
+  (next: Block): BlockOperation | BlockOperation[] | undefined => {
+    const replace: BlockOperation = { op: 'replace', id: container.id, block: next };
+    const name = behaviorOf(model.registry.get(container.type)).words;
+    const words = name === undefined ? undefined : container.attrs[name];
+    if (typeof words !== 'string' || !words) return replace;
+    const around = indexTree(tree).places.get(container.id);
+    const value = next.kind === 'text' && next.textType === textType ? write?.(words) : undefined;
+    const created = value === undefined ? undefined : model.createBlock(next.type, { textType, value });
+    return around && created?.ok ? [replace, { op: 'insert', parent: around.parent?.id ?? null, index: around.index + 1, block: created.block }] : undefined;
+  };
+
 /**
  * Enter in the last block of such a container, empty: a paragraph after the container, in the place of the block (of the
  * container, when the block was all of it).
  */
-const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { block: TextBlock }, offered: Offered): EnterPlan | undefined => {
+const exitPlan = (model: BlockModel, tree: BlockTree, place: BlockPlace & { block: TextBlock }, offered: Offered, write?: WriteText): EnterPlan | undefined => {
   const { parent, block } = place;
   const around = parent && indexTree(tree).places.get(parent.id);
   if (!parent || !around) return undefined;
+  const only = inPlaceOf(model, tree, parent, block.textType, write);
   return textBlockFor(model, tree, block.textType, offered, next =>
     parent.children.length === 1
-      ? { op: 'replace', id: parent.id, block: next }
+      ? only(next)
       : [
           { op: 'remove', id: block.id },
           { op: 'insert', parent: around.parent?.id ?? null, index: around.index + 1, block: next },
@@ -151,6 +173,7 @@ export const enterPlan = (
   caret: CaretContext,
   offered: Offered = () => true,
   split?: () => SplitContent | undefined,
+  write?: WriteText,
 ): EnterPlan | 'nothing' | undefined => {
   const place = indexTree(tree).places.get(id);
   if (!place || place.block.kind !== 'text') return undefined;
@@ -168,7 +191,7 @@ export const enterPlan = (
     return parts || otherwise;
   }
   if (caret.empty && !block.value.trim() && isExit(model, place)) {
-    const exit = exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered);
+    const exit = exitPlan(model, tree, place as BlockPlace & { block: TextBlock }, offered, write);
     if (exit) return exit;
   }
   // Another item of a list is more of what is there; a paragraph is a new block.
@@ -179,22 +202,29 @@ export const enterPlan = (
 export type BackspacePlan =
   /** The block is empty: it goes, and the focus goes to the end of the block before it. */
   | { kind: 'delete'; operation: BlockOperation; previous: Block }
-  /** The block is empty and all of its container: a paragraph takes the place of the container. */
-  | { kind: 'unwrap'; operation: BlockOperation; block: Block }
+  /** The block is empty and all of its container: a paragraph takes the place of the container (its words after it). */
+  | { kind: 'unwrap'; operation: BlockOperation | BlockOperation[]; block: Block }
   /** Its text joins the block before it, a text block of the same text type beside it, when their editor can hold both as they are. */
   | { kind: 'join'; block: TextBlock; into: TextBlock }
   /** Only the focus goes to the block before it. */
   | { kind: 'move'; previous: Block };
 
 /** `undefined`: Backspace is the editor's, or there is no block before. */
-export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, caret: CaretContext, offered: Offered = () => true): BackspacePlan | undefined => {
+export const backspacePlan = (
+  model: BlockModel,
+  tree: BlockTree,
+  id: string,
+  caret: CaretContext,
+  offered: Offered = () => true,
+  write?: WriteText,
+): BackspacePlan | undefined => {
   const place = indexTree(tree).places.get(id);
   if (!place || place.block.kind !== 'text' || !caret.atFreeStart) return undefined;
   const empty = caret.empty && !place.block.value.trim();
   const { parent } = place;
   if (empty && parent && parent.children.length === 1 && isUnwrapped(model, parent)) {
-    const unwrapped = textBlockFor(model, tree, place.block.textType, offered, block => ({ op: 'replace', id: parent.id, block }));
-    if (unwrapped) return { kind: 'unwrap', operation: unwrapped.operation as BlockOperation, block: unwrapped.block };
+    const unwrapped = textBlockFor(model, tree, place.block.textType, offered, inPlaceOf(model, tree, parent, place.block.textType, write));
+    if (unwrapped) return { kind: 'unwrap', operation: unwrapped.operation, block: unwrapped.block };
   }
   const previous = previousOf(tree, id);
   if (!previous) return undefined;

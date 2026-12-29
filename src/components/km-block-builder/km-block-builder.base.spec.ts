@@ -157,6 +157,34 @@ describe('Backspace', () => {
     }
   });
 
+  // A quote says who said it: that is text, which the key never takes away with the quote.
+  const cited = `<!-- km:quote {"citation":"Ada"} -->\n${p('')}\n<!-- /km:quote -->`;
+  const emptyOf = (tree: BlockTree) => at(tree, 1, 0).id;
+  const write = (text: string) => `\\${text}`;
+
+  it('in the only block of a quote with a citation, empty, keeps the citation as a paragraph after', () => {
+    const tree = read(`${p('a')}\n${cited}\n${p('b')}`);
+    const plan = backspacePlan(model, tree, emptyOf(tree), emptyEnd, undefined, write);
+    expect(plan?.kind).toBe('unwrap');
+    // Written by the text type: what it would read as something else is escaped.
+    if (plan?.kind === 'unwrap') expect(applied(tree, plan.operation)).toBe([p('a'), p(''), p('\\Ada'), p('b')].join('\n'));
+  });
+
+  it('keeps the quote where its citation cannot be kept', () => {
+    const tree = read(`${p('a')}\n${cited}`);
+    expect(backspacePlan(model, tree, emptyOf(tree), emptyEnd)?.kind).toBe('move');
+    expect(backspacePlan(model, tree, emptyOf(tree), emptyEnd, undefined, () => undefined)?.kind).toBe('move');
+  });
+
+  it('Enter there keeps it too', () => {
+    const tree = read(`${p('a')}\n${cited}`);
+    const plan = enter(model, tree, emptyOf(tree), emptyEnd, undefined, undefined, write);
+    expect(applied(tree, plan!.operation)).toBe([p('a'), p(''), p('\\Ada')].join('\n'));
+    // And where it cannot, the quote stays and takes another paragraph.
+    expect(enter(model, tree, emptyOf(tree), emptyEnd)?.block.type).toBe('paragraph');
+    expect(applied(tree, enter(model, tree, emptyOf(tree), emptyEnd)!.operation)).toContain('"citation":"Ada"');
+  });
+
   it('joins items of a list, and never code', () => {
     const list = read(wrap('list', item('a'), item('b')));
     expect(backspacePlan(model, list, at(list, 0, 1).id, start)?.kind).toBe('join');
