@@ -6,7 +6,7 @@
     <title>k-meleon: an embeddable text editor, built as web components</title>
     <meta
       name="description"
-      content="k-meleon is a text editor you embed in any web application: plain text first, Markdown and other text types as plugins, a toolbar, a mobile layout, form association, light and dark themes."
+      content="k-meleon is a text editor you embed in any web application: plain text first, with Markdown, HTML, RTF and screenplay text types, a block builder and autocompletion (experimental)."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="css/k-meleon.css" />
     <link rel="stylesheet" href="assets/site.css" />
     <script src="assets/site.js"></script>
+    <script src="assets/hero.js" defer></script>
     <script type="module" src="k-meleon/k-meleon.esm.js"></script>
   </head>
   <body>
@@ -44,8 +45,9 @@
             <p class="eyebrow">Web components, built with Stencil</p>
             <h1 id="top">A text editor you can embed anywhere</h1>
             <p class="lead">
-              k-meleon is <code>&lt;km-editor&gt;</code> and <code>&lt;km-toolbar&gt;</code>: custom elements for any web application, mobile or desktop. It edits plain text first,
-              and every other kind of text is a plugin, a <em>text type</em>.
+              k-meleon is a set of custom elements for any web application, mobile or desktop. <code>&lt;km-editor&gt;</code> edits plain text first, and every other kind of text
+              is a plugin, a <em>text type</em>: Markdown, basic HTML, RTF and screenplays are built in. <code>&lt;km-block-builder&gt;</code> builds pages of blocks, and
+              autocompletion (experimental) suggests mentions and tags as you type.
             </p>
             <p><span class="status">Early: 0.5.0 adds autocompletion from linked data, experimental; install it from its release archive.</span></p>
             <div class="actions">
@@ -54,14 +56,24 @@
             </div>
           </div>
           <div>
-            <label for="hero-editor" class="field">Try it, in Markdown</label>
+            <div class="hero-controls">
+              <label for="hero-type">Text type</label>
+              <select id="hero-type" autocomplete="off">
+                <option value="plain">Plain text</option>
+                <option value="markdown" selected>Markdown</option>
+                <option value="html">HTML</option>
+                <option value="rtf">RTF</option>
+                <option value="screenplay">Screenplay</option>
+              </select>
+            </div>
+            <label for="hero-editor" class="field">Try it</label>
             <km-editor
               id="hero-editor"
               type="markdown"
               toolbar
               value="# Hello k-meleon&#10;&#10;Select some text, then use the **toolbar** or the keys (Ctrl or Cmd + B)."
             ></km-editor>
-            <p class="hint">Real component, same build as the <a href="playground/">playground</a>.</p>
+            <p class="hint">Real component, same build as the <a href="playground/">playground</a>. Choosing a type loads its sample.</p>
           </div>
         </div>
       </section>
@@ -69,40 +81,136 @@
       <section id="features" aria-labelledby="features-title">
         <div class="wrap">
           <h2 id="features-title">What it does</h2>
-          <ul class="grid">
-            <li class="card">
-              <h3>Embed anywhere</h3>
-              <p>Plain HTML with a script tag, any bundler, React 19, Vue 3, Angular, and mobile or desktop shells. No framework wrapper is needed.</p>
-            </li>
-            <li class="card">
-              <h3>Plain text first</h3>
-              <p>The editor handles plain text, one paragraph per line. Every other kind of text is a plugin: a text type, described as data.</p>
-            </li>
-            <li class="card">
-              <h3>Markdown</h3>
-              <p>CommonMark and strikethrough, with input rules while typing and a paste that reads Google Docs and Word.</p>
-            </li>
-            <li class="card">
-              <h3>A toolbar</h3>
-              <p>Buttons come from the text type. <code>&lt;km-toolbar&gt;</code> works inside the editor or next to it, and a link dialog is built in.</p>
-            </li>
-            <li class="card">
-              <h3>Made for phones</h3>
-              <p>A mobile layout with 44 px touch targets, and a toolbar that docks above the on-screen keyboard.</p>
-            </li>
-            <li class="card">
-              <h3>A real form field</h3>
-              <p>Form-associated: <code>name</code>, <code>required</code>, <code>readonly</code>, <code>disabled</code>, validation and form reset, as a <code>textarea</code>.</p>
-            </li>
-            <li class="card">
-              <h3>Light and dark</h3>
-              <p>One stylesheet built on the dot-stash design tokens. Dark follows <code>prefers-color-scheme</code>, or a class forces a mode.</p>
-            </li>
-            <li class="card">
-              <h3>Accessible</h3>
-              <p>A <code>textbox</code> role with its ARIA states, labels, keyboard use, and contrast checked in tests (WCAG 2.2 AA).</p>
-            </li>
-          </ul>
+          <div class="feature-group">
+            <h3 id="features-text">Writing text</h3>
+            <ul class="grid" aria-labelledby="features-text">
+              <li class="card">
+                <h4>Plain text first</h4>
+                <p>The editor handles plain text, one paragraph per line. Every other kind of text is a plugin: a text type, described as data.</p>
+              </li>
+              <li class="card">
+                <h4>Markdown</h4>
+                <p>CommonMark and strikethrough, with input rules while typing and a paste that reads Google Docs and Word.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/markdown.md">The Markdown type</a></p>
+              </li>
+              <li class="card">
+                <h4>Basic HTML</h4>
+                <p>A fragment of basic HTML, safe by construction: scripts, styles and event handlers are never kept.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/html.md">The HTML type</a></p>
+              </li>
+              <li class="card">
+                <h4>RTF</h4>
+                <p>Rich text as RTF, the format of word processors: read from them and copied to them.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/rtf.md">The RTF type</a></p>
+              </li>
+              <li class="card">
+                <h4>Screenplay</h4>
+                <p>A screenplay whose value is Fountain, with the Enter and Tab flow of screenwriting software, printed on A4 or US Letter.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/screenplay.md">The screenplay type</a></p>
+              </li>
+              <li class="card">
+                <h4>Your own text types</h4>
+                <p><code>defineTextType()</code> takes a syntax as rules: delimiters, tags, line prefixes. BBCode and wiki examples run in the playground.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/custom-text-types.md">Writing a text type</a></p>
+              </li>
+              <li class="card">
+                <h4>A toolbar</h4>
+                <p><code>&lt;km-toolbar&gt;</code> takes its buttons from the text type, inside the editor or next to it, and a link dialog is built in.</p>
+                <p><a href="playground/">Try it in the playground</a></p>
+              </li>
+              <li class="card">
+                <h4>Source view and conversion</h4>
+                <p>Edit the value as typed, or convert it to another type with <code>convertTo()</code>, which reports what would be lost.</p>
+                <p><a href="https://github.com/jezoock/k-meleon#source-view-and-conversion">Source view and conversion</a></p>
+              </li>
+            </ul>
+          </div>
+          <div class="feature-group">
+            <h3 id="features-blocks">Pages of blocks</h3>
+            <ul class="grid" aria-labelledby="features-blocks">
+              <li class="card">
+                <h4>Block builder</h4>
+                <p><code>&lt;km-block-builder&gt;</code> edits a page as a list of blocks, each text block in its own editor.</p>
+                <p><a href="blocks/">Try the block builder</a></p>
+              </li>
+              <li class="card">
+                <h4>Containers and moves</h4>
+                <p>Columns nest blocks. Add them with "+" or the "/" menu, and reorder them by drag and drop or with the keyboard.</p>
+                <p><a href="blocks/">See it on the demo page</a></p>
+              </li>
+              <li class="card">
+                <h4>Your own block types</h4>
+                <p><code>registerBlockType()</code> takes a block as data and a few pure functions: you write no component.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/block-types.md">Writing a block type</a></p>
+              </li>
+              <li class="card">
+                <h4>A string as value</h4>
+                <p>Each block is written between comment delimiters, and <code>k-meleon/blocks</code> reads it in the browser or in Node.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/blocks.md">The block format</a></p>
+              </li>
+            </ul>
+          </div>
+          <div class="feature-group">
+            <h3 id="features-data">Linked data</h3>
+            <ul class="grid" aria-labelledby="features-data">
+              <li class="card">
+                <h4>Plugins <span class="badge">Experimental</span></h4>
+                <p>Code that watches the text at the caret, decorates it, takes keys and shows an element next to it.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/plugins.md">Editor plugins</a></p>
+              </li>
+              <li class="card">
+                <h4>Linked entities <span class="badge">Experimental</span></h4>
+                <p>A mention or a tag stays linked to its id in Markdown and HTML, and <code>getEntities()</code> lists them.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/plugins.md#entities">Entities</a></p>
+              </li>
+              <li class="card">
+                <h4>Autocompletion <span class="badge">Experimental</span></h4>
+                <p>Type a trigger such as <code>@</code> and pick from a list in the page or from a JSON endpoint.</p>
+                <p><a href="autocomplete/">Try autocompletion</a></p>
+              </li>
+              <li class="card">
+                <h4>Character names <span class="badge">Experimental</span></h4>
+                <p>In a screenplay, <code>characterNames()</code> suggests the characters the script already has.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/autocomplete.md#character-names-in-a-screenplay">Character names</a></p>
+              </li>
+            </ul>
+          </div>
+          <div class="feature-group">
+            <h3 id="features-app">In your application</h3>
+            <ul class="grid" aria-labelledby="features-app">
+              <li class="card">
+                <h4>Embed anywhere</h4>
+                <p>Plain HTML with a script tag, any bundler, React 19, Vue 3, Angular, and mobile or desktop shells. No framework wrapper is needed.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/integration.md">Integration guide</a></p>
+              </li>
+              <li class="card">
+                <h4>A real form field</h4>
+                <p>
+                  Form-associated: <code>name</code>, <code>required</code>, <code>readonly</code>, <code>disabled</code>, validation and form reset, as a <code>textarea</code>.
+                </p>
+                <p><a href="playground/#form-title">A form in the playground</a></p>
+              </li>
+              <li class="card">
+                <h4>Made for phones</h4>
+                <p>A mobile layout with 44 px touch targets, and a toolbar that can dock above the on-screen keyboard.</p>
+              </li>
+              <li class="card">
+                <h4>Light and dark</h4>
+                <p>One stylesheet built on the dot-stash design tokens. Dark follows <code>prefers-color-scheme</code>, or a class forces a mode.</p>
+                <p><a href="https://github.com/jezoock/k-meleon#theming">Theming</a></p>
+              </li>
+              <li class="card">
+                <h4>French labels</h4>
+                <p>English by default, with a French table in the package, and any other language through <code>labels</code>.</p>
+                <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/localization.md">Localization</a></p>
+              </li>
+              <li class="card">
+                <h4>Accessible</h4>
+                <p>Roles, ARIA states, labels and keyboard use, with contrast checked in tests (WCAG 2.2 AA).</p>
+                <p><a href="https://github.com/jezoock/k-meleon#accessibility">Accessibility</a></p>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -111,8 +219,10 @@
           <h2 id="types-title">Text types</h2>
           <p class="lead">
             A text type describes its syntax with rules (delimiters such as <code>**bold**</code>, tags such as <code>&lt;b&gt;</code>, line prefixes such as <code># </code>),
-            which the editor reads and writes. <a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/custom-text-types.md">You can write your own</a>.
+            which the editor reads and writes. Built in: plain text, Markdown, basic HTML, RTF and the screenplay (Fountain).
+            <a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/custom-text-types.md">You can write your own</a>.
           </p>
+          <h3>Roadmap</h3>
           <ol class="roadmap">
             <li class="now">
               <strong>V1: plain text and Markdown</strong>
@@ -143,6 +253,73 @@
               <span class="tag">On hold</span>
             </li>
           </ol>
+        </div>
+      </section>
+
+      <section id="block-builder" aria-labelledby="block-builder-title">
+        <div class="wrap split">
+          <div>
+            <h2 id="block-builder-title">Block builder</h2>
+            <p>
+              <code>&lt;km-block-builder&gt;</code> edits a page as a list of blocks: add, move, nest, transform and delete them, with the mouse or the keyboard. It is a form
+              field, and its value is a string.
+            </p>
+            <p><code>registerBlockType()</code> adds a block type of your own to the base ones.</p>
+            <div class="actions">
+              <a class="button" href="blocks/">Try the block builder</a>
+            </div>
+            <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/block-types.md">Writing a block type</a></p>
+          </div>
+          <div class="snippets">
+            <pre tabindex="0"><code>&lt;km-block-builder
+  name="page"
+  label="Page"&gt;
+&lt;/km-block-builder&gt;</code></pre>
+            <pre tabindex="0"><code>import { registerBlockType } from 'k-meleon/blocks';
+
+registerBlockType({
+  name: 'acme/note',
+  label: 'Note',
+  text: { defaultType: 'plain' },
+});</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="autocompletion" aria-labelledby="autocompletion-title">
+        <div class="wrap split">
+          <div>
+            <h2 id="autocompletion-title">Autocompletion <span class="badge">Experimental</span></h2>
+            <p>
+              <code>createAutocomplete()</code> makes an editor plugin that suggests, as you type a trigger, a mention, a tag or a page to insert as a linked entity, or plain text.
+              It works in <code>&lt;km-editor&gt;</code> and in the text blocks of the block builder.
+            </p>
+            <p>Entities need a type that has them, such as Markdown or HTML. The options may change in a minor release.</p>
+            <div class="actions">
+              <a class="button" href="autocomplete/">Try autocompletion</a>
+            </div>
+            <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/autocomplete.md">The autocompletion guide</a></p>
+          </div>
+          <div class="snippets">
+            <pre tabindex="0"><code>&lt;km-editor type="markdown"&gt;&lt;/km-editor&gt;</code></pre>
+            <pre tabindex="0"><code>import {
+  createAutocomplete,
+  staticSource,
+} from 'k-meleon/autocomplete';
+
+const editor = document.querySelector('km-editor');
+const people = staticSource([
+  { id: '42', label: 'Léa Martin' },
+]);
+
+editor.plugins = [
+  createAutocomplete({
+    triggers: [
+      { trigger: '@', kind: 'user', provider: people },
+    ],
+  }),
+];</code></pre>
+          </div>
         </div>
       </section>
 
@@ -211,12 +388,14 @@ await editor.exec('select-all');</code></pre>
         <div class="wrap">
           <h2 id="examples-title">Live examples</h2>
           <p class="lead">
-            The same small page in each way of using k-meleon: an editor with its toolbar, a bound value, a form submit and a dark mode toggle. They are built from the
-            <a href="https://github.com/jezoock/k-meleon/tree/main/examples">examples</a> of the repository, from the package archive, as an application would.
+            Demo pages of the components, then the same small page in each way of using k-meleon: an editor with its toolbar, a bound value, a form submit and a dark mode toggle.
+            The latter are built from the <a href="https://github.com/jezoock/k-meleon/tree/main/examples">examples</a> of the repository, from the package archive, as an
+            application would.
           </p>
           <ul class="links">
-            <li><a href="playground/">The playground</a>: the script tag, with every state and event.</li>
+            <li><a href="playground/">The playground</a>: the script tag, with every state and event, and the BBCode and wiki types written with <code>defineTextType()</code>.</li>
             <li><a href="blocks/">The block builder</a>: a page of blocks, with its value and events.</li>
+            <li><a href="autocomplete/">Autocompletion</a>: mentions, tags, pages and character names.</li>
             <li><a href="examples/html/">Plain HTML</a>: no build step.</li>
             <li><a href="examples/vite/">Vite</a>: vanilla TypeScript, one element per tag.</li>
             <li><a href="examples/react/">React 19</a></li>
@@ -229,15 +408,41 @@ await editor.exec('select-all');</code></pre>
       <section id="links" aria-labelledby="links-title">
         <div class="wrap">
           <h2 id="links-title">Read more</h2>
-          <ul class="links">
-            <li><a href="https://github.com/jezoock/k-meleon">The repository</a></li>
-            <li><a href="https://github.com/jezoock/k-meleon#readme">The README</a>: usage, forms, theming.</li>
-            <li><a href="https://github.com/jezoock/k-meleon/tree/main/docs">docs/</a>: architecture, decisions, text types.</li>
-            <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/integration.md">Integration guide</a></li>
-            <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/custom-text-types.md">Writing a text type</a>, with BBCode and wiki examples.</li>
-            <li><a href="https://github.com/jezoock/k-meleon/tree/main/examples">examples/</a>: the source of the examples.</li>
-            <li><a href="https://github.com/jezoock/dot-stash">dot-stash</a>: the UI library k-meleon is built on.</li>
-          </ul>
+          <div class="link-groups">
+            <div>
+              <h3>Guides</h3>
+              <ul>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/integration.md">Integration guide</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/custom-text-types.md">Writing a text type</a>, with BBCode and wiki examples.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/block-types.md">Writing a block type</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/plugins.md">Editor plugins</a> (experimental).</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/autocomplete.md">Autocompletion</a> (experimental).</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/localization.md">Localization</a>.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Formats</h3>
+              <ul>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/blocks.md">The block format</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/markdown.md">Markdown text type</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/html.md">HTML text type</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/rtf.md">RTF text type</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/types/screenplay.md">Screenplay text type</a>.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Project</h3>
+              <ul>
+                <li><a href="https://github.com/jezoock/k-meleon">The repository</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon#readme">The README</a>: usage, forms, theming.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/CHANGELOG.md">Changelog</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/roadmap.md">Roadmap</a> (in French).</li>
+                <li><a href="https://github.com/jezoock/k-meleon/tree/main/docs">docs/</a>: architecture and decisions.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/tree/main/examples">examples/</a>: the source of the examples.</li>
+                <li><a href="https://github.com/jezoock/dot-stash">dot-stash</a>: the UI library k-meleon is built on.</li>
+              </ul>
+            </div>
+          </div>
         </div>
       </section>
     </main>
