@@ -420,3 +420,60 @@ describe('Backspace in an empty first block at the top of the page', () => {
     expect(focused()).toBe(contentOf(columnOf(builder, 0)[0]));
   });
 });
+
+describe('lines that are dropped, or pasted as HTML only, into a heading', () => {
+  const data = (formats: Record<string, string>) => {
+    const transfer = new DataTransfer();
+    for (const [format, value] of Object.entries(formats)) transfer.setData(format, value);
+    return transfer;
+  };
+  /** A paste, or a drop at the end of the line of text of a block. */
+  const give = async (builder: Builder, how: 'paste' | 'drop', formats: Record<string, string>) => {
+    const content = contentOf(item(builder, 0)) as HTMLElement;
+    const transfer = data(formats);
+    if (how === 'paste') content.dispatchEvent(clipboardEvent('paste', transfer));
+    else {
+      const line = content.firstElementChild as HTMLElement;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const box = range.getBoundingClientRect();
+      content.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true, clientX: box.right - 1, clientY: box.top + box.height / 2 }));
+    }
+    await settle(builder);
+  };
+  const heading = async (textType = 'plain') => {
+    const builder = await mountBuilder(block('heading', 'Title', `{"textType":"${textType}"}`));
+    await put(builder, item(builder, 0), 'end');
+    return builder;
+  };
+  const lines: [string, Record<string, string>][] = [
+    ['text', { 'text/plain': ' a\r\nb\n\nc\n' }],
+    ['text and HTML', { 'text/plain': 'a\nb\nc', 'text/html': '<p>a</p><p>b</p><p>c</p>' }],
+    ['HTML only, several paragraphs', { 'text/html': '<p>a</p><p><strong>b</strong></p><p></p><p>c</p>' }],
+    ['HTML only, line breaks', { 'text/html': '<p>a<br>b<br>c</p>' }],
+  ];
+
+  describe.each(['paste', 'drop'] as const)('on a %s', how => {
+    it.each(lines)('are one line, of %s', async (_name, formats) => {
+      const builder = await heading();
+      await give(builder, how, formats);
+      expect(blocks(builder)).toHaveLength(1);
+      expect(values(builder)).toEqual(['Titlea b c']);
+      await undo(builder);
+      expect(values(builder)).toEqual(['Title']);
+    });
+
+    it('are one line in Markdown too, of HTML only', async () => {
+      const builder = await heading('markdown');
+      await give(builder, how, { 'text/html': '<p>a</p><p>b</p>' });
+      expect(values(builder)).toEqual(['Titlea b']);
+    });
+
+    it('stay lines in a paragraph', async () => {
+      const builder = await mountBuilder(p('Title'));
+      await put(builder, item(builder, 0), 'end');
+      await give(builder, how, { 'text/html': '<p>a</p><p>b</p>' });
+      expect(values(builder)[0]).toContain('\n');
+    });
+  });
+});

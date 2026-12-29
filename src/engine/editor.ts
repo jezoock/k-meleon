@@ -129,6 +129,11 @@ export interface EditorEngineOptions {
    * keys, the "Undo" of the browser, `exec()` or a toolbar.
    */
   hostHistory?(): boolean;
+  /**
+   * The content is one line now (a heading of the block builder): what is pasted or dropped with several lines goes in as one,
+   * a space where each line ended. Read at each paste and drop.
+   */
+  singleLine?(): boolean;
   /** Called after each change of the content. */
   onChange?(change: ContentChange): void;
   /** Called when the selection moved, or the marks at the caret changed (by the user or a command, not by a change from code). */
@@ -391,6 +396,7 @@ export class EditorEngine {
   private readonly onToggleSource: EditorEngineOptions['onToggleSource'];
   private readonly canToggleSource: EditorEngineOptions['canToggleSource'];
   private readonly hostHistory: EditorEngineOptions['hostHistory'];
+  private readonly singleLine: EditorEngineOptions['singleLine'];
   private readonly mode: EditorMode;
   private readonly resolveType: EditorEngineOptions['resolveType'];
   private readonly host: HTMLElement | undefined;
@@ -461,6 +467,7 @@ export class EditorEngine {
     this.onToggleSource = options.onToggleSource;
     this.canToggleSource = options.canToggleSource;
     this.hostHistory = options.hostHistory;
+    this.singleLine = options.singleLine;
     this.mode = options.mode ?? 'rich';
     this.resolveType = options.resolveType;
     this.host = options.host;
@@ -740,11 +747,6 @@ export class EditorEngine {
     return !read.losses.length && read.node.eq(node) && node.textContent === text ? value : undefined;
   }
 
-  /** Pastes a text at the selection, as the user pasting it would (a host that changed what the clipboard holds). */
-  pasteText(text: string): void {
-    this.view?.pasteText(text);
-  }
-
   /**
    * Gives the editor a value and a selection that a host keeps (its undo): the value is put in as a change of code would be
    * (no `kmInput`), then the selection, scrolled to.
@@ -959,7 +961,7 @@ export class EditorEngine {
       keymap({ Enter: chainCommands(splitAtSoftBreak(chainCommands(...splitItems, baseKeymap.Enter)), ...splitItems) }),
       // A line break where the type has no binding for it: a new block, as Enter.
       keymap({ ...baseKeymap, 'Shift-Enter': baseKeymap.Enter }),
-      clipboardPlugin(type, this.schema, this.resolveType),
+      clipboardPlugin(type, this.schema, this.resolveType, () => !!this.singleLine?.()),
       placeholderPlugin(() => this.placeholder, this.schema.nodes[defaultBlockOf(type)]),
     ];
   }

@@ -25,8 +25,6 @@ export interface EditorPort {
   split(): SplitContent | undefined;
   /** A line of plain text as a value of the editor's type (`EditorEngine.writeText()`). */
   write(text: string): string | undefined;
-  /** Pastes a text at the caret, for a host that took a paste to change it. */
-  paste(text: string): void;
   /** Puts back a value and a selection the host kept, without `kmInput`. */
   restore(value: string | undefined, selection?: CaretSelection): void;
   /**

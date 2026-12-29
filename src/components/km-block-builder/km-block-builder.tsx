@@ -5,7 +5,6 @@ import 'dot-stash/components/ds-sortable.js';
 import type { ContentLoss, EditorErrorDetail, EditorLabels, EditorPlugin, Entity, PromptDetail, ValueChangeDetail } from '../../core';
 import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, BlockType, ContainerBlock, TextBlock } from '../../core/blocks';
-import { oneLine } from '../../core/attrs';
 import { isBaseBlockType } from '../../core/blocks/define';
 import { onBlockTypeRegistered } from '../../core/blocks/registry';
 import type { AttrSpec } from '../../core/schema';
@@ -68,9 +67,6 @@ const SIDE_PANEL_WIDTH = 640;
 
 /** The width of a builder under which columns are one under the other (and moved with Up and Down). */
 const STACK_WIDTH = 480;
-
-/** The ends of the lines of a pasted text, one or several together. */
-const LINE_ENDS = /[\r\n\u2028\u2029]+/;
 
 let nextId = 0;
 
@@ -1114,6 +1110,7 @@ export class KmBlockBuilder {
     const block = this.placeOf(standIn.block)?.block;
     if (!port || block?.kind !== 'text') return;
     standIn.own = port.carry();
+    this.setLines(standIn.editor, standIn.block);
     port.restore(block.value, selection);
     // Where an undo of what is typed next puts the caret.
     this.selections.set(block.id, port.selection());
@@ -1150,6 +1147,7 @@ export class KmBlockBuilder {
     this.standIn = undefined;
     if (standIn.leaving || this.slash) this.revision++;
     if (!standIn.own) return;
+    this.setLines(standIn.editor, standIn.home);
     const port = portOf(standIn.editor);
     port?.takeOver(standIn.own);
     const home = this.placeOf(standIn.home)?.block;
@@ -1450,6 +1448,12 @@ export class KmBlockBuilder {
       event.preventDefault();
       event.stopPropagation();
     }
+  }
+
+  /** Tells the editor that holds the text of a block whether it is one line, for what is pasted or dropped there. */
+  private setLines(editor: HTMLKmEditorElement, id: string) {
+    if (this.isSingleLine(id)) editor.setAttribute('data-km-lines', 'one');
+    else editor.removeAttribute('data-km-lines');
   }
 
   /** Whether the text of a block is one line (a heading). */
@@ -2637,22 +2641,10 @@ export class KmBlockBuilder {
     this.addImages(files, this.blockOf(event.target));
   }
 
+  /** A paste in the editor that stands in for a new block: it has its content first. */
   @Listen('paste', { capture: true })
-  linesPasteHandler(event: ClipboardEvent) {
-    const target = event.target;
+  standInPasteHandler({ target }: ClipboardEvent) {
     if (isElement(target) && this.standIn?.editor.contains(target)) this.takeKeys();
-    // A paste of the clipboard is aimed at the paragraph of the caret, not at the editable element around it.
-    if (this.isLocked || !(target instanceof HTMLElement) || !target.closest('.km-editor__content') || !this.owns(target)) return;
-    const id = this.blockOf(target);
-    const editor = id === undefined ? null : this.editorOf(id);
-    const text = event.clipboardData?.getData('text/plain') ?? '';
-    // Several lines pasted into a block of one line, or one with a line end around it (a whole line copied): they are one, a
-    // space where each line ended, nothing where the text starts or ends.
-    if (!editor?.contains(target) || !this.isSingleLine(id as string) || !LINE_ENDS.test(text)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const line = oneLine(text.split(LINE_ENDS).filter(Boolean).join('\n'));
-    if (line) portOf(editor)?.paste(line);
   }
 
   @Listen('paste', { capture: true })
@@ -3014,6 +3006,8 @@ export class KmBlockBuilder {
             plugins={this.plugins}
             // The history is the builder's: the toolbars of the editor have no undo and redo of their own.
             data-km-history="host"
+            // A heading takes what is pasted or dropped as one line.
+            data-km-lines={this.isSingleLine(this.standIn?.own && this.standIn.home === block.id ? this.standIn.block : block.id) ? 'one' : undefined}
           ></km-editor>,
           this.renderSlash(block),
         ];

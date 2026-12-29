@@ -8,6 +8,7 @@ import { Plugin, Selection, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { ClipboardContent, KmDocument, KmElementNode, TextType } from '../core';
+import { oneLine } from '../core/attrs';
 import { defaultBlockOf, readValue, writeValue } from '../core/format';
 import { SyntaxDefinitionError } from '../core/syntax/errors';
 import { isSafeUrl } from '../core/url';
@@ -24,6 +25,31 @@ const DEFAULT_READ: readonly { format: string; as: ClipboardContent }[] = [
 
 /** What copy writes when the type says nothing: its plain text and the HTML of its rich view. */
 const DEFAULT_WRITE: Readonly<Record<string, ClipboardContent>> = { 'text/plain': 'text', 'text/html': 'html' };
+
+/** Where a line of a pasted or dropped text ends, one or several. */
+const LINE_ENDS = /[\r\n\u2028\u2029]+/;
+
+/**
+ * The lines of a text as one line, for an editor that holds one (a heading of the block builder): a space where each line
+ * ended, nothing where the text starts or ends (a whole line copied has its line end with it).
+ */
+const joinLines = (text: string): string => oneLine(text.split(LINE_ENDS).filter(Boolean).join('\n'));
+
+/**
+ * What is pasted or dropped, as the content of one line: the text of one textblock keeps its marks, several lines are their
+ * text joined.
+ */
+const oneLineSlice = (schema: Schema, slice: Slice): Slice => {
+  const text = slice.content.textBetween(0, slice.content.size, '\n');
+  let block = slice.content.firstChild;
+  while (slice.content.childCount === 1 && block && !block.isInline && !block.isTextblock && block.childCount === 1) block = block.firstChild;
+  if (!LINE_ENDS.test(text)) {
+    if (!block || block.isInline) return slice;
+    if (slice.content.childCount === 1 && block.isTextblock) return new Slice(block.content, 0, 0);
+  }
+  const line = joinLines(text);
+  return line ? new Slice(Fragment.from(schema.text(line)), 0, 0) : Slice.empty;
+};
 
 /** A slice of the content of a document, open as deep as it goes on both sides, so that it joins the text around it. */
 const sliceOf = (schema: Schema, document: KmDocument): Slice => Slice.maxOpen(toEngineDocument(schema, document).node.content);
@@ -114,8 +140,8 @@ const isHtmlSource = (type: TextType): boolean => {
   return (type.syntax?.markup ?? 'html') === 'html' && blocks.some(rule => rule.kind === 'tag') && !blocks.some(rule => rule.kind === 'comment');
 };
 
-/** The plugin of a text type's clipboard. */
-export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: ResolveType): Plugin => {
+/** The plugin of a text type's clipboard. `isSingleLine`: the editor holds one line now, and takes no line end. */
+export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: ResolveType, isSingleLine: () => boolean = () => false): Plugin => {
   const read = type.clipboard?.read ?? DEFAULT_READ;
   const readsHtml = read.some(entry => entry.as === 'html');
   // The formats copy and cut write: those the type lists (and plain text, which every copy has), else the default.
@@ -195,6 +221,17 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
       handlePaste(view, event, slice) {
         const data = event.clipboardData;
         const { selection } = view.state;
+        if (isSingleLine() && data) {
+          const plain = data.getData('text/plain');
+          // Several lines, or one with a line end around it: read as the one line they make.
+          if (LINE_ENDS.test(plain)) {
+            const line = joinLines(plain);
+            if (line) view.dispatch(insert(view.state, readPlainText(line), line).scrollIntoView().setMeta('uiEvent', 'paste'));
+            return true;
+          }
+          // HTML alone: what the engine read of it, made one line below (`transformPasted`).
+          if (!plain && readsHtml) return false;
+        }
         // In a code block: the text as it is (never markup, never read as Markdown).
         if (selection.$from.parent.type.spec.code) {
           const raw = (data?.getData('text/plain') || slice.content.textBetween(0, slice.content.size, '\n')).replace(/\r\n?/g, '\n');
@@ -227,6 +264,8 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
         view.dispatch(insert(view.state, document, text).scrollIntoView().setMeta('uiEvent', 'paste'));
         return true;
       },
+      // What the engine read of a paste or a drop, in an editor of one line.
+      transformPasted: slice => (isSingleLine() ? oneLineSlice(schema, slice) : slice),
       // The HTML of a paste, cleaned before the schema reads it (src/engine/paste.ts).
       transformPastedHTML: cleanPastedHtml,
       // Plain text that the engine reads itself (a drop, a paste without clipboard data): as a paste of text/plain reads
