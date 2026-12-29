@@ -1007,13 +1007,10 @@ export class EditorEngine {
     const selectionChanged = !previous.selection.eq(this.state.selection);
     if (!docChanged && !selectionChanged) return;
     const textblock = docChanged && this.runtime.running ? changedTextblock(changed) : undefined;
-    this.runtime.notify({
-      docChanged,
-      selectionChanged,
-      origin,
-      ...(input ? { input } : {}),
-      ...(textblock === undefined ? {} : { [CHANGED_TEXTBLOCK]: textblock }),
-    });
+    const update: EditorUpdate = input ? { docChanged, selectionChanged, origin, input } : { docChanged, selectionChanged, origin };
+    // Not enumerable: an update of a plugin has the members of its public type, and no other that a copy or a comparison sees.
+    if (textblock !== undefined) Object.defineProperty(update, CHANGED_TEXTBLOCK, { value: textblock });
+    this.runtime.notify(update);
   }
 
   /**
