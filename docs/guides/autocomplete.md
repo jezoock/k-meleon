@@ -97,16 +97,27 @@ A URL with the scheme and the host of the page (`document.baseURI`) is taken wha
 - The protocol must answer `fetch()`, with a JSON content type. In Electron, register it with `protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])`.
 - A handler that turns the path of a URL into the name of a file keeps inside its folder. A template sends no request for a query with `/` or `\` in such a path, but the handler is asked by more than this list.
 
-A **`file:` page** (`loadFile()` in Electron) is different: `fetch()` cannot read `file:` URLs, so a relative URL there is refused when the source is made (at the search, for a function), and the message says so. Give an absolute `http:` or `https:` URL, or a `fetch` that reads the file. It gets the URL resolved against the page (`file:///…/people.json`) and must give back a `Response` with a JSON content type. A page cannot read the file itself either: the application does, where it can, for example the main process of Electron through a bridge of your preload script.
+A **`file:` page** (`loadFile()` in Electron) is different: in a browser, `fetch()` cannot read `file:` URLs, so a relative URL there is refused when the source is made (at the search, for a function), and the message says so. Give an absolute `http:` or `https:` URL, or a `fetch` that reads the file. It gets the URL resolved against the page (`file:///…/people.json`) and gives back a `Response` with a JSON content type.
+
+In Electron, the page's own `fetch()` does that: its `file:` pages may fetch their files, with the content type of the extension, as long as the [`grantFileProtocolExtraPrivileges` fuse](https://www.electronjs.org/docs/latest/tutorial/fuses) is on (it is by default; checked with Electron 45).
 
 ```js
-// window.files.read(url) is yours: the main process reads the file, inside the folder of the data only, and gives its text.
+const people = jsonSource({ url: 'people.json', filter: true, fetch: (url, init) => fetch(url, init) });
+```
+
+With the fuse off, or in another host whose `file:` pages cannot fetch, the application reads the file and makes the response:
+
+```js
+// window.files.read(url) is yours: a bridge of your preload script to the main process, which reads the file (inside the
+// folder of the data only) and gives its text.
 const people = jsonSource({
   url: 'people.json',
   filter: true,
   fetch: async url => new Response(await window.files.read(url), { headers: { 'content-type': 'application/json' } }),
 });
 ```
+
+Electron recommends a protocol of your own over `file:`, which needs none of this.
 
 ### Security
 
@@ -151,7 +162,7 @@ In the flow of writing (an action line, Enter twice, the cue), the list opens at
 - The script is read when a cue is started, not at each keystroke, and read again after any change that reaches out of that cue: a new value, a paste, an undo, an edit of code, also one that removes later cues and leaves the caret where it was.
 - In the source view there are no suggestions (plugins do not run there).
 
-**In a block builder**, the names are those of the cues of every screenplay block of the page (the text blocks of the editor's text type, in columns and quotes too), and `names`; among names as frequent, the first to speak in the order of the page comes first. They are read from the builder's value, as `builder.getEntities()`, so a block counts whether its editor is drawn or not. A block is read once, then again when it changes: on a page of 300 screenplay blocks, about 3,000 elements together, the first list of the page takes a few milliseconds more, the next ones none to speak of. Outside a builder, an editor reads its own script only.
+**In a block builder**, the names are those of the cues of every screenplay block of the page (the text blocks of the editor's text type, in columns and quotes too), and `names`; among names as frequent, the first to speak in the order of the page comes first. They are read from the builder's value, as `builder.getEntities()`, so a block counts whether its editor is drawn or not. A block is read once, then again when it changes: on a page of 300 screenplay blocks, about 2,700 elements together, the first list of the page takes a few milliseconds more, the next ones none to speak of. Outside a builder, an editor reads its own script only.
 
 ## In the block builder: `plugins`
 

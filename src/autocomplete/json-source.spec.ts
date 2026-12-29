@@ -240,7 +240,7 @@ describe('jsonSource: an application not served over HTTP', () => {
 
   it('on a file: page, refuses a file: URL without a fetch of the application, and says what to give', async () => {
     page('file:///opt/app/index.html');
-    const message = /fetch\(\) cannot read a file: URL.*absolute http: or https: URL, or options.fetch/;
+    const message = /fetch\(\) of a browser cannot read a file: URL.*absolute http: or https: URL, or options.fetch/;
     expect(() => jsonSource({ url: 'people.json', filter: true })).toThrow(message);
     expect(() => jsonSource({ url: 'api?q={query}' })).toThrow(message);
     expect(() => jsonSource({ url: 'file:///opt/app/people.json', filter: true })).toThrow(message);

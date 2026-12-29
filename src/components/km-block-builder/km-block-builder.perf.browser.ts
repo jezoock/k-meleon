@@ -84,7 +84,7 @@ describe('km-block-builder: opening a page', () => {
 
 describe('km-block-builder: the characters of a page', () => {
   it('of 300 screenplay blocks of a feature film together: read once, then listed within a frame', async () => {
-    // A scene a block, with its cues: about 3,000 elements, as a film of two hours.
+    // A scene a block, with its cues: about 2,700 elements, a feature film.
     const scene = (i: number) => `INT. ROOM ${i} - DAY\n\nThey talk.\n\nJUNE\nHi.\n\nMARC (V.O.)\nHello.\n\nMINOR ${i % 60}\n(low)\nYes.`;
     const script = (i: number) => `<!-- km:paragraph {"textType":"screenplay"} -->\n${scene(i)}\n<!-- /km:paragraph -->`;
     const builder = await mountBuilder(Array.from({ length: 300 }, (_, i) => script(i)).join('\n'));

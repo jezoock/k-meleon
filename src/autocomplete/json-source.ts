@@ -76,7 +76,7 @@ const resolveUrl = (url: unknown, base: string | undefined, hostFetch: boolean):
   if (REFUSED.has(resolved.protocol) || !isOfPage(resolved, base))
     throw new TypeError(`jsonSource(): the URL must be an http: or https: one, or of the origin of the page, not "${resolved.protocol}"`);
   if (resolved.protocol === 'file:' && !hostFetch)
-    throw new TypeError('jsonSource(): fetch() cannot read a file: URL: on a file: page, give an absolute http: or https: URL, or options.fetch that reads the file');
+    throw new TypeError('jsonSource(): fetch() of a browser cannot read a file: URL: on a file: page, give an absolute http: or https: URL, or options.fetch that reads the file');
   return resolved;
 };
 
