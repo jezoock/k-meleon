@@ -145,6 +145,135 @@ describe('jsonSource: the URL', () => {
   });
 });
 
+/** A page of another origin than the one of the tests (`document.baseURI`): what a relative URL is resolved against. */
+const page = (baseURI: string | undefined) => vi.stubGlobal('document', baseURI === undefined ? undefined : { baseURI });
+
+const APPS = ['capacitor://localhost/', 'tauri://localhost/index.html', 'app://-/www/index.html'];
+
+describe('jsonSource: an application not served over HTTP', () => {
+  it('takes a URL of the origin of the page, relative or absolute, whatever its scheme', async () => {
+    for (const base of APPS) {
+      page(base);
+      const origin = /^[^:]+:\/\/[^/]+/.exec(base)![0];
+      const { fetch, urls } = server();
+      await ask(jsonSource({ url: 'people.json', filter: true, fetch }), '');
+      await ask(jsonSource({ url: 'api/people?q={query}&n={limit}', fetch }), 'lé', 5);
+      await ask(jsonSource({ url: `${origin}/people/{query}`, fetch }), 'a');
+      await ask(jsonSource({ url: () => `${origin}/people`, fetch }), 'a');
+      expect(urls(), base).toEqual([new URL('people.json', base).href, new URL('api/people?q=l%C3%A9&n=5', base).href, `${origin}/people/a`, `${origin}/people`]);
+    }
+  });
+
+  it('refuses another host or another scheme of an application; http: and https: stay accepted', async () => {
+    page('capacitor://localhost/');
+    for (const url of [
+      'capacitor://evil.example/x',
+      '//evil.example/x',
+      'app://localhost/x',
+      'capacitor://localhost:81/x',
+      'capacitor://user@localhost/x',
+      'capacitor:x',
+      'file:///etc/passwd',
+      'ftp://localhost/x',
+    ]) {
+      expect(() => jsonSource({ url, filter: true }), url).toThrow(/origin of the page/);
+      const { fetch, urls } = server();
+      await expect(ask(jsonSource({ url: () => url, fetch }), 'a'), url).rejects.toThrow(/origin of the page/);
+      expect(urls()).toEqual([]);
+    }
+    for (const url of ['http://api.example.com/?q={query}', 'https://api.example.com/?q={query}']) expect(() => jsonSource({ url }), url).not.toThrow();
+  });
+
+  it('refuses javascript:, data: and blob: whatever the page, with a fetch of the application too', async () => {
+    for (const base of [...APPS, 'file:///app/index.html', 'data:text/html,x', 'blob:https://x/1', 'about:blank']) {
+      page(base);
+      const { fetch } = server();
+      for (const url of ['javascript:alert(1)', 'data:application/json,[]', 'blob:https://x/2']) {
+        expect(() => jsonSource({ url, filter: true, fetch }), `${url} on ${base}`).toThrow(/http: or https:/);
+        await expect(ask(jsonSource({ url: () => url, fetch }), 'a'), url).rejects.toThrow(/http: or https:/);
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    }
+    // A page whose URL has no host part is of no origin: no scheme of its own is taken there.
+    page('about:blank');
+    expect(() => jsonSource({ url: 'about:srcdoc', filter: true })).toThrow(/http: or https:/);
+  });
+
+  it('keeps the scheme, host and path of a template of an application, whatever the query', () => {
+    for (const base of APPS) {
+      const url = (template: string, query: string) => templateUrl(template, encodeQuery(query), 8, base);
+      for (const query of ['x?y#z', '%2e%2e', '%2F', 'javascript:alert(1)', ' \t\n', '...', 'é@:']) {
+        const made = url('data/{query}/card?a=1', query);
+        expect(made?.href, `${query} on ${base}`).toBe(new URL(`data/${encodeQuery(query)}/card?a=1`, base).href);
+        expect(made?.pathname.endsWith(`/data/${encodeQuery(query)}/card`), query).toBe(true);
+      }
+      // What would be resolved away, or be a separator once the application decodes the path into file names: no request.
+      for (const query of ['.', '..']) expect(url('data/{query}', query), query).toBeUndefined();
+      for (const query of ['../secret', '/etc/passwd', '//evil.example', '\\\\evil', 'a\\..\\b', 'a/b']) expect(url('data/{query}.json', query), query).toBeUndefined();
+      // In a query string or a fragment they are data like any other.
+      for (const query of ['../secret', '//evil.example', 'a\\b', '..']) {
+        const made = url('data.json?q={query}#{query}', query);
+        expect(made?.href, query).toBe(new URL(`data.json?q=${encodeQuery(query)}#${encodeQuery(query)}`, base).href);
+      }
+    }
+    // Over http: the server decides what %2F is, as before.
+    expect(templateUrl('/data/{query}', encodeQuery('a/b'), 8)?.pathname).toBe('/data/a%2Fb');
+  });
+
+  it('refuses a template of an application that takes the query in its scheme or its host', () => {
+    page('app://localhost/');
+    for (const url of ['app://{query}/x', 'app://localhost{query}/x', 'app://{query}.localhost/', '//{query}/x', 'app://{query}@localhost/', '{query}:x'])
+      expect(() => jsonSource({ url }), url).toThrow(TypeError);
+  });
+
+  it('sends no request where a function puts a query with a separator in a path of an application', async () => {
+    page('app://localhost/');
+    const { fetch, urls } = server();
+    const inPath = jsonSource({ url: query => `data/${query}.json`, fetch });
+    expect(await ask(inPath, '../secret')).toEqual([]);
+    expect(await ask(inPath, 'a\\b')).toEqual([]);
+    expect(await ask(inPath, '..')).toEqual([]);
+    expect(urls()).toEqual([]);
+    await ask(jsonSource({ url: query => `data.json?q=${query}`, fetch }), 'a/b');
+    expect(urls()).toEqual(['app://localhost/data.json?q=a%2Fb']);
+  });
+
+  it('on a file: page, refuses a file: URL without a fetch of the application, and says what to give', async () => {
+    page('file:///opt/app/index.html');
+    const message = /fetch\(\) cannot read a file: URL.*absolute http: or https: URL, or options.fetch/;
+    expect(() => jsonSource({ url: 'people.json', filter: true })).toThrow(message);
+    expect(() => jsonSource({ url: 'api?q={query}' })).toThrow(message);
+    expect(() => jsonSource({ url: 'file:///opt/app/people.json', filter: true })).toThrow(message);
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    await expect(ask(jsonSource({ url: () => 'people.json' }), 'a')).rejects.toThrow(message);
+    expect(fetched).not.toHaveBeenCalled();
+    // A server is asked as from any page.
+    const { fetch, urls } = server();
+    await ask(jsonSource({ url: 'https://api.example.com/?q={query}', fetch }), 'a');
+    expect(urls()).toEqual(['https://api.example.com/?q=a']);
+  });
+
+  it('on a file: page, gives a fetch of the application the file: URL, the same rules as for a scheme of an application', async () => {
+    page('file:///opt/app/index.html');
+    const { fetch, urls } = server(() => json([{ id: '1', label: 'Lea' }]));
+    expect(await ask(jsonSource({ url: 'people.json', filter: true, fetch }), 'l')).toEqual([{ id: '1', label: 'Lea' }]);
+    const each = jsonSource({ url: 'people/{query}.json', fetch });
+    await ask(each, 'lea');
+    expect(await ask(each, '../../etc/passwd')).toEqual([]);
+    expect(await ask(jsonSource({ url: 'people/{query}', fetch }), '..')).toEqual([]);
+    expect(urls()).toEqual(['file:///opt/app/people.json', 'file:///opt/app/people/lea.json']);
+    // A file of another host (a network share) is not the page's.
+    expect(() => jsonSource({ url: 'file://server/share/people.json', filter: true, fetch })).toThrow(/origin of the page/);
+    expect(() => jsonSource({ url: '//server/share/people.json', filter: true, fetch })).toThrow(/origin of the page/);
+  });
+
+  it('without a page (a server that renders one), takes http: and https: only, and a relative template', () => {
+    page(undefined);
+    expect(() => jsonSource({ url: '/people?q={query}' })).not.toThrow();
+    for (const url of ['capacitor://localhost/{query}', 'app://localhost/{query}', 'file:///x?{query}']) expect(() => jsonSource({ url }), url).toThrow(/http: or https:/);
+  });
+});
+
 describe('jsonSource: the request and the response', () => {
   it('asks with GET, same-origin credentials, Accept JSON and the headers given, and a signal that aborts it', async () => {
     const { fetch } = server();
