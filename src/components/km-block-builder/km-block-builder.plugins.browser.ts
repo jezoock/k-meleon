@@ -19,8 +19,15 @@ type List = HTMLDsSuggestionsElement;
 const listOf = (editor: Element) => editor.querySelector<List>('.km-editor__overlay ds-suggestions.km-autocomplete');
 const labelsOf = (editor: Element) =>
   listOf(editor)?.open ? Array.from(listOf(editor)?.querySelectorAll('.ds-suggestions__label') ?? [], label => label.textContent) : ([] as (string | null)[]);
-const shows = (editor: Element, ...names: string[]) => expect.poll(() => !!listOf(editor)?.classList.contains('--placed') && labelsOf(editor)).toEqual(names);
-const closed = (editor: Element) => expect.poll(() => labelsOf(editor)).toEqual([]);
+// The next animation frame before a poll: the list draws at one, which WebKit in CI can give up to 2 s late (KM-43).
+const shows = async (editor: Element, ...names: string[]) => {
+  await nextFrame();
+  await expect.poll(() => !!listOf(editor)?.classList.contains('--placed') && labelsOf(editor)).toEqual(names);
+};
+const closed = async (editor: Element) => {
+  await nextFrame();
+  await expect.poll(() => labelsOf(editor)).toEqual([]);
+};
 
 const block = (text: string, textType = 'markdown', type = 'paragraph') =>
   `<!-- km:${type}${textType === 'plain' ? '' : ` {"textType":"${textType}"}`} -->\n${text}\n<!-- /km:${type} -->`;
@@ -177,6 +184,19 @@ describe('km-block-builder: plugins', () => {
     await userEvent.keyboard('{Enter}');
     await settle(builder);
     expect(texts(builder)).toHaveLength(3);
+  });
+
+  it('a plugin that returns false for Enter leaves the split of a block to the builder', async () => {
+    const enter = vi.fn(() => false);
+    const builder = await mountBuilder([block('Hi'), block('Next')].join('\n'));
+    await give(builder, { name: 'listening', setup: context => void context.onKey('Enter', enter) });
+    await editorsOf(builder)[0].setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}');
+    await settle(builder);
+    await userEvent.keyboard('Two');
+    await settle(builder);
+    expect(texts(builder)).toEqual(['Hi', 'Two', 'Next']);
+    expect(enter).toHaveBeenCalledTimes(1);
   });
 
   it('a choice is one step of the history of the builder, and Undo gives back the typed query', async () => {

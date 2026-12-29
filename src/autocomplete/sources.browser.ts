@@ -15,16 +15,24 @@ const listOf = (editor: Element) => editor.querySelector<List>('.km-editor__over
 const labelsOf = (editor: Element) =>
   listOf(editor)?.open ? Array.from(listOf(editor)?.querySelectorAll('.ds-suggestions__label') ?? [], label => label.textContent) : ([] as (string | null)[]);
 const isOpen = (editor: Element) => labelsOf(editor).length > 0 && !!listOf(editor)?.classList.contains('--placed');
-/** The list shows these names (it renders in an update of its own, and takes keys once placed). */
-const shows = (editor: Element, ...names: string[]) => expect.poll(() => isOpen(editor) && labelsOf(editor)).toEqual(names);
+/**
+ * The list shows these names (it renders in an update of its own, and takes keys once placed). The next animation frame first,
+ * which WebKit in CI can give up to 2 s late, later than the whole of a poll (KM-43).
+ */
+const shows = async (editor: Element, ...names: string[]) => {
+  await nextFrame();
+  await expect.poll(() => isOpen(editor) && labelsOf(editor)).toEqual(names);
+};
 /** The list shows nothing, and the text is no combobox any more: the keys are the editor's. */
 const closed = async (editor: Element) => {
+  await nextFrame();
   await expect.poll(() => labelsOf(editor)).toEqual([]);
   expect(editor.querySelector('.km-editor__content')?.getAttribute('aria-expanded')).toBeNull();
 };
 
 const editorOf = async (type: string, value: string, plugins: EditorPlugin[]): Promise<Editor> => {
   const editor = await mount<Editor>(`<km-editor type="${type}"></km-editor>`);
+  await nextFrame();
   await vi.waitFor(() => expect(editor.classList.contains(`km-editor--${type}`)).toBe(true));
   editor.plugins = plugins;
   await editor.setValue(value);
@@ -69,9 +77,11 @@ describe('a provider that connects to each editor', () => {
     await mount('<km-editor type="markdown" value="a"></km-editor><km-editor type="markdown"></km-editor>');
     const [first, second] = Array.from(document.querySelectorAll<Editor>('km-editor'));
     for (const editor of [first, second]) {
+      await nextFrame();
       await vi.waitFor(() => expect(editor.classList.contains('km-editor--markdown')).toBe(true));
       editor.plugins = [plugin];
     }
+    await nextFrame();
     await vi.waitFor(() => expect(connect.mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(nothing.mock.calls.length).toBeGreaterThanOrEqual(2);
     const told = errors.mock.calls.map(call => String(call[0])).filter(message => message.includes('connect()'));
@@ -241,6 +251,7 @@ describe('jsonSource in the page', () => {
     onTestFinished(() => error.mockRestore());
     const editor = await editorOf('markdown', '', [people({ maxBytes: 20 })]);
     await userEvent.keyboard('Hi @');
+    await nextFrame();
     await vi.waitFor(() => expect(error).toHaveBeenCalled());
     await userEvent.keyboard('lea');
     await nextFrame();
@@ -266,6 +277,7 @@ describe('jsonSource in the page', () => {
     const source = jsonSource({ url: '/people?q={query}', fetch });
     const editor = await editorOf('markdown', '', [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: source, debounce: 0 }] })]);
     await userEvent.keyboard('@ab');
+    await nextFrame();
     await expect.poll(() => answers.length).toBe(3);
     expect(signals.map(signal => signal.aborted)).toEqual([true, true, false]);
     answers[2]();
