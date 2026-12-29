@@ -78,6 +78,22 @@ a {
   justify-content: space-between;
   min-block-size: 3.5rem;
 }
+/* A narrow screen: the toggle beside the name, the links under them, and a header that scrolls away with the page. */
+@media (max-width: 40rem) {
+  html {
+    scroll-padding-block-start: 1rem;
+  }
+  .site-header {
+    position: static;
+  }
+  .site-header .wrap {
+    padding-block: 0.5rem;
+  }
+  .site-nav {
+    order: 1;
+    inline-size: 100%;
+  }
+}
 .brand {
   font-weight: 700;
   font-size: 1.2rem;
@@ -204,6 +220,66 @@ h3 {
   }
 }
 
+.hero > div {
+  min-inline-size: 0;
+}
+.hero-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin-block-end: 0.75rem;
+  font-weight: 600;
+}
+/* The samples differ in length: a long one scrolls in the editor instead of pushing the page down. */
+#hero-editor .km-editor__content {
+  max-block-size: 24rem;
+  overflow: auto;
+}
+
+.feature-group {
+  margin-block-start: 2rem;
+}
+.feature-group .grid {
+  margin-block-start: 0.75rem;
+}
+h4 {
+  margin-block: 0 0.5rem;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+.badge {
+  display: inline-block;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: middle;
+  border: 1px solid var(--km-color-border);
+  border-radius: 99rem;
+}
+
+/* A text beside a code snippet */
+.split {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 56rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.snippets {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+.split .actions {
+  margin-block: 1rem;
+}
+
 .grid {
   display: grid;
   gap: 1rem;
@@ -221,6 +297,9 @@ h3 {
 .card p {
   margin: 0;
   color: var(--km-color-text-muted);
+}
+.card p + p {
+  margin-block-start: 0.5rem;
 }
 
 /* Roadmap */
@@ -259,6 +338,7 @@ code {
   font-size: 0.9em;
 }
 code {
+  overflow-wrap: anywhere;
   padding: 0.1em 0.35em;
   background: var(--km-color-code-background);
   border-radius: 0.25rem;
@@ -300,6 +380,20 @@ pre:focus-visible {
   margin: 1.5rem 0 0;
   list-style: none;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+.link-groups {
+  display: grid;
+  gap: 1.5rem 2rem;
+  margin-block-start: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+.link-groups ul {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
 }
 
 .site-footer {
@@ -414,7 +508,8 @@ form .row {
 @media (forced-colors: active) {
   .card,
   .roadmap li,
-  .panel {
+  .panel,
+  .badge {
     border-color: CanvasText;
   }
 }
