@@ -233,6 +233,14 @@ describe('jsonSource: an application not served over HTTP', () => {
     expect(await ask(inPath, '../secret')).toEqual([]);
     expect(await ask(inPath, 'a\\b')).toEqual([]);
     expect(await ask(inPath, '..')).toEqual([]);
+    // A function that changes the query keeps its separators out of the path all the same.
+    for (const change of [
+      (query: string) => query.toLowerCase(),
+      (query: string) => query.replace(/%20/g, '-'),
+      (query: string) => query.split('%20')[0],
+      (query: string) => query.slice(0, 40),
+    ])
+      expect(await ask(jsonSource({ url: query => `data/${change(query)}.json`, fetch }), '../../My Secret/file')).toEqual([]);
     expect(urls()).toEqual([]);
     await ask(jsonSource({ url: query => `data.json?q=${query}`, fetch }), 'a/b');
     expect(urls()).toEqual(['app://localhost/data.json?q=a%2Fb']);

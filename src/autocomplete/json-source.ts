@@ -215,8 +215,9 @@ export const jsonSource = (options: JsonSourceOptions): DataProvider => {
     if (given === undefined || given === null) return undefined;
     if (typeof given !== 'string' && Object.prototype.toString.call(given) !== '[object URL]') fail('options.url must return a string, a URL, undefined or null');
     const target = resolveUrl(given, pageBase(), hostFetch);
-    // As for a template: no separator from the query in a path the application serves itself.
-    return !isHttp(target) && SEPARATOR.test(encoded) && target.pathname.includes(encoded) ? undefined : target;
+    // As for a template: no separator from the query in a path the application serves itself. The path is searched for any
+    // separator, not for the query as encoded: a function may change it (lower its case, cut it, replace parts of it).
+    return !isHttp(target) && SEPARATOR.test(encoded) && SEPARATOR.test(target.pathname) ? undefined : target;
   };
 
   /** The JSON of a response, its status, type and size checked. */

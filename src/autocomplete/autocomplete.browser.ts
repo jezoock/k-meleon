@@ -949,8 +949,9 @@ describe('createAutocomplete: in a block of the block builder', () => {
     expect(content(editor).getAttribute('aria-controls')).toBeNull();
   });
 
-  it('"/" typed while an "@" list is open in a block opens no "/" menu, and the list still works', async () => {
-    // A provider that answers every query with everyone, so that the list stays open with "/" in its query.
+  it('"/" typed in the query of an "@" list in a block stays in the query: no "/" menu, and the list still works', async () => {
+    // A provider that answers every query with everyone, so that the list stays open with "/" in its query. The "/" menu opens
+    // only on a line that is "/" alone: the guard against it while a list is open is the next test's.
     const everyone = 'everyone-text';
     const everyoneBlock = 'everyone-block';
     registerTextType({ ...markdown, name: everyone, plugins: [mentions({ search: () => PEOPLE })] } as TextType);
