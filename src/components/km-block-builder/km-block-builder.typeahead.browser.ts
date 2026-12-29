@@ -35,10 +35,18 @@ const redo = async (builder: Builder) => {
   await settle(builder);
 };
 
-/** The frames of the page come `ms` late: the builder draws long after the keys that follow Enter. */
+/**
+ * The frames of the page come `ms` late: the builder draws long after the keys that follow Enter. What it gives back puts the
+ * frames back, and waits for those still late, which the next test would else wait behind.
+ */
 const lateFrames = (ms = 300) => {
   const frame = window.requestAnimationFrame.bind(window);
-  return vi.spyOn(window, 'requestAnimationFrame').mockImplementation(run => window.setTimeout(() => frame(run), ms));
+  const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(run => window.setTimeout(() => frame(run), ms));
+  return async () => {
+    spy.mockRestore();
+    await new Promise(resolve => setTimeout(resolve, ms));
+    await nextFrame();
+  };
 };
 
 /** The main thread stays busy for `ms` right after each Enter, as a heavy page would keep it. */
@@ -58,15 +66,9 @@ const settled = async (builder: Builder, element: () => Element | undefined) => 
   await settle(builder);
 };
 
-const conditions: [string, () => () => void][] = [
+const conditions: [string, () => () => unknown][] = [
   ['with no delay between the keys', () => () => {}],
-  [
-    'with frames that come late',
-    () => {
-      const spy = lateFrames();
-      return () => spy.mockRestore();
-    },
-  ],
+  ['with frames that come late', () => lateFrames()],
   ['with the main thread busy after Enter', () => busyAfterEnter()],
 ];
 
@@ -76,7 +78,7 @@ describe.each(conditions)('keys typed right after Enter, %s', (_name, slow) => {
     try {
       await run();
     } finally {
-      stop();
+      await stop();
     }
   };
 
@@ -202,6 +204,23 @@ describe.each(conditions)('keys typed right after Enter, %s', (_name, slow) => {
   });
 });
 
+describe('keys typed right after Enter chooses in the "/" menu', () => {
+  it.each(['Heading', 'List', 'Quote'])('go to the new %s', async label => {
+    const builder = await mountBuilder(p(''));
+    await put(builder, item(builder, 0));
+    await userEvent.keyboard('/');
+    await settle(builder);
+    await userEvent.keyboard(label);
+    await settle(builder);
+    const onTime = lateFrames();
+    await userEvent.keyboard('{Enter}Title');
+    await onTime();
+    await settle(builder);
+    await expect.poll(() => contentOf(item(builder, 0))?.textContent ?? contentOf(inner(item(builder, 0))[0])?.textContent).toBe('Title');
+    expect(blocks(builder)).toHaveLength(1);
+  });
+});
+
 describe('keys typed right after Backspace', () => {
   const cases: [string, string, (builder: Builder) => Element, string[]][] = [
     ['removes an empty block', `${p('One')}\n${p('')}`, builder => item(builder, 1), ['One!']],
@@ -212,9 +231,9 @@ describe('keys typed right after Backspace', () => {
   it.each(cases)('go where the caret goes when it %s, before the builder draws', async (_name, value, from, expected) => {
     const builder = await mountBuilder(value);
     await put(builder, from(builder));
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Backspace}!');
-    spy.mockRestore();
+    await onTime();
     await settle(builder);
     await expect.poll(() => values(builder)).toEqual(expected);
   });
@@ -224,11 +243,11 @@ describe('keys typed before the new block is drawn', () => {
   it('leave the block Enter was pressed in as it was when the focus goes elsewhere', async () => {
     const builder = await mountBuilder(`${p('One')}\n${p('Next')}`);
     await put(builder, item(builder, 0), 'end');
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Enter}Two');
     // Before the builder draws.
     await editorOf(item(builder, 1)).setFocus({ at: 'start' });
-    spy.mockRestore();
+    await onTime();
     await settle(builder);
     await expect.poll(() => values(builder)).toEqual(['One', 'Two', 'Next']);
     expect(editorOf(item(builder, 0)).textContent).toContain('One');
@@ -238,9 +257,9 @@ describe('keys typed before the new block is drawn', () => {
   it('are kept by an undo that comes before it', async () => {
     const builder = await mountBuilder(p('One'));
     await put(builder, item(builder, 0), 'end');
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Enter}Two{Control>}z{/Control}');
-    spy.mockRestore();
+    await onTime();
     await settle(builder);
     await expect.poll(() => values(builder)).toEqual(['One', '']);
     expect(contentOf(item(builder, 0))?.textContent).toBe('One');
@@ -251,9 +270,9 @@ describe('keys typed before the new block is drawn', () => {
   it('go out of a quote from its empty last paragraph', async () => {
     const builder = await mountBuilder(block('quote', p('A')));
     await put(builder, inner(item(builder, 0))[0], 'end');
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Enter}{Enter}B');
-    spy.mockRestore();
+    await onTime();
     await settled(builder, () => item(builder, 1));
     await expect.poll(() => values(builder)).toEqual(['quote', 'B']);
     expect(textsOf(inner(item(builder, 0)))).toEqual(['A']);
@@ -262,10 +281,10 @@ describe('keys typed before the new block is drawn', () => {
   it('leave the focus where the user clicks before the new block is drawn', async () => {
     const builder = await mountBuilder(`${p('One')}\n${p('Next')}`);
     await put(builder, item(builder, 0), 'end');
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Enter}Two');
     await userEvent.click(contentOf(item(builder, 1)) as HTMLElement);
-    spy.mockRestore();
+    await onTime();
     await settle(builder);
     await expect.poll(() => values(builder)).toEqual(['One', 'Two', 'Next']);
     expect(focused()).toBe(contentOf(item(builder, 2)));
@@ -275,13 +294,13 @@ describe('keys typed before the new block is drawn', () => {
   it('paste into the new block', async () => {
     const builder = await mountBuilder(p('One'));
     await put(builder, item(builder, 0), 'end');
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Enter}');
     const data = new DataTransfer();
     data.setData('text/plain', 'pasted');
     (focused() as HTMLElement).dispatchEvent(clipboardEvent('paste', data));
     await settled(builder, () => item(builder, 1));
-    spy.mockRestore();
+    await onTime();
     await settle(builder);
     await expect.poll(() => values(builder)).toEqual(['One', 'pasted']);
   });
@@ -289,11 +308,11 @@ describe('keys typed before the new block is drawn', () => {
   it.runIf(hasChromiumInput)('take text that comes without a key (dictation, a suggestion of a phone keyboard)', async () => {
     const builder = await mountBuilder(p('One'));
     await put(builder, item(builder, 0), 'end');
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Enter}');
     await compose([], 'said');
     await settled(builder, () => item(builder, 1));
-    spy.mockRestore();
+    await onTime();
     await settle(builder);
     await expect.poll(() => values(builder)).toEqual(['One', 'said']);
   });
@@ -301,11 +320,11 @@ describe('keys typed before the new block is drawn', () => {
   it.runIf(hasChromiumInput)('compose with an input method, which the new block keeps whole', async () => {
     const builder = await mountBuilder(p('One'));
     await put(builder, item(builder, 0), 'end');
-    const spy = lateFrames();
+    const onTime = lateFrames();
     await userEvent.keyboard('{Enter}');
     await compose(['n', 'ni'], '你');
     await settled(builder, () => item(builder, 1));
-    spy.mockRestore();
+    await onTime();
     await settle(builder);
     await expect.poll(() => values(builder)).toEqual(['One', '你']);
     expect(focused()).toBe(contentOf(item(builder, 1)));

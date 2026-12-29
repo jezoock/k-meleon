@@ -1515,16 +1515,17 @@ export class KmBlockBuilder {
       this.endStandIn();
     }
     const done = this.backspace(editor, id, caret, here);
-    if (done) this.followBackspace(editor, home, before);
+    if (done) this.followCaret(editor, home, before);
     return done;
   }
 
   /**
-   * After a Backspace, the focus goes at once where the caret goes, not once drawn: the editor Backspace was pressed in may go
-   * with the render, and the keys typed until then with it. A text that has no editor yet (the paragraph that takes the place
-   * of a list) has this one stand in for it.
+   * After a Backspace, or a block chosen in the "/" menu, the focus goes at once where the caret goes, not once drawn: the
+   * editor the key was pressed in may go with the render, and the keys typed until then with it. A text that has no editor yet
+   * (the paragraph that takes the place of a list, the block chosen) has this one stand in for it. `home` is the block the
+   * editor is drawn in.
    */
-  private followBackspace(editor: HTMLKmEditorElement, home: string, before: BlockTree) {
+  private followCaret(editor: HTMLKmEditorElement, home: string, before: BlockTree) {
     const target = this.pendingFocus;
     if (target?.kind !== 'editor') return;
     const block = this.placeOf(target.id)?.block;
@@ -1533,16 +1534,20 @@ export class KmBlockBuilder {
     const selection = redo?.kind === 'editor' && redo.id === block.id ? redo.selection : undefined;
     const end = { anchor: Number.MAX_SAFE_INTEGER, head: Number.MAX_SAFE_INTEGER };
     const there = this.drawnEditorOf(block.id);
-    const port = there && portOf(there);
+    const port = there?.querySelector('.km-editor__content') ? portOf(there) : undefined;
+    const start = { anchor: 0, head: 0 };
     if (port) {
       this.pendingFocus = undefined;
       // The caret where the change puts it, else at the end or the start the target says.
-      port.restore(block.value, selection ?? (target.at === 'start' ? { anchor: 0, head: 0 } : end));
+      port.restore(block.value, selection ?? (target.at === 'start' ? start : end));
       port.focus();
       return;
     }
+    // Only an editor of the same text type can write what goes there.
+    const own = indexTree(before).places.get(home)?.block;
+    if (own?.kind !== 'text' || own.textType !== block.textType) return;
     this.standInFor(editor, home, block.id, before);
-    this.takeKeys(selection ?? (target.at === 'start' ? { anchor: 0, head: 0 } : end));
+    this.takeKeys(selection ?? (target.at === 'start' ? start : end));
   }
 
   private backspacePlanOf(editor: HTMLKmEditorElement, id: string, caret: CaretContext) {
@@ -2165,6 +2170,9 @@ export class KmBlockBuilder {
   /** A type chosen: its block takes the place of the block of the "/", or goes after it (the "/" and its filter then go). */
   private chooseSlash(entry: SlashEntry) {
     const id = this.slash?.id;
+    const editor = id === undefined ? null : this.editorOf(id);
+    const home = this.standIn?.own && this.standIn.block === id ? this.standIn.home : id;
+    const before = this.doc.tree;
     this.closeSlash();
     const place = id === undefined ? undefined : this.placeOf(id);
     if (!place || place.block.kind !== 'text' || this.isLocked) return;
@@ -2176,9 +2184,10 @@ export class KmBlockBuilder {
           { op: 'setText', id: place.block.id, value: '' },
           { op: 'insert', parent: place.parent?.id ?? null, index: place.index + 1, block },
         ];
-    this.act(operations, this.focusOfNew(block), this.text('blockAdded', { label: entry.label }), {
+    const done = this.act(operations, this.focusOfNew(block), this.text('blockAdded', { label: entry.label }), {
       undo: { kind: 'editor', id: place.block.id, selection: this.selections.get(place.block.id) },
     });
+    if (done && editor) this.followCaret(editor, home as string, before);
   }
 
   /**
