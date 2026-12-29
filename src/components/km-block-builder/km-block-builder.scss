@@ -91,6 +91,15 @@ km-toolbar.km-block-builder__format {
   }
 }
 
+// A block Enter took out of the tree, still on the page while its editor stands in for the new block: not seen, and out of the
+// flow, so that nothing moves for it. It keeps the focus, which `visibility` and `display` would take.
+.km-block-builder__list > .km-block-builder__block.--leaving {
+  position: absolute;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 // The handle a pointer drags the block by: in the margin at the start of the block.
 .km-block-builder__handle {
   position: absolute;

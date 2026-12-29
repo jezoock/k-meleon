@@ -1471,6 +1471,12 @@ export class KmEditor {
       split: () => (this.sourceEngine ? undefined : engine.splitContent()),
       paste: text => (this.sourceEngine ?? engine).pasteText(text),
       restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
+      carry: () => (this.sourceEngine ?? engine).carry(),
+      takeOver: carried => (this.sourceEngine ?? engine).takeOver(carried),
+      composing: () => (this.sourceEngine ?? engine).isComposing,
+      focus: at => {
+        if (!this.isDisabled) (this.sourceEngine ?? engine).focus(at);
+      },
       // The plugins run in the rich view only.
       pluginKey: event => !this.sourceEngine && engine.pluginKey(event),
       pluginExpanded: () => !this.sourceEngine && engine.pluginExpanded,

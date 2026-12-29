@@ -10,7 +10,7 @@ import { isBaseBlockType } from '../../core/blocks/define';
 import { onBlockTypeRegistered } from '../../core/blocks/registry';
 import type { AttrSpec } from '../../core/schema';
 import { getDefaultRegistry } from '../../default-registry';
-import type { CaretSelection } from '../../engine';
+import type { CaretContext, CaretSelection } from '../../engine';
 import {
   checkValidity,
   getValidationMessage,
@@ -34,7 +34,7 @@ import { backspacePlan, createFrom, enterPlan } from './across';
 import { behaviorOf } from './behaviors';
 import { columnCountOperations, columnsOf, removeColumnOperations } from './columns';
 import { BlockDocument } from './document';
-import type { HistoryFocus } from './document';
+import type { HistoryEntry, HistoryFocus } from './document';
 import { caretEdge, restoreOrder } from './dom';
 import { entitiesOfBlocks } from './entities';
 import { blockKeyStep, editorKeyAction, historyKey, isPlainKey, isShiftOnly, isToolbarShortcut, rovingIndex } from './keys';
@@ -49,8 +49,13 @@ import { foldedMatch } from '../../core/fold';
 import { filterSlash, slashQuery, slashTypes } from './slash';
 import { blockInOrder, indexTree, insertableTypes, isFull, moveTargetsOf, neighbourOf, offeredTypes, parseNames, placeName, transformOptions } from './structure';
 import type { BlockPlace, Naming, Offered, TransformOption } from './structure';
+import { drawnTree, leavingOf } from './stand-in';
+import type { StandIn } from './stand-in';
 import { Uploads, isImageFile, uploadedAttrs } from './upload';
 import type { BlockUpload } from './upload';
+
+/** The keys that write nothing on their own: they are not the first key of a text. */
+const MODIFIER_KEYS = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock'];
 
 /** The custom state of a builder whose invalid state the user should see (`:state(user-invalid)`). */
 const USER_INVALID_STATE = 'user-invalid';
@@ -351,6 +356,10 @@ export class KmBlockBuilder {
   private resolved: { from: EditorLabels | string; labels: EditorLabels; sortable: ReturnType<typeof sortableLabels> } | undefined;
   /** The last selection known in each editor, by block id: where an undo puts the caret back. */
   private selections = new Map<string, CaretSelection>();
+  /** The editor that takes the keys of a new block until that block has its own (stand-in.ts). */
+  private standIn: StandIn | undefined;
+  /** The tree as drawn last: the one of the document, and a block a stand-in keeps on the page. */
+  private drawn: BlockTree;
   /** The editors to bring in step with the tree once it is drawn: those of the blocks that are not the ones of `before`. */
   private pendingSync: { before: BlockTree; focus?: HistoryFocus } | undefined;
   /** The block whose "/" the user closed the menu of (Escape): it stays text. */
@@ -511,6 +520,7 @@ export class KmBlockBuilder {
   }
 
   disconnectedCallback() {
+    this.endStandIn();
     document.removeEventListener('pointerdown', this.outsidePointerDown, true);
     this.pointerQuery?.removeEventListener?.('change', this.measure);
     this.resizeObserver?.disconnect();
@@ -565,6 +575,7 @@ export class KmBlockBuilder {
 
   /** The blocks were replaced from code: no menu, no confirmation, the selection where it still is. */
   private contentReplaced() {
+    this.endStandIn();
     this.menu = undefined;
     this.closeSlash();
     this.slashDismissed = undefined;
@@ -615,6 +626,8 @@ export class KmBlockBuilder {
     // A change the user did not just make (the answer of an upload): what is open and where the focus is are left as they are.
     quiet = false,
   ): boolean {
+    // Another change than typing: the editor that stands in for a new block gets its own content back first.
+    if (!quiet) this.endStandIn();
     const before = this.doc.tree;
     const target = this.historyFocusOf(focus);
     const result = this.doc.apply(operations, undefined, { undo: history.undo ?? target, redo: history.redo ?? target, rejoin: history.rejoin });
@@ -678,6 +691,7 @@ export class KmBlockBuilder {
   private travel(direction: 'undo' | 'redo', focus: 'move' | 'keep' | 'session'): boolean {
     // While an editor converts its text (its confirmation may be open), the history does not move under it.
     if (this.converting !== undefined) return false;
+    this.endStandIn();
     const before = this.doc.tree;
     const entry = direction === 'undo' ? this.doc.undo() : this.doc.redo();
     if (!entry) return false;
@@ -824,6 +838,7 @@ export class KmBlockBuilder {
   formStateWatcher() {
     this.updateFormState();
     if (this.isLocked) {
+      this.endStandIn();
       this.menu = undefined;
       this.closeSlash();
       this.settingsOpen = false;
@@ -975,12 +990,21 @@ export class KmBlockBuilder {
   /** The block an element is in: the id of the nearest block of this builder around it. */
   private blockOf(element: EventTarget | null): string | undefined {
     if (!isElement(element)) return undefined;
+    // An editor that stands in for a new block, and took its content, is that block's.
+    if (this.standIn?.own && this.standIn.editor.contains(element)) return this.standIn.block;
     const item = element.closest<HTMLElement>(`.${BLOCK_CLASS}`);
     return item && this.owns(item) ? (item.getAttribute('data-key') ?? undefined) : undefined;
   }
 
-  /** The editor of a text block (the one of its body, not one of a block in it). */
+  /** The editor that holds the text of a block: its own, or the one that stands in for it. */
   private editorOf(id: string): HTMLKmEditorElement | null {
+    const standIn = this.standIn;
+    if (standIn?.own && (id === standIn.block || id === standIn.home)) return id === standIn.block ? standIn.editor : null;
+    return this.drawnEditorOf(id);
+  }
+
+  /** The editor a text block is drawn with (the one of its body, not one of a block in it). */
+  private drawnEditorOf(id: string): HTMLKmEditorElement | null {
     return this.itemOf(id)?.querySelector<HTMLKmEditorElement>(':scope > .km-block-builder__body > km-editor') ?? null;
   }
 
@@ -999,6 +1023,7 @@ export class KmBlockBuilder {
 
   /** Moves the focus now when the element is there, else once the builder is drawn. */
   private focusTarget(target: FocusTarget) {
+    if (!(target.kind === 'editor' && target.id === this.standIn?.block)) this.endStandIn();
     this.pendingFocus = target;
     // A change is waiting to be drawn: the focus goes where it says once it is (componentDidRender).
     if (!this.drawPending) this.settleFocus();
@@ -1024,6 +1049,12 @@ export class KmBlockBuilder {
     }
     const item = this.itemOf(target.id);
     if (!item) return;
+    if (this.standIn && this.isDisabled) this.endStandIn();
+    // The new block whose keys an editor takes: the content and the caret go with the focus.
+    if (target.kind === 'editor' && this.standIn?.block === target.id) {
+      this.handOver(this.standIn, target.at);
+      return;
+    }
     this.pendingFocus = undefined;
     if (target.kind === 'button') {
       // At an end, the focus goes from a move button to the other one (as the buttons of ds-sortable do).
@@ -1067,9 +1098,90 @@ export class KmBlockBuilder {
     else run();
   }
 
+  /**
+   * Enter took the caret to a new block, whose editor comes later: the editor that has the focus stands in for it
+   * (stand-in.ts), and takes its content at the first key (`takeKeys()`).
+   */
+  private standInFor(editor: HTMLKmEditorElement, home: string, block: string, before: BlockTree) {
+    this.standIn = { editor, home, block, leaving: leavingOf(before, this.doc.tree, home) };
+  }
+
+  /** The first key for the new block: the editor that stands in shows its content, with the caret there (at its start). */
+  private takeKeys(selection: CaretSelection = { anchor: 0, head: 0 }) {
+    const standIn = this.standIn;
+    if (!standIn || standIn.own) return;
+    const port = portOf(standIn.editor);
+    const block = this.placeOf(standIn.block)?.block;
+    if (!port || block?.kind !== 'text') return;
+    standIn.own = port.carry();
+    port.restore(block.value, selection);
+    // Where an undo of what is typed next puts the caret.
+    this.selections.set(block.id, port.selection());
+  }
+
+  /** The editor of the new block can be there: once it can take the focus, it gets what was typed, the caret and the focus. */
+  private handOver(standIn: StandIn, at: 'start' | 'end' | undefined) {
+    const editor = this.drawnEditorOf(standIn.block);
+    if (!editor) return;
+    this.pendingFocus = undefined;
+    this.selectedId = standIn.block;
+    this.focusWaiting++;
+    const run = () => {
+      // Moving the focus would break a composition of an input method: once it ends.
+      if (this.standIn === standIn && portOf(standIn.editor)?.composing()) {
+        requestAnimationFrame(run);
+        return;
+      }
+      this.focusWaiting--;
+      if (this.standIn !== standIn) return;
+      const port = portOf(editor);
+      const carried = standIn.own && portOf(standIn.editor)?.carry();
+      if (carried) port?.takeOver(carried);
+      this.endStandIn();
+      port?.focus(carried ? undefined : at);
+    };
+    void editor.componentOnReady().then(() => this.whenShown(editor, run));
+  }
+
+  /** The editor that stands in gets its own content back; what was typed is in the tree, for the editor of its block. */
+  private endStandIn() {
+    const standIn = this.standIn;
+    if (!standIn) return;
+    this.standIn = undefined;
+    if (standIn.leaving || this.slash) this.revision++;
+    if (!standIn.own) return;
+    const port = portOf(standIn.editor);
+    port?.takeOver(standIn.own);
+    const home = this.placeOf(standIn.home)?.block;
+    if (home?.kind === 'text') port?.restore(home.value);
+    const editor = this.drawnEditorOf(standIn.block);
+    void editor?.componentOnReady().then(() => {
+      const block = this.placeOf(standIn.block)?.block;
+      if (block?.kind === 'text') portOf(editor)?.restore(block.value);
+    });
+  }
+
+  /** The user points elsewhere, or the focus goes elsewhere, before the new block is drawn: it does not take the focus back. */
+  private leaveStandIn() {
+    if (this.pendingFocus?.kind === 'editor' && this.pendingFocus.id === this.standIn?.block) this.pendingFocus = undefined;
+    this.endStandIn();
+  }
+
+  @Listen('pointerdown', { capture: true })
+  standInPointerHandler() {
+    this.leaveStandIn();
+  }
+
+  /** An input method that starts without a key event: before it writes. */
+  @Listen('compositionstart', { capture: true })
+  standInCompositionHandler(event: CompositionEvent) {
+    if (this.standIn?.editor.contains(event.target as Node)) this.takeKeys();
+  }
+
   /** The focus enters the builder, or moves in it: the block it is in is selected; a session of the focus starts. */
   @Listen('focusin')
   focusInHandler(event: FocusEvent) {
+    if (this.standIn && !this.standIn.editor.contains(event.target as Node)) this.leaveStandIn();
     const id = this.blockOf(event.target);
     if (id !== undefined && id !== this.selectedId) {
       this.selectedId = id;
@@ -1105,6 +1217,7 @@ export class KmBlockBuilder {
     this.leavingTo = null;
     const related = event.relatedTarget as Node | null;
     if (related && this.hostContainer.contains(related)) return;
+    if (related) this.leaveStandIn();
     if (this.menu) this.closeMenu();
     this.closeSlash();
     // An element removed with the focus (a block deleted, the toolbar drawn again) or a block the list moved loses it without a
@@ -1169,6 +1282,8 @@ export class KmBlockBuilder {
       return;
     }
     if (selection) this.selections.set(id, selection);
+    // Typed before the builder drew: its caret is where it is, not where the change before would put it back.
+    if (this.pendingSync?.focus?.kind === 'editor' && this.pendingSync.focus.id === id) this.pendingSync.focus = { kind: 'editor', id };
     // The name of the block in its list follows its text (the list reads it when it tells a move).
     const block = indexTree(this.doc.tree).places.get(id)?.block;
     // Its accessible name too: the list sets it from data-label when its content changes, which was before this.
@@ -1247,6 +1362,7 @@ export class KmBlockBuilder {
   firstKeyDownHandler(event: KeyboardEvent) {
     const target = event.target;
     if (!(target instanceof HTMLElement) || !this.owns(target)) return;
+    if (this.standIn?.editor.contains(target) && !MODIFIER_KEYS.includes(event.key)) this.takeKeys();
     const history = historyKey(event, this.apple);
     if (history) {
       // A text field has its own history; a builder that cannot be changed takes nothing.
@@ -1312,6 +1428,8 @@ export class KmBlockBuilder {
   beforeInputHandler(event: InputEvent) {
     const target = event.target;
     if (this.isLocked || !(target instanceof HTMLElement) || !target.classList.contains('km-editor__content') || !this.owns(target)) return;
+    // Text that comes without a key (dictation, a suggestion of an on-screen keyboard).
+    if (this.standIn?.editor.contains(target)) this.takeKeys();
     let taken = false;
     if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
       this.travel(event.inputType === 'historyUndo' ? 'undo' : 'redo', 'move');
@@ -1344,13 +1462,17 @@ export class KmBlockBuilder {
   private across(id: string, key: 'Enter' | 'Backspace'): boolean {
     const editor = this.editorOf(id);
     const caret = editor ? portOf(editor)?.caret() : undefined;
-    if (!caret) return false;
+    if (!editor || !caret) return false;
+    // The editor that stands in for this block, when the block has none yet: the keys go on in it (stand-in.ts).
+    const standing = this.standIn?.own && this.standIn.block === id ? this.standIn : undefined;
+    const home = standing?.home ?? id;
+    const before = this.doc.tree;
     const here: HistoryFocus = { kind: 'editor', id, selection: caret.selection };
     if (key === 'Enter') {
-      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret, this.offered(), () => (editor ? portOf(editor)?.split() : undefined));
+      const plan = enterPlan(this.doc.model, this.doc.tree, id, caret, this.offered(), () => portOf(editor)?.split());
       if (plan === 'nothing') return true;
       if (!plan) return false;
-      const block = indexTree(this.doc.tree).places.get(id)?.block as Block;
+      const block = indexTree(this.doc.tree).places.get(id)?.block as TextBlock;
       const told = plan.splits ? this.text('blockSplit', { label: this.blockName(block) }) : this.text('blockAdded', { label: this.typeName(plan.block.type) });
       // An empty block put before: the caret is where it was, after an undo and a redo too.
       const target: FocusTarget = plan.stays ? { kind: 'editor', id } : { kind: 'editor', id: plan.block.id, at: 'start' };
@@ -1359,11 +1481,55 @@ export class KmBlockBuilder {
         redo: plan.stays ? here : { kind: 'editor', id: plan.block.id },
         rejoin: plan.stays ? id : plan.splits ? plan.block.id : undefined,
       });
-      // The editor shows the first part at once, not once drawn: a key that comes before would read the whole text again.
+      if (!split) return false;
+      // The editor shows the first part at once, not once drawn.
       const first = indexTree(this.doc.tree).places.get(id)?.block;
-      if (split && plan.splits && editor && first?.kind === 'text') portOf(editor)?.restore(first.value, { anchor: Number.MAX_SAFE_INTEGER, head: Number.MAX_SAFE_INTEGER });
-      return split;
+      if (plan.splits && !standing && first?.kind === 'text') portOf(editor)?.restore(first.value, { anchor: Number.MAX_SAFE_INTEGER, head: Number.MAX_SAFE_INTEGER });
+      // The block that takes the caret: the keys typed before its editor is there are for it, so this editor stands in.
+      const next = plan.stays ? (standing ? block : undefined) : (plan.block as TextBlock);
+      if (next && next.textType === block.textType && this.placeOf(next.id)) {
+        this.standInFor(standing?.editor ?? editor, home, next.id, before);
+        if (standing) {
+          this.standIn.leaving ??= standing.leaving;
+          this.takeKeys();
+        }
+      }
+      return true;
     }
+    // Backspace in the editor that stands in, when the builder takes it (else it stays the editor's): the editor has its own
+    // content back before anything is done with it.
+    if (standing) {
+      if (!caret.atFreeStart || !(this.splitToRejoin(id) || backspacePlan(this.doc.model, this.doc.tree, id, caret, this.offered()))) return false;
+      this.endStandIn();
+    }
+    const done = this.backspace(id, caret, here);
+    if (standing && done) this.followBackspace(standing, before);
+    return done;
+  }
+
+  /**
+   * After a Backspace in the editor that stands in: it has the focus still, so it goes on with the text the caret goes to,
+   * its own at once, another one's as a stand-in until that editor takes the focus.
+   */
+  private followBackspace({ editor, home }: StandIn, before: BlockTree) {
+    const target = this.pendingFocus;
+    if (target?.kind !== 'editor') return;
+    const block = this.placeOf(target.id)?.block;
+    if (block?.kind !== 'text') return;
+    const redo = this.pendingSync?.focus;
+    const selection = redo?.kind === 'editor' && redo.id === block.id ? redo.selection : undefined;
+    const end = { anchor: Number.MAX_SAFE_INTEGER, head: Number.MAX_SAFE_INTEGER };
+    if (block.id === home) {
+      this.pendingFocus = undefined;
+      portOf(editor)?.restore(block.value, selection ?? end);
+      return;
+    }
+    this.standInFor(editor, home, block.id, before);
+    this.takeKeys(selection ?? end);
+  }
+
+  /** Backspace at the start of a text block: `true` when the builder took it. */
+  private backspace(id: string, caret: CaretContext, here: HistoryFocus): boolean {
     if (caret.atFreeStart && this.rejoin(id)) return true;
     const plan = backspacePlan(this.doc.model, this.doc.tree, id, caret, this.offered());
     if (!plan) return false;
@@ -1388,14 +1554,20 @@ export class KmBlockBuilder {
     return true;
   }
 
+  /** The split that Backspace at the start of a block would take back: the last change, when it is one that gave the block. */
+  private splitToRejoin(id: string): HistoryEntry | undefined {
+    const last = this.doc.history.at(-1);
+    return last?.rejoin === id && last.tree === this.doc.tree && last.undo?.kind === 'editor' ? last : undefined;
+  }
+
   /**
    * Backspace right after a split, at the start of the part the caret went to: the split is taken back, as a change of its own,
    * so that the text is exactly what it was, with the spaces and line breaks the two parts could not keep. `false` when the
    * last change is not such a split.
    */
   private rejoin(id: string): boolean {
-    const last = this.doc.history.at(-1);
-    if (last?.rejoin !== id || last.tree !== this.doc.tree || last.undo?.kind !== 'editor') return false;
+    const last = this.splitToRejoin(id);
+    if (last?.undo?.kind !== 'editor') return false;
     const block = this.placeOf(id)?.block as Block;
     return this.act(last.inverse, { kind: 'editor', id: last.undo.id }, this.text('blockJoined', { label: this.blockName(block) }), { undo: last.redo, redo: last.undo });
   }
@@ -2447,6 +2619,7 @@ export class KmBlockBuilder {
   @Listen('paste', { capture: true })
   linesPasteHandler(event: ClipboardEvent) {
     const target = event.target;
+    if (isElement(target) && this.standIn?.editor.contains(target)) this.takeKeys();
     // A paste of the clipboard is aimed at the paragraph of the caret, not at the editable element around it.
     if (this.isLocked || !(target instanceof HTMLElement) || !target.closest('.km-editor__content') || !this.owns(target)) return;
     const id = this.blockOf(target);
@@ -2640,7 +2813,7 @@ export class KmBlockBuilder {
     const parentKey = parent?.id ?? '';
     const owner = `insert:${parentKey}`;
     const full = isFull(this.doc.model, parent);
-    const label = parent ? this.text('blockInsertIn', { label: placeName(this.doc.tree, parent.id, this.naming()) }) : this.text('blockInsert');
+    const label = parent ? this.text('blockInsertIn', { label: placeName(this.drawn, parent.id, this.naming()) }) : this.text('blockInsert');
     return (
       <div class="km-block-builder__inserter" key={`inserter-${parentKey}`}>
         <button
@@ -2796,6 +2969,13 @@ export class KmBlockBuilder {
     };
   }
 
+  /** The value of the editor of a block: the one of the new block it stands in for, once it took its content. */
+  private shownValue(block: TextBlock): string {
+    const standIn = this.standIn;
+    const shown = standIn?.own && standIn.home === block.id ? this.placeOf(standIn.block)?.block : undefined;
+    return shown?.kind === 'text' ? shown.value : block.value;
+  }
+
   private renderBody(block: Block, label: string): BlockRenderResult | BlockRenderResult[] {
     switch (block.kind) {
       case 'text':
@@ -2805,7 +2985,7 @@ export class KmBlockBuilder {
             {...this.rendererFor(block)?.editorAttributes}
             class="km-block-builder__editor"
             type={block.textType}
-            value={block.value}
+            value={this.shownValue(block)}
             label={label}
             readonly={!!this.readonly}
             disabled={this.isDisabled}
@@ -2855,7 +3035,7 @@ export class KmBlockBuilder {
 
   private renderBlock(block: Block, parent: ContainerBlock | null, index: number, count: number) {
     const locked = this.isLocked;
-    const name = this.blockName(block);
+    const name = this.blockName(block, this.drawn);
     const label = block.kind === 'opaque' ? name : this.typeName(block.type);
     const selected = this.selectedId === block.id;
     const extra = this.rendererFor(block)?.classes?.(this.renderContext(block, label)) ?? [];
@@ -2864,7 +3044,14 @@ export class KmBlockBuilder {
     return (
       <div
         key={block.id}
-        class={{ [BLOCK_CLASS]: true, [`--${block.kind}`]: true, '--selected': selected, ...Object.fromEntries(extra.map(name => [name, true])) }}
+        class={{
+          [BLOCK_CLASS]: true,
+          [`--${block.kind}`]: true,
+          '--selected': selected,
+          // Out of sight, still on the page: its editor has the focus, and stands in for the new block.
+          '--leaving': this.standIn?.leaving?.block.id === block.id,
+          ...Object.fromEntries(extra.map(name => [name, true])),
+        }}
         data-key={block.id}
         data-type={block.type}
         data-label={name}
@@ -2903,7 +3090,7 @@ export class KmBlockBuilder {
     const parentKey = parent?.id ?? '';
     // Side by side only where there is room.
     const orientation = (parent && !this.narrow && this.rendererFor(parent)?.orientation) || 'vertical';
-    const label = parent ? placeName(this.doc.tree, parent.id, this.naming()) : this.label || this.text('blockList');
+    const label = parent ? placeName(this.drawn, parent.id, this.naming()) : this.label || this.text('blockList');
     return [
       <ds-sortable
         key={`list-${parentKey}`}
@@ -2922,7 +3109,7 @@ export class KmBlockBuilder {
   }
 
   render() {
-    const tree = this.doc.tree;
+    const tree = (this.drawn = drawnTree(this.doc.model, this.doc.tree, this.standIn?.leaving));
     const isDisabled = this.isDisabled;
     return (
       <Host

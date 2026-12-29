@@ -11,6 +11,7 @@ export type {
   ContentChange,
   JoinedContent,
   SplitContent,
+  CarriedContent,
   ContentSnapshot,
   EditorEngineOptions,
   PromptRequest,

@@ -1,0 +1,239 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { compose, hasChromiumInput, nextFrame } from '../../../test/helpers/browser';
+import { contentOf, focused, item, itemsOf, mountBuilder, p, rootList, settle } from '../../../test/helpers/block-builder';
+import type { Builder } from '../../../test/helpers/block-builder';
+import { registerBlockType } from '../../core/blocks';
+
+// <km-block-builder>: the keys typed between Enter and the editor of the new block taking the focus. They go to the new block,
+// whatever the time the builder takes to draw it: no delay between the keys, frames that come late, a busy main thread.
+
+beforeAll(() => {
+  registerBlockType({ name: 'acme/aside', label: 'Aside', container: { types: ['paragraph'], min: 1 } });
+});
+
+const block = (name: string, content: string) => `<!-- km:${name} -->\n${content}\n<!-- /km:${name} -->`;
+const list = (...items: string[]) => block('list', items.map(text => block('list-item', text)).join('\n'));
+
+const editorOf = (element: Element) => element.querySelector(':scope > .km-block-builder__body > km-editor') as HTMLKmEditorElement;
+const inner = (element: Element) => itemsOf(element.querySelector(':scope > .km-block-builder__body ds-sortable'));
+const blocks = (builder: Builder) => itemsOf(rootList(builder));
+const textsOf = (elements: HTMLElement[]) => elements.map(element => editorOf(element)?.value ?? element.dataset.type);
+const values = (builder: Builder) => textsOf(blocks(builder));
+const put = async (builder: Builder, element: Element, offset: number | 'end' = 0) => {
+  await editorOf(element).setFocus({ at: offset === 'end' ? 'end' : 'start' });
+  await settle(builder);
+  if (offset !== 'end' && offset) await userEvent.keyboard('{ArrowRight}'.repeat(offset));
+  await settle(builder);
+};
+const undo = async (builder: Builder) => {
+  await userEvent.keyboard('{Control>}z{/Control}');
+  await settle(builder);
+};
+const redo = async (builder: Builder) => {
+  await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+  await settle(builder);
+};
+
+/** The frames of the page come `ms` late: the builder draws long after the keys that follow Enter. */
+const lateFrames = (ms = 300) => {
+  const frame = window.requestAnimationFrame.bind(window);
+  return vi.spyOn(window, 'requestAnimationFrame').mockImplementation(run => window.setTimeout(() => frame(run), ms));
+};
+
+/** The main thread stays busy for `ms` right after each Enter, as a heavy page would keep it. */
+const busyAfterEnter = (ms = 300) => {
+  const controller = new AbortController();
+  const busy = () => {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+  };
+  document.addEventListener('keydown', event => event.key === 'Enter' && setTimeout(busy), { capture: true, signal: controller.signal });
+  return () => controller.abort();
+};
+
+/** The focus is in the editor of the element, and it is drawn. */
+const settled = async (builder: Builder, element: () => Element | undefined) => {
+  await expect.poll(() => !!element() && focused() === contentOf(element() as Element)).toBe(true);
+  await settle(builder);
+};
+
+const conditions: [string, () => () => void][] = [
+  ['with no delay between the keys', () => () => {}],
+  [
+    'with frames that come late',
+    () => {
+      const spy = lateFrames();
+      return () => spy.mockRestore();
+    },
+  ],
+  ['with the main thread busy after Enter', () => busyAfterEnter()],
+];
+
+describe.each(conditions)('keys typed right after Enter, %s', (_name, slow) => {
+  const during = async (run: () => Promise<void>) => {
+    const stop = slow();
+    try {
+      await run();
+    } finally {
+      stop();
+    }
+  };
+
+  it('go to the new block, at the end of a block', async () => {
+    const builder = await mountBuilder(p(''));
+    await put(builder, item(builder, 0));
+    await during(async () => {
+      await userEvent.keyboard('One{Enter}Two{Enter}Three');
+      await settled(builder, () => item(builder, 2));
+      await expect.poll(() => values(builder)).toEqual(['One', 'Two', 'Three']);
+    });
+    // Each step is one of the history: the text typed in a block, then the Enter that made it.
+    await undo(builder);
+    expect(values(builder)).toEqual(['One', 'Two', '']);
+    await undo(builder);
+    expect(values(builder)).toEqual(['One', 'Two']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    await undo(builder);
+    await undo(builder);
+    expect(values(builder)).toEqual(['One']);
+    await redo(builder);
+    await redo(builder);
+    await redo(builder);
+    await redo(builder);
+    expect(values(builder)).toEqual(['One', 'Two', 'Three']);
+    // The caret is where the text ends.
+    await userEvent.keyboard('|');
+    await settle(builder);
+    expect(values(builder)).toEqual(['One', 'Two', 'Three|']);
+  });
+
+  it('go to the second part of a block split in two, and the next block keeps its text', async () => {
+    const builder = await mountBuilder(`${p('AB')}\n${p('Next')}`);
+    await put(builder, item(builder, 0), 1);
+    await during(async () => {
+      await userEvent.keyboard('{Enter}xy{Enter}z');
+      await settled(builder, () => item(builder, 2));
+      await expect.poll(() => values(builder)).toEqual(['A', 'xy', 'zB', 'Next']);
+    });
+    await userEvent.keyboard('|');
+    await settle(builder);
+    expect(values(builder)).toEqual(['A', 'xy', 'z|B', 'Next']);
+  });
+
+  it('go to the new item of a list, and out of the list from its empty last item', async () => {
+    const builder = await mountBuilder(list(''));
+    await put(builder, inner(item(builder, 0))[0]);
+    await during(async () => {
+      await userEvent.keyboard('One{Enter}Two{Enter}{Enter}After');
+      await settled(builder, () => item(builder, 1));
+      await expect.poll(() => textsOf(inner(item(builder, 0)))).toEqual(['One', 'Two']);
+      await expect.poll(() => editorOf(item(builder, 1)).value).toBe('After');
+    });
+    expect(blocks(builder)).toHaveLength(2);
+    await userEvent.keyboard('|');
+    await settle(builder);
+    expect(editorOf(item(builder, 1)).value).toBe('After|');
+  });
+
+  it('go out of a list that was all one empty item', async () => {
+    const builder = await mountBuilder(`${p('Before')}\n${list('')}`);
+    await put(builder, inner(item(builder, 1))[0]);
+    await during(async () => {
+      await userEvent.keyboard('{Enter}After');
+      await settled(builder, () => item(builder, 1));
+      await expect.poll(() => values(builder)).toEqual(['Before', 'After']);
+    });
+    await undo(builder);
+    await undo(builder);
+    expect(values(builder)).toEqual(['Before', 'list']);
+    expect(focused()).toBe(contentOf(inner(item(builder, 1))[0]));
+  });
+
+  it('go to the new block inside a container', async () => {
+    const builder = await mountBuilder(block('acme/aside', p('')));
+    await put(builder, inner(item(builder, 0))[0]);
+    await during(async () => {
+      await userEvent.keyboard('One{Enter}Two{Enter}Three');
+      await settled(builder, () => inner(item(builder, 0))[2]);
+      await expect.poll(() => textsOf(inner(item(builder, 0)))).toEqual(['One', 'Two', 'Three']);
+    });
+  });
+
+  it('include Backspace: it takes back what was typed, then the new block', async () => {
+    const builder = await mountBuilder(p('One'));
+    await put(builder, item(builder, 0), 'end');
+    await during(async () => {
+      await userEvent.keyboard('{Enter}ab{Backspace}{Backspace}{Backspace}!');
+      await settled(builder, () => item(builder, 0));
+      await expect.poll(() => values(builder)).toEqual(['One!']);
+    });
+  });
+
+  it('include Backspace right after a split: the block is whole again, and takes what follows', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    await during(async () => {
+      await userEvent.keyboard('{Enter}{Backspace}-');
+      await settled(builder, () => item(builder, 0));
+      await expect.poll(() => values(builder)).toEqual(['One-Two']);
+    });
+  });
+
+  it('keep their trailing space in Markdown', async () => {
+    const markdown = '<!-- km:paragraph {"textType":"markdown"} -->\nOne\n<!-- /km:paragraph -->';
+    const builder = await mountBuilder(markdown);
+    await put(builder, item(builder, 0), 'end');
+    await during(async () => {
+      await userEvent.keyboard('{Enter}two ');
+      await settled(builder, () => item(builder, 1));
+    });
+    await userEvent.keyboard('more');
+    await settle(builder);
+    expect(values(builder)).toEqual(['One', 'two more']);
+  });
+});
+
+describe('keys typed before the new block is drawn', () => {
+  it('leave the block Enter was pressed in as it was when the focus goes elsewhere', async () => {
+    const builder = await mountBuilder(`${p('One')}\n${p('Next')}`);
+    await put(builder, item(builder, 0), 'end');
+    const spy = lateFrames();
+    await userEvent.keyboard('{Enter}Two');
+    // Before the builder draws.
+    await editorOf(item(builder, 1)).setFocus({ at: 'start' });
+    spy.mockRestore();
+    await settle(builder);
+    await expect.poll(() => values(builder)).toEqual(['One', 'Two', 'Next']);
+    expect(editorOf(item(builder, 0)).textContent).toContain('One');
+    expect(contentOf(item(builder, 0))?.textContent).toBe('One');
+  });
+
+  it('are kept by an undo that comes before it', async () => {
+    const builder = await mountBuilder(p('One'));
+    await put(builder, item(builder, 0), 'end');
+    const spy = lateFrames();
+    await userEvent.keyboard('{Enter}Two{Control>}z{/Control}');
+    spy.mockRestore();
+    await settle(builder);
+    await expect.poll(() => values(builder)).toEqual(['One', '']);
+    expect(contentOf(item(builder, 0))?.textContent).toBe('One');
+    await redo(builder);
+    expect(values(builder)).toEqual(['One', 'Two']);
+  });
+
+  it.runIf(hasChromiumInput)('compose with an input method, which the new block keeps whole', async () => {
+    const builder = await mountBuilder(p('One'));
+    await put(builder, item(builder, 0), 'end');
+    const spy = lateFrames();
+    await userEvent.keyboard('{Enter}');
+    await compose(['n', 'ni'], '你');
+    await settled(builder, () => item(builder, 1));
+    spy.mockRestore();
+    await settle(builder);
+    await expect.poll(() => values(builder)).toEqual(['One', '你']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    await nextFrame();
+    expect(contentOf(item(builder, 0))?.textContent).toBe('One');
+  });
+});

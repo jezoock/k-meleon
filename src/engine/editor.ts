@@ -195,6 +195,14 @@ export interface SplitContent {
   after: string;
 }
 
+/** What one editor of a type hands to another (`EditorEngine.carry()`). */
+export interface CarriedContent {
+  document: KmDocument;
+  selection: CaretSelection;
+  /** The marks typed text would get, when they were set apart from the text around the caret. */
+  marks?: unknown[];
+}
+
 /** The content of the editor at a moment, to tell later whether it changed (`EditorEngine.snapshot()`). Opaque. */
 export interface ContentSnapshot {
   readonly __snapshot: never;
@@ -735,6 +743,24 @@ export class EditorEngine {
     const { doc } = this.state;
     const clamp = (position: number) => Math.min(Math.max(0, position), doc.content.size);
     this.dispatch(this.state.tr.setSelection(TextSelection.between(doc.resolve(clamp(selection.anchor)), doc.resolve(clamp(selection.head)))).scrollIntoView());
+  }
+
+  /** The content, the selection and the marks typed text would get, for another editor of the type (`takeOver()`). */
+  carry(): CarriedContent {
+    this.flushSelection();
+    return { document: this.getDocument(), selection: this.caretSelection, marks: this.state.storedMarks?.map(mark => mark.toJSON()) };
+  }
+
+  /** Puts in what an editor of the same type carried, as a change of code would (no `kmInput`). */
+  takeOver({ document, selection, marks }: CarriedContent): void {
+    this.setDocument(document, { addToHistory: true });
+    this.restore(undefined, selection);
+    if (marks) this.dispatch(this.state.tr.setStoredMarks(marks.map(mark => this.schema.markFromJSON(mark))));
+  }
+
+  /** Whether an input method is composing text in the view. */
+  get isComposing(): boolean {
+    return !!this.view?.composing;
   }
 
   // The selected text
