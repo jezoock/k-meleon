@@ -414,6 +414,25 @@ describe('createAutocomplete: triggers', () => {
     { id: 'p2', label: 'Projet Beta' },
   ];
 
+  it('a text with two spaces follows the whitespace rule of the text type, as typed text: one in the value of the html type', async () => {
+    const editor = await mount<Editor>('<km-editor type="html"></km-editor>');
+    await vi.waitFor(() => expect(editor.classList.contains('km-editor--html')).toBe(true));
+    await editor.setFocus({ at: 'end' });
+    // Typed: two in the document, one in the value.
+    await userEvent.keyboard('a  b');
+    expect((await editor.getDocument()).content).toEqual([{ type: 'paragraph', content: [{ type: 'text', text: 'a  b' }] }]);
+    expect(editor.value).toBe('<p>a b</p>');
+    // Inserted by a choice: the same.
+    await editor.setValue('');
+    editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', insert: 'text', space: false, provider: { search: () => [{ id: '1', label: 'c  d' }] } }] })];
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('@');
+    await vi.waitFor(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    expect((await editor.getDocument()).content).toEqual([{ type: 'paragraph', content: [{ type: 'text', text: '@c  d' }] }]);
+    expect(editor.value).toBe('<p>@c d</p>');
+  });
+
   it('two triggers in one plugin: a mention and a tag inserted as text', async () => {
     const editor = await editorOf();
     editor.plugins = [

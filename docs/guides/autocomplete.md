@@ -148,8 +148,10 @@ In the flow of writing (an action line, Enter twice, the cue), the list opens at
 - The names are those of the cues of the script, without extensions (`(V.O.)`, `(O.S.)`, `(CONT'D)`), the `^` of dual dialogue and the `@` of a forced cue; without case nor accents, written as they first appear. Inline notes and omitted text are not read. The most frequent come first, then the first to speak. The cue being written is not suggested to itself.
 - `names` adds characters who have not spoken yet (a cast list), in capitals, after those of the script.
 - A query matches the start of a name or of one of its words.
-- The script is read when a cue is started, not at each keystroke.
-- In the source view there are no suggestions (plugins do not run there). In the block builder, each block is its own editor: the names are those of the script of that block, and `names`.
+- The script is read when a cue is started, not at each keystroke, and read again after any change that reaches out of that cue: a new value, a paste, an undo, an edit of code, also one that removes later cues and leaves the caret where it was.
+- In the source view there are no suggestions (plugins do not run there).
+
+**In a block builder**, the names are those of the cues of every screenplay block of the page (the text blocks of the editor's text type, in columns and quotes too), and `names`; among names as frequent, the first to speak in the order of the page comes first. They are read from the builder's value, as `builder.getEntities()`, so a block counts whether its editor is drawn or not. A block is read once, then again when it changes: on a page of 300 screenplay blocks, about 3,000 elements together, the first list of the page takes a few milliseconds more, the next ones none to speak of. Outside a builder, an editor reads its own script only.
 
 ## In the block builder: `plugins`
 
@@ -291,6 +293,8 @@ The list opens on typing only: a character typed or deleted before the caret, fr
 ## The choice
 
 A choice replaces the trigger and its query (and, for a pair, a closing right after the caret) as one edit of the user: one undo step of its own, apart from the typing before it, so that Undo gives back the query as it was typed (`@lé`), and Redo the entity. In a block builder it is one step of the builder's history. `kmInput` and `kmChange` tell it as any edit. The list stays closed after it, also when what it inserted is a trigger and its query again (a text in a `block` trigger, a prefix without a space): Enter is then the editor's. What the editor refuses (a node the text type has not, an entity that does not fit) inserts nothing, and the console says once what was refused.
+
+A text inserted (`insert: 'text'`) follows the whitespace rule of the text type, as typed text does: in the `html` type, whose value collapses white space as HTML renders it, two spaces in a row (`'a  b'`) are written as one, and read back so ([HTML](../types/html.md)).
 
 ## Accessibility
 
