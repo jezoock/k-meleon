@@ -195,6 +195,12 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
    * its place, so that they keep their types; one block of the default type is its text, which the empty block takes.
    */
   const insert = (state: EditorState, read: KmDocument, text: string): Transaction => {
+    // In an editor of one line, what was read goes in as one line, whatever format of the clipboard it was read from.
+    if (isSingleLine()) {
+      const slice = oneLineSlice(schema, new Slice(toEngineDocument(schema, read).node.content, 0, 0));
+      // Nothing to put (only a picture of a block): the selection stays.
+      return slice.size ? state.tr.replaceSelection(slice) : state.tr;
+    }
     // The blocks of what was read that keep their case where they go in whole (a block made of them does not).
     const kept = new Set<unknown>(read.content.filter(node => type.clipboard?.keepsCase?.(node as KmElementNode)));
     const { $from, empty } = state.selection;
@@ -221,16 +227,15 @@ export const clipboardPlugin = (type: TextType, schema: Schema, resolveType?: Re
       handlePaste(view, event, slice) {
         const data = event.clipboardData;
         const { selection } = view.state;
+        // In an editor of one line, a text of several lines, or one with a line end around it: read as the one line they make.
+        // Whatever else is read goes in as one line too (`insert()`, and `transformPasted` for what the engine reads).
         if (isSingleLine() && data) {
           const plain = data.getData('text/plain');
-          // Several lines, or one with a line end around it: read as the one line they make.
           if (LINE_ENDS.test(plain)) {
             const line = joinLines(plain);
             if (line) view.dispatch(insert(view.state, readPlainText(line), line).scrollIntoView().setMeta('uiEvent', 'paste'));
             return true;
           }
-          // HTML alone: what the engine read of it, made one line below (`transformPasted`).
-          if (!plain && readsHtml) return false;
         }
         // In a code block: the text as it is (never markup, never read as Markdown).
         if (selection.$from.parent.type.spec.code) {

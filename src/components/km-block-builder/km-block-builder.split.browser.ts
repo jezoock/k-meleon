@@ -494,3 +494,33 @@ describe('lines that are dropped, or pasted as HTML only, into a heading', () =>
     });
   });
 });
+
+describe('a paste into a heading of a type that reads another format than text', () => {
+  const paste = async (textType: string, value: string, formats: Record<string, string>) => {
+    const builder = await mountBuilder(block('heading', value, `{"textType":"${textType}"}`));
+    await put(builder, item(builder, 0), 'end');
+    const transfer = new DataTransfer();
+    for (const [format, data] of Object.entries(formats)) transfer.setData(format, data);
+    contentOf(item(builder, 0))?.dispatchEvent(clipboardEvent('paste', transfer));
+    await settle(builder);
+    return builder;
+  };
+
+  it.each<[string, Record<string, string>]>([
+    ['paragraphs', { 'text/html': '<p>aa</p><p>bb</p>' }],
+    ['a list', { 'text/html': '<ul><li>aa</li><li>bb</li></ul>' }],
+    ['a line break', { 'text/html': 'aa<br>bb' }],
+    ['paragraphs beside a text of one line', { 'text/plain': 'aa bb', 'text/html': '<p>aa</p><p>bb</p>' }],
+  ])('is one line in the HTML type: %s', async (_name, formats) => {
+    const builder = await paste('html', '<h2>T</h2>', formats);
+    expect(values(builder)).toEqual(['<h2>Taa bb</h2>']);
+  });
+
+  it('is one line in the RTF type, from RTF alone', async () => {
+    const builder = await paste('rtf', '{\\rtf1\\ansi T}', { 'text/rtf': '{\\rtf1\\ansi aa\\par bb\\par}' });
+    expect(blocks(builder)).toHaveLength(1);
+    expect(contentOf(item(builder, 0))?.innerHTML).toBe('<p>Taa bb</p>');
+    expect(values(builder)[0]).toContain('Taa bb');
+    expect(values(builder)[0]).not.toContain('\\par bb');
+  });
+});
