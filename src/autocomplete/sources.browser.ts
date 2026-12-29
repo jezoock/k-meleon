@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import type { AutocompleteTrigger, EditorPlugin } from '../core';
+import type { AutocompleteTrigger, EditorPlugin, PluginContext } from '../core';
 import { mount, nextFrame } from '../../test/helpers/browser';
 import { characterNames, createAutocomplete, jsonSource } from './index';
 
@@ -165,6 +165,43 @@ describe('characterNames in a screenplay', () => {
     await closed(editor);
     // A cue without its speech yet is written as a forced one.
     expect(editor.value.endsWith('They wait.\n\n@MARC')).toBe(true);
+  });
+
+  it('drops the names when a change reaches out of the cue, also one that edits the cue and removes a later one', async () => {
+    let context!: PluginContext;
+    const spy: EditorPlugin = { name: 'spy', setup: given => void (context = given) };
+    const editor = await editorOf('screenplay', 'They wait.\n\nMARC\nHello.', [createAutocomplete({ triggers: [characterNames({ names: ['Mo'] })] }), spy]);
+    /** A cue before the one of MARC, its first letter typed: the list is open on it. */
+    const cue = async () => {
+      await editor.setValue('They wait.\n\nMARC\nHello.');
+      await editor.setFocus({ at: 'start' });
+      await userEvent.keyboard('{End}{Enter}{Enter}m');
+      await shows(editor, 'MARC', 'MO');
+    };
+    /** Where the cue of MARC and its dialogue are, after the cue of one letter the caret is in. */
+    const marc = () => ({ from: context.selection.head + 1, to: context.selection.head + 1 + 'MARC'.length + 2 + 'Hello.'.length + 2 });
+    await cue();
+    // One transaction: a letter in the cue, where the caret stays, and the later cue removed.
+    const { head } = context.selection;
+    expect(
+      context.apply([
+        { op: 'replace', from: head, to: head, content: 'O' },
+        { op: 'replace', ...marc(), content: [] },
+      ]),
+    ).toBe(true);
+    expect(editor.value).toBe('They wait.\n\n@MO');
+    await userEvent.keyboard('{Backspace}');
+    await shows(editor, 'MO');
+    // A change of another block only, the cue left as it is.
+    await cue();
+    expect(context.apply([{ op: 'replace', ...marc(), content: [] }])).toBe(true);
+    await userEvent.keyboard('o{Backspace}');
+    await shows(editor, 'MO');
+    // A new value: the names are those it has.
+    await editor.setValue('NINA\nHi.\n\nThey wait.');
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}{Enter}n');
+    await shows(editor, 'NINA');
   });
 
   it('a block trigger outside a screenplay says once that it cannot open', async () => {

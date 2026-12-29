@@ -9,6 +9,7 @@ import { closeHistory, history, isHistoryTransaction, redo, undo } from 'prosemi
 import { keymap } from 'prosemirror-keymap';
 import { AllSelection, EditorState, NodeSelection, Plugin, Selection, TextSelection } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
+import { Mapping } from 'prosemirror-transform';
 import { EditorView } from 'prosemirror-view';
 import type { DirectEditorProps } from 'prosemirror-view';
 import type {
@@ -34,6 +35,7 @@ import type {
   TextType,
 } from '../core';
 import { inputRulesOf } from '../core/input-rules';
+import { CHANGED_TEXTBLOCK } from '../core/internal';
 import { SyntaxWriteCache, defaultBlockOf, readValue, writeValue, writeValueCached } from '../core/format';
 import { positionsAt, samePlace, sourceOffsetsAt, textIndex } from './caret';
 import type { SourceAccess } from './caret';
@@ -346,6 +348,38 @@ const activePlugins = (host: readonly EditorPlugin[], type: TextType, shared: bo
     entries.push(entry);
   }
   return entries;
+};
+
+/** Where the textblock that holds a range starts, `undefined` when no one textblock holds it. */
+const textblockAround = (doc: Node, from: number, to: number): number | undefined => {
+  const $from = doc.resolve(from);
+  return $from.parent.inlineContent && to <= $from.end() ? $from.start() : undefined;
+};
+
+/**
+ * Where the one textblock that holds every change of transactions starts, in the document after them; `undefined` when a
+ * change reaches further: another textblock, two of them, or the structure around one (`CHANGED_TEXTBLOCK`). Each step is
+ * looked at in the document before it (what it removes) and after the last one (what it puts there).
+ */
+export const changedTextblock = (transactions: readonly Transaction[]): number | undefined => {
+  const steps = transactions.flatMap(tr => tr.steps.map((step, i) => ({ step: step as { from?: number; to?: number; pos?: number }, before: tr.docs[i] })));
+  if (!steps.length) return undefined;
+  const after = transactions[transactions.length - 1].doc;
+  const mapping = new Mapping(transactions.flatMap(tr => tr.mapping.maps));
+  let found: number | undefined;
+  for (let i = 0; i < steps.length; i++) {
+    const { step, before } = steps[i];
+    // A range (a replacement, a mark) or one node (its attributes); a step of neither is of the whole document.
+    const from = step.from ?? step.pos;
+    const to = step.to ?? (step.pos === undefined ? undefined : step.pos + 1);
+    if (from === undefined || to === undefined) return undefined;
+    const was = textblockAround(before, from, to);
+    const rest = mapping.slice(i);
+    const is = textblockAround(after, rest.map(from, -1), rest.map(to, 1));
+    if (was === undefined || is === undefined || rest.map(was, -1) !== is || (found !== undefined && is !== found)) return undefined;
+    found = is;
+  }
+  return found;
 };
 
 /**
@@ -961,14 +995,25 @@ export class EditorEngine {
     if (changed.length) this.stepChange = changed.some(isStep);
     if (changed.length) this.notify(this.state.doc, 'user', true);
     if (this.selectionMoved(previous, this.state)) this.onSelectionChange?.(this.selectionInfo);
-    this.update(previous, 'user', inputOf(tr));
+    this.update(previous, 'user', inputOf(tr), changed);
   };
 
-  /** Tells the active plugins of an update: the content or the selection changed since `previous`. */
-  private update(previous: EditorState, origin: EditorUpdate['origin'], input?: EditorInput) {
+  /**
+   * Tells the active plugins of an update: the content or the selection changed since `previous`, by the transactions of the
+   * user `changed`.
+   */
+  private update(previous: EditorState, origin: EditorUpdate['origin'], input?: EditorInput, changed: readonly Transaction[] = []) {
     const docChanged = !previous.doc.eq(this.state.doc);
     const selectionChanged = !previous.selection.eq(this.state.selection);
-    if (docChanged || selectionChanged) this.runtime.notify(input ? { docChanged, selectionChanged, origin, input } : { docChanged, selectionChanged, origin });
+    if (!docChanged && !selectionChanged) return;
+    const textblock = docChanged && this.runtime.running ? changedTextblock(changed) : undefined;
+    this.runtime.notify({
+      docChanged,
+      selectionChanged,
+      origin,
+      ...(input ? { input } : {}),
+      ...(textblock === undefined ? {} : { [CHANGED_TEXTBLOCK]: textblock }),
+    });
   }
 
   /**

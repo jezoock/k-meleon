@@ -256,6 +256,51 @@ describe('km-block-builder: plugins', () => {
   });
 });
 
+describe('km-block-builder: the characters of the page', () => {
+  /** The editors of the screenplay blocks, once their type is loaded, with `characterNames()`. */
+  const screenplays = async (builder: Builder) => {
+    const editors = () => editorsOf(builder).filter(editor => editor.type === 'screenplay');
+    await expect.poll(() => editors().every(editor => editor.classList.contains('km-editor--screenplay'))).toBe(true);
+    return editors();
+  };
+  const cast = () => createAutocomplete({ triggers: [characterNames()] });
+
+  it('suggests the characters of every screenplay block, in containers too, and drops one another block no longer has', async () => {
+    const builder = await mountBuilder(
+      [block('NORA\nHi.', 'screenplay'), block('NOBODY\nNot a script.'), inside('quote', block('NEIL\nNo.', 'screenplay')), block('They wait.', 'screenplay')].join('\n'),
+    );
+    const [first, quoted, last] = await screenplays(builder);
+    await give(builder, cast());
+    await last.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}{Enter}n');
+    // As often: the first to speak in the page, first.
+    await shows(last, 'NORA', 'NEIL');
+    // Renamed in its block, by the user.
+    await first.setFocus({ at: 'start' });
+    await userEvent.keyboard('{Shift>}{End}{/Shift}ada');
+    await settle(builder);
+    await last.setFocus({ at: 'end' });
+    await userEvent.keyboard('e');
+    await shows(last, 'NEIL');
+    await userEvent.keyboard('{Backspace}');
+    await shows(last, 'NEIL');
+    // Changed while the caret stays in the cue (an editor of another block tells the builder of a new text).
+    quoted.dispatchEvent(new CustomEvent('kmInput', { bubbles: true, detail: { value: 'NADIA\nNo.' } }));
+    await userEvent.keyboard('a');
+    await shows(last, 'NADIA');
+  });
+
+  it('reads a block whose editor is not there, from the model', async () => {
+    const builder = await mountBuilder([block('NORA\nHi.', 'screenplay'), block('They wait.', 'screenplay')].join('\n'));
+    const [first, last] = await screenplays(builder);
+    await give(builder, cast());
+    first.remove();
+    await last.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}{Enter}n');
+    await shows(last, 'NORA');
+  });
+});
+
 describe('km-block-builder: getEntities()', () => {
   const lea = '[@Léa](km:user/42)';
   const paul = '[@Paul](km:user/9)';
