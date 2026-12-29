@@ -33,6 +33,16 @@ export const previousOf = (tree: BlockTree, id: string): Block | undefined => {
 };
 
 /**
+ * The block after a block in reading order, where the caret can go: the first one that holds no other (a text, an image), else
+ * an empty container.
+ */
+const nextOf = (tree: BlockTree, id: string): Block | undefined => {
+  const { places, order } = indexTree(tree);
+  const after = order.slice(order.indexOf(id) + 1).map(next => (places.get(next) as BlockPlace).block);
+  return after.find(block => block.kind !== 'container') ?? after[0];
+};
+
+/**
  * What Enter does in a text block: a new block after it, out of its container, an empty one before it, or two blocks in its
  * place. `block` is the new one, which takes the caret unless it `stays`.
  */
@@ -200,24 +210,17 @@ export const enterPlan = (
 
 /** What Backspace does at the start of a text block. */
 export type BackspacePlan =
-  /** The block is empty: it goes, and the focus goes to the end of the block before it. */
-  | { kind: 'delete'; operation: BlockOperation; previous: Block }
+  /** The block is empty: it goes, and the focus goes to the end of the block before it (at the top: the start of the next). */
+  | { kind: 'delete'; operation: BlockOperation; previous?: Block; next?: Block }
   /** The block is empty and all of its container: a paragraph takes the place of the container (its words after it). */
   | { kind: 'unwrap'; operation: BlockOperation | BlockOperation[]; block: Block }
   /** Its text joins the block before it, a text block of the same text type beside it, when their editor can hold both as they are. */
   | { kind: 'join'; block: TextBlock; into: TextBlock }
-  /** Only the focus goes to the block before it. */
-  | { kind: 'move'; previous: Block };
+  /** Only the focus goes to the block before it (at the top, from an empty block: to the one after). */
+  | { kind: 'move'; previous?: Block; next?: Block };
 
-/** `undefined`: Backspace is the editor's, or there is no block before. */
-export const backspacePlan = (
-  model: BlockModel,
-  tree: BlockTree,
-  id: string,
-  caret: CaretContext,
-  offered: Offered = () => true,
-  write?: WriteText,
-): BackspacePlan | undefined => {
+/** `undefined`: Backspace is the editor's, or there is no block before (but for an empty block of a container). */
+export const backspacePlan = (model: BlockModel, tree: BlockTree, id: string, caret: CaretContext, offered: Offered = () => true, write?: WriteText): BackspacePlan | undefined => {
   const place = indexTree(tree).places.get(id);
   if (!place || place.block.kind !== 'text' || !caret.atFreeStart) return undefined;
   const empty = caret.empty && !place.block.value.trim();
@@ -227,11 +230,14 @@ export const backspacePlan = (
     if (unwrapped) return { kind: 'unwrap', operation: unwrapped.operation, block: unwrapped.block };
   }
   const previous = previousOf(tree, id);
-  if (!previous) return undefined;
   if (empty) {
+    // At the very top of the page, an empty block of a container goes as any empty block does, the caret going forward.
+    const to = previous ? { previous } : parent ? { next: nextOf(tree, id) } : undefined;
+    if (!to || !(to.previous ?? to.next)) return undefined;
     const operation: BlockOperation = { op: 'remove', id };
-    return model.apply(tree, operation).ok ? { kind: 'delete', operation, previous } : { kind: 'move', previous };
+    return model.apply(tree, operation).ok ? { kind: 'delete', operation, ...to } : { kind: 'move', ...to };
   }
+  if (!previous) return undefined;
   const sibling = place.index > 0 ? siblingsOf(tree, place.parent)[place.index - 1] : undefined;
   const ownTypeOnly = !!sibling && [place.block, sibling].some(block => behaviorOf(model.registry.get(block.type)).joinsOwnType);
   // Code never joins: its lines glued to those of another block would be one line (a comment would take the next one with it).

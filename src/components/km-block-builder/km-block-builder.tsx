@@ -1550,9 +1550,13 @@ export class KmBlockBuilder {
     if (caret.atFreeStart && this.rejoin(id)) return true;
     const plan = this.backspacePlanOf(editor, id, caret);
     if (!plan) return false;
-    const toEnd = (block: Block): FocusTarget => (block.kind === 'text' ? { kind: 'editor', id: block.id, at: 'end' } : { kind: 'block', id: block.id });
+    // The end of the block before, or the start of the one after.
+    const toward = ({ previous, next }: { previous?: Block; next?: Block }): FocusTarget => {
+      const block = (previous ?? next) as Block;
+      return block.kind === 'text' ? { kind: 'editor', id: block.id, at: previous ? 'end' : 'start' } : { kind: 'block', id: block.id };
+    };
     if (plan.kind === 'move') {
-      this.focusTarget(toEnd(plan.previous));
+      this.focusTarget(toward(plan));
       return true;
     }
     const block = indexTree(this.doc.tree).places.get(id)?.block as Block;
@@ -1563,7 +1567,7 @@ export class KmBlockBuilder {
       return true;
     }
     if (plan.kind === 'delete') {
-      const target = toEnd(plan.previous);
+      const target = toward(plan);
       this.act(plan.operation, target, this.text('blockDeleted', { label: this.blockName(block) }), { undo: here });
       return true;
     }

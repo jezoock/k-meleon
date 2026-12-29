@@ -47,6 +47,25 @@ const setTitleAndTone = async (builder: Builder, index: number) => {
 };
 
 describe('the callout in the builder', () => {
+  it('at the top of the page, loses its empty first paragraph to Backspace and keeps the others, its title and tone', async () => {
+    const value = block('acme/callout', `${p('')}\n${p('Two')}`, '{"tone":"2","title":"Hot"}');
+    const builder = await mountBuilder(value);
+    await (inner(item(builder, 0))[0].querySelector('km-editor') as HTMLKmEditorElement).setFocus({ at: 'start' });
+    await settle(builder);
+    await userEvent.keyboard('{Backspace}');
+    await settle(builder);
+    expect(inner(item(builder, 0))).toHaveLength(1);
+    expect(document.activeElement).toBe(contentOf(inner(item(builder, 0))[0]));
+    expect(builder.value).toContain('"title":"Hot"');
+    await userEvent.keyboard('|');
+    await settle(builder);
+    expect(builder.value).toContain('|Two');
+    await undo(builder);
+    await undo(builder);
+    expect(builder.value).toBe(value);
+    expect(document.activeElement).toBe(contentOf(inner(item(builder, 0))[0]));
+  });
+
   it('is inserted with "+", with its tone, its label and a paragraph', async () => {
     const builder = await mountBuilder(p('a'));
     await click(builder, builder.querySelector(':scope > .km-block-builder__inserter > .km-block-builder__insert'));

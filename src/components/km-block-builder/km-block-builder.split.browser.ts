@@ -381,3 +381,42 @@ describe('a quote with a citation, its only paragraph empty', () => {
     expect(contentOf(item(builder, 2))?.innerHTML).toBe('<p># *Ada*</p>');
   });
 });
+
+describe('Backspace in an empty first block at the top of the page', () => {
+  const cell = (...content: string[]) => block('column', content.join('\n'));
+  const listItem = (text: string) => block('list-item', text);
+  const columnOf = (builder: Builder, index: number) => inner(inner(item(builder, 0))[index]);
+
+  it.each([
+    ['a list', block('list', `${listItem('')}\n${listItem('Two')}`), (builder: Builder) => inner(item(builder, 0))],
+    ['a quote', block('quote', `${p('')}\n${p('Two')}`), (builder: Builder) => inner(item(builder, 0))],
+    ['a column', block('columns', `${cell(p(''), p('Two'))}\n${cell(p('c'))}`), (builder: Builder) => columnOf(builder, 0)],
+  ])('of %s removes it, the caret at the start of the next one; undo gives it back', async (_name, value, blocksOf) => {
+    const builder = await mountBuilder(value);
+    await put(builder, blocksOf(builder)[0]);
+    await typed(builder, '{Backspace}');
+    expect(blocksOf(builder)).toHaveLength(1);
+    expect(focused()).toBe(contentOf(blocksOf(builder)[0]));
+    await typed(builder, '|');
+    expect(editorOf(blocksOf(builder)[0]).value).toBe('|Two');
+    await undo(builder);
+    await undo(builder);
+    expect(builder.value).toBe(value);
+    expect(focused()).toBe(contentOf(blocksOf(builder)[0]));
+    await redo(builder);
+    expect(blocksOf(builder)).toHaveLength(1);
+    expect(focused()).toBe(contentOf(blocksOf(builder)[0]));
+  });
+
+  it('of a column it was all of leaves the column empty, and goes to the next one', async () => {
+    const value = block('columns', `${cell(p(''))}\n${cell(p('c'))}`);
+    const builder = await mountBuilder(value);
+    await put(builder, columnOf(builder, 0)[0]);
+    await typed(builder, '{Backspace}');
+    expect(columnOf(builder, 0)).toHaveLength(0);
+    expect(focused()).toBe(contentOf(columnOf(builder, 1)[0]));
+    await undo(builder);
+    expect(builder.value).toBe(value);
+    expect(focused()).toBe(contentOf(columnOf(builder, 0)[0]));
+  });
+});

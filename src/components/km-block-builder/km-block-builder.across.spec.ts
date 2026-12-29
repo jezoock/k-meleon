@@ -123,6 +123,19 @@ describe('Enter in the empty last block of a container', () => {
   });
 });
 
+describe('Backspace in an empty first block at the top of the page, in a container that must keep it', () => {
+  it('removes nothing, and goes to the block after', () => {
+    const registry = createBlockTypeRegistry([
+      defineBlockType({ name: 'note', label: 'Note', text: { defaultType: 'plain' } }),
+      defineBlockType({ name: 'pair', label: 'Pair', container: { types: ['note'], min: 2 } }),
+    ]);
+    const model = createBlockModel({ registry, defaultBlock: 'note' });
+    const tree = model.parse(`<!-- km:pair -->\n${p('', 'note')}\n${p('b', 'note')}\n<!-- /km:pair -->`).tree;
+    const plan = backspacePlan(model, tree, idOf(tree, [0, 0]), caret({ atFreeStart: true, atFreeEnd: true, empty: true }));
+    expect(plan).toMatchObject({ kind: 'move', next: { id: idOf(tree, [0, 1]) } });
+  });
+});
+
 describe('Enter in the middle of a text', () => {
   const content = () => ({ before: 'A', after: 'B' });
   const base = () => {
