@@ -206,7 +206,7 @@ h3 {
   font-size: 0.9rem;
   background: var(--km-color-surface-alt);
   border: 1px solid var(--km-color-separator);
-  border-radius: 99rem;
+  border-radius: 1.25rem;
 }
 
 .hero {
