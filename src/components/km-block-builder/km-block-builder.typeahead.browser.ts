@@ -296,6 +296,61 @@ describe('keys typed before the new block is drawn', () => {
     expect(textsOf(inner(item(builder, 0)))).toEqual(['A']);
   });
 
+  const boldButton = (builder: Builder) => builder.querySelector<HTMLElement>(':scope > .km-block-builder__bar > km-toolbar [data-command="bold"]') as HTMLElement;
+  const markdown = `<!-- km:paragraph {"textType":"markdown"} -->\nHelloWorld\n<!-- /km:paragraph -->`;
+
+  // Before a key, the button acts on the editor that still shows the old text: only where the keys go is checked there.
+  it.each([
+    ['before any key', '', /^(z|\*\*z\*\*)World$/],
+    ['after a key, which it then writes on in', 'x', /^x\*\*z\*\*World$/],
+  ])('go to the new block when a button of the format toolbar is pressed %s', async (_name, first, expected) => {
+    const builder = await mountBuilder(markdown);
+    await put(builder, item(builder, 0), 5);
+    await expect.poll(() => boldButton(builder), SLOW).not.toBeNull();
+    const onTime = lateFrames(1500);
+    await userEvent.keyboard(`{Enter}${first}`);
+    await userEvent.click(boldButton(builder));
+    await onTime();
+    await settled(builder, () => item(builder, 1));
+    await userEvent.keyboard('z');
+    await settle(builder);
+    await expect.poll(() => values(builder)[1], SLOW).toMatch(expected);
+    expect(values(builder)[0]).toBe('Hello');
+  });
+
+  it('reach the toolbar of the new block with Alt+F10', async () => {
+    const builder = await mountBuilder(p('HelloWorld'));
+    await put(builder, item(builder, 0), 5);
+    const onTime = lateFrames();
+    await userEvent.keyboard('{Enter}{Alt>}{F10}{/Alt}');
+    await onTime();
+    await settle(builder);
+    await expect.poll(() => document.activeElement?.getAttribute('data-action'), SLOW).toBe('moveUp');
+    expect(item(builder, 1).contains(document.activeElement)).toBe(true);
+  });
+
+  it('keep the block that leaves its list out of reach, but for the text that has the focus', async () => {
+    const builder = await mountBuilder(list('One', ''));
+    await put(builder, inner(item(builder, 0))[1]);
+    const seen: string[][] = [];
+    const observer = new MutationObserver(() => {
+      const leaving = builder.querySelector<HTMLElement>('.km-block-builder__block.--leaving');
+      const content = leaving?.querySelector('.km-editor__content');
+      if (!leaving || !content) return;
+      const visibility = (element: Element) => getComputedStyle(element).visibility;
+      seen.push([visibility(leaving), visibility(content), String(content === focused())]);
+    });
+    observer.observe(builder, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    try {
+      await userEvent.keyboard('{Enter}After');
+      await settled(builder, () => item(builder, 1));
+    } finally {
+      observer.disconnect();
+    }
+    expect(seen[0]).toEqual(['hidden', 'visible', 'true']);
+    await expect.poll(() => editorOf(item(builder, 1)).value, SLOW).toBe('After');
+  });
+
   it('leave the focus where the user clicks before the new block is drawn', async () => {
     const builder = await mountBuilder(`${p('One')}\n${p('Next')}`);
     await put(builder, item(builder, 0), 'end');

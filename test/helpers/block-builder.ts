@@ -38,7 +38,9 @@ export const settle = async (builder: Builder) => {
   await nextFrame();
   await Promise.all(Array.from(builder.querySelectorAll<HTMLKmEditorElement>('km-editor')).map(editor => editor.componentOnReady()));
   await expect.poll(() => builder.querySelector('km-editor.--loading')).toBeNull();
-  // A block Enter or the "/" menu took away stays drawn until the editor of the new block has taken over (stand-in.ts).
+  // One thing of a hand-over (stand-in.ts) is waited for: a block that Enter, Backspace or the "/" menu took away is drawn,
+  // out of sight, until the editor of the new block has taken over. Where no block is taken away (a split), the hand-over is
+  // not waited for: a test that reads the focus or the editor of the new block polls for it.
   await expect.poll(() => builder.querySelector('.km-block-builder__block.--leaving'), { timeout: 10_000 }).toBeNull();
   await nextFrame();
 };

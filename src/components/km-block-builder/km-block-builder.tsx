@@ -1046,6 +1046,11 @@ export class KmBlockBuilder {
     const item = this.itemOf(target.id);
     if (!item) return;
     if (this.standIn && this.isDisabled) this.endStandIn();
+    // Only the selected block has a toolbar: asked for a block just made (Alt+F10 right after Enter), it is drawn first.
+    if (target.kind === 'button' && this.selectedId !== target.id && !this.toolbarOf(target.id) && !this.touch && !this.isLocked) {
+      this.selectedId = target.id;
+      return;
+    }
     // The new block whose keys an editor takes: the content and the caret go with the focus.
     if (target.kind === 'editor' && this.standIn?.block === target.id) {
       this.handOver(this.standIn, target.at);
@@ -1165,9 +1170,15 @@ export class KmBlockBuilder {
     this.endStandIn();
   }
 
+  /**
+   * The user points at a text, or at what a block holds, before the new block is drawn: the focus stays there. A control of a
+   * toolbar does not take the focus and leaves it to the new block; a focus that does move says so (`focusin`, `focusout`).
+   */
   @Listen('pointerdown', { capture: true })
-  standInPointerHandler() {
-    this.leaveStandIn();
+  standInPointerHandler(event: PointerEvent) {
+    const target = event.target;
+    if (!isElement(target) || target.closest('km-toolbar, .km-block-builder__toolbar')) return;
+    if (target.closest('.km-block-builder__body, .km-editor__content')) this.leaveStandIn();
   }
 
   /** An input method that starts without a key event: before it writes. */

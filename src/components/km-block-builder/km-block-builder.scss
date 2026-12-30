@@ -92,12 +92,18 @@ km-toolbar.km-block-builder__format {
 }
 
 // A block Enter took out of the tree, still on the page while its editor stands in for the new block: not seen, and out of the
-// flow, so that nothing moves for it. It keeps the focus, which `visibility` and `display` would take.
+// flow, so that nothing moves for it. It is out of the tab order and hidden from assistive technology (`visibility`), all but
+// the text of the editor, which keeps the focus: `inert` or `display` would take it.
 .km-block-builder__list > .km-block-builder__block.--leaving {
   position: absolute;
   overflow: hidden;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+
+  .km-editor__content {
+    visibility: visible;
+  }
 }
 
 // The handle a pointer drags the block by: in the margin at the start of the block.
