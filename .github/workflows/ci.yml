@@ -49,6 +49,10 @@ jobs:
       - name: Check the text type and block model entry points
         run: npm run check:build
 
+      # The reports of api/ are those of the build above: a change of the public API shows in the diff of the pull request.
+      - name: Check the public API reports
+        run: npm run check:api
+
       - name: Check formatting
         run: npm run format:check
 
