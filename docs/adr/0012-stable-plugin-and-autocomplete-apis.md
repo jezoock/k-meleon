@@ -1,8 +1,8 @@
 # 0012. The experimental APIs made stable in 0.6.0
 
-- Status: Proposed
+- Status: Accepted (decided by the owner on 2026-12-30, see [Decided questions](#decided-questions))
 - Date: 2026-12-30
-- Task: KM-52 (the audit); KM-53 (the core, the components, the syntax) and KM-54 (`k-meleon/autocomplete`) implement what the owner decides
+- Task: KM-52 (the audit); KM-53 implements what the owner decided (the core, the components, the syntax and `k-meleon/autocomplete`: KM-54 was merged into it)
 
 ## Context
 
@@ -115,3 +115,12 @@ This record is the audit before the freeze. Each API was read as a consumer who 
 ## The known gaps of V4
 
 The known gaps of the pull requests of V4 (KM-40 to KM-47, #43 to #48) are behaviours, not flaws that a stable contract would freeze: the plugins' keys before the builder's, so that a plugin that takes Enter while it shows nothing stops the split (a documented rule; the autocompletion returns `false` then); the unplaced list of `<ds-suggestions>`; the overlay over the layout viewport, the placement on a phone being the plugin's; the character names of the blocks of the editor's text type only; no request for a query with `/` or `\` in the path of a URL outside HTTP (a rule of security); the list closed at the hand-over of the stand-in editor. The gaps of 0.5.0 that KM-46 closed (relative URLs outside HTTP, names across the builder, stale names) changed no API. One note of KM-40 touches the contract: the keys a browser sends to `onKey()` handlers around a composition, which the guide does not mention (item 8).
+
+## Decided questions
+
+Decided by the owner on 2026-12-30, as recommended.
+
+1. **Which proposed changes.** Decision: all eight, the three that break (items 3, 4 and 5, with no known user) included, each with its migration note in the CHANGELOG.
+2. **`CommentBlockRule` and `EmbedContent`.** Decision: they stay experimental after 0.6.0, neither fixed nor removed now; they are frozen when a type needs them, with the escaping of the builder's format.
+3. **The rejected changes.** Decision: none is taken back: no rename of the fields of `AutocompleteTrigger`, the limits of entities as they are (a format from 0.6.0), the helpers of entities internal.
+4. **The tasks.** Decision: one task, KM-53, implements all the changes, those this record gave to KM-54 included: one pull request and one review, and no two agents on the same types.
