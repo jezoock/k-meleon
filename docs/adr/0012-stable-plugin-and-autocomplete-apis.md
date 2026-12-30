@@ -49,7 +49,7 @@ This record is the audit before the freeze. Each API was read as a consumer who 
    - S, KM-54. **Do.**
 
 6. **Say which shapes may grow.**
-   - Before: nothing says it. After: the docs of the types and the guide of plugins say that `EditorInput` and `EditorUpdate['origin']`, unions the editor gives to a plugin, may gain members in a minor release, so that a plugin treats an unknown one as "something else", with no exhaustive `switch`; and that `PluginContext`, `EditorUpdate` and `SelectionInfo` (implemented by the editor) and the options objects may gain members, so that a host implements them in its tests only. A new member of a union that a host gives (`Decoration['kind']`, `EditableAttribute`, `AutocompleteInsert`) is an addition.
+   - Before: nothing says it. After: the docs of the types and the guide of plugins say that `EditorInput` and `EditorUpdate['origin']`, unions the editor gives to a plugin, may gain members in a minor release, so that a plugin treats an unknown one as "something else", with no exhaustive `switch`; and that `PluginContext`, `EditorUpdate` and `SelectionInfo` (implemented by the editor) may gain members, so that a host implements them in its tests only. A new member of a union that a host gives (`Decoration['kind']`, `EditableAttribute`, `AutocompleteInsert`), or a new optional member of an options object, is an addition.
    - Why: V5 will need more inputs (dictation, autocorrection), more decorations and more of the context; without this, each addition breaks an exhaustive `switch` or a mock. It is the part of KM-55's policy that these types need.
    - Not breaking (docs). S, KM-53 (with KM-55). **Do.**
 
