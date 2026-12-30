@@ -191,7 +191,8 @@ describe('HTML: <span data-km-entity="user" data-id="42">@Léa</span>', () => {
     expectLinearTime(nested('<span data-km-entity="user" data-id="1">', '<i>a</i>'), run, 50_000, 'nested entities with long labels');
     expectLinearTime(nested('<span data-km-entity="user" data-id="1">', '<i></i>'), run, 50_000, 'nested entities of empty elements');
     expect(run('<p><span>' + '<i>a</i>'.repeat(130_000) + '</span></p>')).toEqual([]);
-  });
+    // Growth, not speed, as for Markdown above: about 2 s on a developer's machine, and past the default 5 s on a loaded runner.
+  }, 20_000);
 
   it('escapes the values, and reads them back', () => {
     const document = doc(entity('user', '"><script>x</script>&', '<b>@Léa</b> & "x"'));
