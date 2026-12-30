@@ -320,7 +320,8 @@ export class PluginRuntime {
             if (!owner.alive) break;
             this.listening = owner;
             try {
-              guarded(owner, 'a listener of onUpdate()', () => listener({ ...next }), undefined);
+              // A copy for each listener, its member that is not enumerable included (CHANGED_TEXTBLOCK).
+              guarded(owner, 'a listener of onUpdate()', () => listener(Object.defineProperties({}, Object.getOwnPropertyDescriptors(next)) as EditorUpdate), undefined);
             } finally {
               this.listening = undefined;
             }

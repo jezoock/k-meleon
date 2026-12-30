@@ -8,7 +8,7 @@
 // PLAYWRIGHT_CHROMIUM_EXECUTABLE: a Chromium of the machine, instead of the one `npx playwright install chromium` downloads.
 
 import assert from 'node:assert/strict';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -248,6 +248,56 @@ describe('website', () => {
 
     assert.deepEqual(elsewhere, []);
     assert.deepEqual(problems, []);
+    await close();
+  });
+
+  it('the type picker of the landing page switches the hero editor, each type with its sample, and logs no error', async () => {
+    const { page, problems, close } = await open('');
+    await ready(page);
+    const editor = page.locator('#hero-editor');
+    assert.equal(await page.getByLabel('Text type', { exact: true }).getAttribute('id'), 'hero-type');
+
+    // Each choice: the class of the type in use, something only that type draws, and its sample as the value.
+    for (const [type, selector, text, start] of [
+      ['plain', 'p', '**Stars**', 'Plain text, one paragraph per line.'],
+      ['html', '.km-task-checkbox:checked', 'A task done', '<h2>Basic HTML</h2>'],
+      ['rtf', 'h1', 'Rich Text Format', '{\\rtf1\\ansi'],
+      ['screenplay', '.km-screenplay__transition', 'CUT TO:', 'INT. COFFEE SHOP - DAY'],
+      ['markdown', 'h1', 'Hello k-meleon', '# Hello k-meleon'],
+    ]) {
+      await page.selectOption('#hero-type', type);
+      await page.locator(`#hero-editor.km-editor--${type} .km-editor__content ${selector}`).first().waitFor();
+      await page.waitForFunction(expected => document.querySelector('#hero-editor .km-editor__content').textContent.includes(expected), text);
+      assert.ok((await editor.evaluate(element => element.value)).startsWith(start), type);
+    }
+
+    // An edited text is replaced by the sample of the chosen type.
+    await editor.locator('.km-editor__content').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('Typed by the test');
+    await page.selectOption('#hero-type', 'plain');
+    await page.waitForFunction(() => document.querySelector('#hero-editor').value.startsWith('Plain text'));
+    await page.selectOption('#hero-type', 'markdown');
+    await page.waitForFunction(() => document.querySelector('#hero-editor.km-editor--markdown .km-editor__content h1'));
+    assert.equal(await editor.evaluate(element => element.value.includes('Typed by the test')), false);
+
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
+  it('every in-page anchor of the landing page has its target, and every relative link a file', async () => {
+    const { page, close } = await open('');
+    const links = await page.locator('a[href]').evaluateAll(anchors => anchors.map(anchor => anchor.getAttribute('href')));
+    for (const href of links.filter(link => !/^[a-z][a-z0-9+.-]*:/i.test(link))) {
+      const url = new URL(href, base);
+      assert.ok(url.pathname.startsWith(`${PREFIX}/`), `${href} leaves the site`);
+      let file = join(directory, decodeURIComponent(url.pathname.slice(PREFIX.length)));
+      if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+      // An example that is not built is not published (build-site.mjs warns about it).
+      if (!existsSync(file) && url.pathname.startsWith(`${PREFIX}/examples/`)) continue;
+      assert.ok(existsSync(file), `${href} has no file in ${directory}`);
+      if (url.hash) assert.ok(readFileSync(file, 'utf8').includes(`id="${url.hash.slice(1)}"`), `${href} has no target`);
+    }
     await close();
   });
 

@@ -103,7 +103,7 @@ The builder has **one history** for the whole page: typing, the commands of the 
 
 ## Plugins and entities
 
-`builder.plugins = [...]` (a property, experimental in 0.5.0) gives the editor of every text block the host's [plugins](../../../docs/guides/plugins.md): the blocks there, those added later, those in containers; before the plugins of the block's text type. The same rules as `<km-editor>.plugins`: assign a new array to change them; the same objects in the same order change nothing. One plugin object serves every block, and what it cannot do in a block is told once, not once a block. An [autocompletion](../../../docs/guides/autocomplete.md#in-the-block-builder-plugins) is one:
+`builder.plugins = [...]` (a property, experimental in 0.5.0) gives the editor of every text block the host's [plugins](../../../docs/guides/plugins.md): the blocks there, those added later, those in containers; before the plugins of the block's text type. The same rules as `<km-editor>.plugins`: assign a new array to change them; the same objects in the same order change nothing. One plugin object serves every block, and what it cannot do in a block is told once, not once a block. The character names of the autocompletion (`characterNames()`) are those of every screenplay block of the page. An [autocompletion](../../../docs/guides/autocomplete.md#in-the-block-builder-plugins) is one:
 
 ```js
 builder.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: staticSource(people) }] })];

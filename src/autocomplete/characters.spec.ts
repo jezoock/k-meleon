@@ -3,7 +3,9 @@ import { expectLinearTime } from '../../test/helpers/timing';
 import type { AutocompleteTrigger, DataProvider, EditorUpdate, KmDocument, KmNode, PluginContext, Suggestion } from '../core';
 import { screenplay } from '../types/screenplay';
 import { readValue } from '../core/format';
-import { characterName, characterNames, charactersOf } from './characters';
+import { CHANGED_TEXTBLOCK, PAGE_BLOCKS_EVENT } from '../core/internal';
+import type { PageBlocksDetail } from '../core/internal';
+import { characterName, characterNames, charactersOf, mergeCharacters } from './characters';
 
 // The character names of a screenplay: what a cue names, the order, the names of the application, what a query is given, when
 // the script is read again, and the cost of a long one.
@@ -105,7 +107,10 @@ const editorOf = (fountain: string) => {
     type: 'doc' as const,
     content: [...state.document.content, { type: state.block, content: [{ type: 'text', text: state.cue + state.after }] }],
   }));
+  const host = document.createElement('div');
   const context = {
+    host,
+    textType: 'screenplay',
     get selection() {
       return { head: state.start + state.cue.length, block: { type: state.block, attrs: {} } };
     },
@@ -117,8 +122,10 @@ const editorOf = (fountain: string) => {
       return () => undefined;
     },
   } as unknown as PluginContext;
-  const update = (change: Partial<EditorUpdate> = {}) => listeners.forEach(listener => listener({ docChanged: true, selectionChanged: true, origin: 'user', ...change }));
-  return { context, state, getDocument, update };
+  /** An update of the editor, its changes in the textblock of the caret unless `change` says where. */
+  const update = (change: Partial<EditorUpdate> & { [CHANGED_TEXTBLOCK]?: number } = {}) =>
+    listeners.forEach(listener => listener({ docChanged: true, selectionChanged: true, origin: 'user', [CHANGED_TEXTBLOCK]: state.start, ...change } as EditorUpdate));
+  return { context, state, host, getDocument, update };
 };
 
 const connect = (trigger: AutocompleteTrigger, context: PluginContext) => trigger.provider.connect!(context);
@@ -200,10 +207,26 @@ describe('characterNames', () => {
     expect(editor.getDocument).toHaveBeenCalledTimes(5);
     // Written elsewhere (an action line), then back.
     editor.state.block = 'action';
+    editor.state.start = 900;
     editor.update();
     editor.state.block = 'character';
+    editor.state.start = 500;
     type('M');
     expect(editor.getDocument).toHaveBeenCalledTimes(6);
+  });
+
+  it('reads the script again after a change out of the cue, wherever the caret stays', () => {
+    const editor = editorOf(SCRIPT);
+    const provider = connect(characterNames(), editor.context);
+    editor.state.cue = 'M';
+    ask(provider, 'M');
+    // A replacement that also removes what follows: its changes are in no one textblock. Or a change of another textblock.
+    for (const textblock of [undefined, editor.state.start + 40]) {
+      editor.state.document = read('MEG\nA.\n');
+      editor.update({ [CHANGED_TEXTBLOCK]: textblock });
+      expect(ask(provider, 'M')).toEqual(['MEG']);
+    }
+    expect(editor.getDocument).toHaveBeenCalledTimes(3);
   });
 
   it('shares nothing between two editors', () => {
@@ -212,5 +235,65 @@ describe('characterNames', () => {
     const second = editorOf('ARTHUR\nHi.\n');
     const providers = [connect(trigger, first.context), connect(trigger, second.context)];
     expect(providers.map(provider => ask(provider, 'A'))).toEqual([['ANNE'], ['ARTHUR']]);
+  });
+});
+
+describe('characterNames in a page of blocks', () => {
+  /** The editor of the block `own` of a page of screenplay blocks, which the page answers as a builder does. */
+  const pageOf = (scripts: string[], own: number) => {
+    const trigger = characterNames();
+    const blocks: object[] = scripts.map(script => ({ script }));
+    const reads = vi.fn((index: number) => read((blocks[index] as { script: string }).script));
+    const editorAt = (at: number) => {
+      const editor = editorOf(scripts[at]);
+      editor.host.addEventListener(PAGE_BLOCKS_EVENT, event => {
+        const { detail } = event as CustomEvent<PageBlocksDetail>;
+        expect(detail.textType).toBe('screenplay');
+        detail.page = { blocks: [...blocks], own: at, read: reads };
+      });
+      return { ...editor, provider: connect(trigger, editor.context) };
+    };
+    const change = (index: number, script: string) => void (blocks[index] = { script });
+    return { editor: editorAt(own), editorAt, reads, change, blocks };
+  };
+  const at = (editor: ReturnType<typeof editorOf> & { provider: DataProvider }, cue: string) => {
+    editor.state.cue = cue;
+    editor.update();
+    return ask(editor.provider, cue);
+  };
+
+  it('gives the names of every block, the most frequent first, then the first to speak in the order of the page', () => {
+    const { editor } = pageOf(['NED\nA.\n\nNORA\nB.\n', 'NINA\nC.\n', 'NOA\nD.\n\nNed\nE.\n'], 1);
+    expect(at(editor, 'N')).toEqual(['NED', 'NORA', 'NINA', 'NOA']);
+  });
+
+  it('does not count the cue being written, in its place or in the order of the page', () => {
+    const { editor } = pageOf(['They wait.\n', 'JUNE\nHi.\n'], 0);
+    expect(at(editor, 'J')).toEqual(['JUNE']);
+    expect(at(pageOf(['They wait.\n', 'They go.\n'], 0).editor, 'J')).toEqual([]);
+  });
+
+  it('reads each of the other blocks once, for every editor, then only the ones that change', () => {
+    const { editor, editorAt, reads, change } = pageOf(['ANNE\nA.\n', 'ARNO\nB.\n', 'ALMA\nC.\n'], 0);
+    expect(at(editor, 'A')).toEqual(['ANNE', 'ARNO', 'ALMA']);
+    at(editor, 'AL');
+    at(editor, 'A');
+    expect(reads.mock.calls.map(call => call[0])).toEqual([1, 2]);
+    // Another editor of the trigger: only the block of the first one is left to read.
+    const second = editorAt(2);
+    expect(at(second, 'A')).toEqual(['ANNE', 'ARNO', 'ALMA']);
+    expect(reads.mock.calls.map(call => call[0])).toEqual([1, 2, 0]);
+    // A name removed from another block, the cue and the caret where they were: that block alone is read again.
+    change(1, 'AGATHA\nB.\n');
+    editor.state.cue = 'A';
+    expect(ask(editor.provider, 'A')).toEqual(['ANNE', 'AGATHA', 'ALMA']);
+    expect(reads.mock.calls.map(call => call[0])).toEqual([1, 2, 0, 1]);
+    expect(editor.getDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a bounded number of names over the page', () => {
+    const script = (from: number) => new Map(Array.from({ length: 800 }, (_, i) => [`n${from + i}`, { name: `N${from + i}`, count: 1 }]));
+    expect(mergeCharacters([script(0), script(400)]).size).toBe(1000);
+    expect(mergeCharacters([script(0), script(400)]).get('n400')?.count).toBe(2);
   });
 });

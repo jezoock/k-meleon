@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { characterNames, createAutocomplete } from '../../autocomplete';
 import { mount, nextFrame } from '../../../test/helpers/browser';
-import { itemsOf, p, rootList } from '../../../test/helpers/block-builder';
+import { itemsOf, mountBuilder, p, rootList, settle } from '../../../test/helpers/block-builder';
 import type { Builder } from '../../../test/helpers/block-builder';
 
 // The time to open a page of text blocks: the builder drawn (its first frame), then every editor loaded and drawn; then a
@@ -77,5 +79,55 @@ describe('km-block-builder: opening a page', () => {
     expect(results[1000].moved).toBeLessThan(1_000);
     expect(results[1000].typed).toBeLessThan(50);
     for (const time of [results[1000].undoTyping, results[1000].undoMove, results[1000].redoMove]) expect(time).toBeLessThan(1_000);
+  }, 120_000);
+});
+
+describe('km-block-builder: the characters of a page', () => {
+  it('of 300 screenplay blocks of a feature film together: read once, then searched again in bounded time', async () => {
+    // A scene a block, with its cues: about 2,700 elements, a feature film.
+    const scene = (i: number) => `INT. ROOM ${i} - DAY\n\nThey talk.\n\nJUNE\nHi.\n\nMARC (V.O.)\nHello.\n\nMINOR ${i % 60}\n(low)\nYes.`;
+    const script = (i: number) => `<!-- km:paragraph {"textType":"screenplay"} -->\n${scene(i)}\n<!-- /km:paragraph -->`;
+    const builder = await mountBuilder(Array.from({ length: 300 }, (_, i) => script(i)).join('\n'));
+    const editors = Array.from(builder.querySelectorAll<HTMLKmEditorElement>('km-editor'));
+    await expect.poll(() => editors.every(editor => editor.classList.contains('km-editor--screenplay')), { timeout: 30_000 }).toBe(true);
+    // The time of each search of the provider of the editor, which the open of the list waits for.
+    const trigger = characterNames();
+    const connect = trigger.provider.connect!;
+    const times: number[] = [];
+    let found = 0;
+    trigger.provider.connect = context => {
+      const provider = connect(context);
+      return {
+        search: (query, options) => {
+          const from = performance.now();
+          const answer = provider.search(query, options);
+          times.push(performance.now() - from);
+          found = (answer as unknown[]).length;
+          return answer;
+        },
+      };
+    };
+    builder.plugins = [createAutocomplete({ triggers: [trigger] })];
+    await settle(builder);
+    const editor = editors[150];
+    await expect.poll(() => editor.plugins.length).toBe(1);
+    await nextFrame();
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}{Enter}');
+    await userEvent.keyboard('m');
+    await expect.poll(() => times.length).toBe(1);
+    expect(found).toBe(8);
+    await userEvent.keyboard('a');
+    await expect.poll(() => times.length).toBe(2);
+    // A new cue: the script of the block is read again, the other blocks are not.
+    await userEvent.keyboard('{Backspace}{Backspace}{Enter}{Enter}{Enter}{Enter}j');
+    await expect.poll(() => times.length).toBeGreaterThanOrEqual(3);
+    console.log(
+      `characterNames, 300 screenplay blocks: the first list in ${times[0].toFixed(1)} ms (the page read), the next letter in ${times[1].toFixed(1)} ms, another cue in ${(times.at(-1) as number).toFixed(1)} ms`,
+    );
+    // Bounds that a slow machine passes; a frame is 16 ms.
+    expect(times[0]).toBeLessThan(2_000);
+    expect(times[1]).toBeLessThan(100);
+    expect(times.at(-1)).toBeLessThan(200);
   }, 120_000);
 });

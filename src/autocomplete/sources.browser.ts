@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import type { AutocompleteTrigger, EditorPlugin } from '../core';
+import type { AutocompleteTrigger, EditorPlugin, PluginContext } from '../core';
 import { mount, nextFrame } from '../../test/helpers/browser';
 import { characterNames, createAutocomplete, jsonSource } from './index';
 
@@ -15,16 +15,24 @@ const listOf = (editor: Element) => editor.querySelector<List>('.km-editor__over
 const labelsOf = (editor: Element) =>
   listOf(editor)?.open ? Array.from(listOf(editor)?.querySelectorAll('.ds-suggestions__label') ?? [], label => label.textContent) : ([] as (string | null)[]);
 const isOpen = (editor: Element) => labelsOf(editor).length > 0 && !!listOf(editor)?.classList.contains('--placed');
-/** The list shows these names (it renders in an update of its own, and takes keys once placed). */
-const shows = (editor: Element, ...names: string[]) => expect.poll(() => isOpen(editor) && labelsOf(editor)).toEqual(names);
+/**
+ * The list shows these names (it renders in an update of its own, and takes keys once placed). The next animation frame first,
+ * which WebKit in CI can give up to 2 s late, later than the whole of a poll (KM-43).
+ */
+const shows = async (editor: Element, ...names: string[]) => {
+  await nextFrame();
+  await expect.poll(() => isOpen(editor) && labelsOf(editor)).toEqual(names);
+};
 /** The list shows nothing, and the text is no combobox any more: the keys are the editor's. */
 const closed = async (editor: Element) => {
+  await nextFrame();
   await expect.poll(() => labelsOf(editor)).toEqual([]);
   expect(editor.querySelector('.km-editor__content')?.getAttribute('aria-expanded')).toBeNull();
 };
 
 const editorOf = async (type: string, value: string, plugins: EditorPlugin[]): Promise<Editor> => {
   const editor = await mount<Editor>(`<km-editor type="${type}"></km-editor>`);
+  await nextFrame();
   await vi.waitFor(() => expect(editor.classList.contains(`km-editor--${type}`)).toBe(true));
   editor.plugins = plugins;
   await editor.setValue(value);
@@ -69,9 +77,11 @@ describe('a provider that connects to each editor', () => {
     await mount('<km-editor type="markdown" value="a"></km-editor><km-editor type="markdown"></km-editor>');
     const [first, second] = Array.from(document.querySelectorAll<Editor>('km-editor'));
     for (const editor of [first, second]) {
+      await nextFrame();
       await vi.waitFor(() => expect(editor.classList.contains('km-editor--markdown')).toBe(true));
       editor.plugins = [plugin];
     }
+    await nextFrame();
     await vi.waitFor(() => expect(connect.mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(nothing.mock.calls.length).toBeGreaterThanOrEqual(2);
     const told = errors.mock.calls.map(call => String(call[0])).filter(message => message.includes('connect()'));
@@ -167,6 +177,43 @@ describe('characterNames in a screenplay', () => {
     expect(editor.value.endsWith('They wait.\n\n@MARC')).toBe(true);
   });
 
+  it('drops the names when a change reaches out of the cue, also one that edits the cue and removes a later one', async () => {
+    let context!: PluginContext;
+    const spy: EditorPlugin = { name: 'spy', setup: given => void (context = given) };
+    const editor = await editorOf('screenplay', 'They wait.\n\nMARC\nHello.', [createAutocomplete({ triggers: [characterNames({ names: ['Mo'] })] }), spy]);
+    /** A cue before the one of MARC, its first letter typed: the list is open on it. */
+    const cue = async () => {
+      await editor.setValue('They wait.\n\nMARC\nHello.');
+      await editor.setFocus({ at: 'start' });
+      await userEvent.keyboard('{End}{Enter}{Enter}m');
+      await shows(editor, 'MARC', 'MO');
+    };
+    /** Where the cue of MARC and its dialogue are, after the cue of one letter the caret is in. */
+    const marc = () => ({ from: context.selection.head + 1, to: context.selection.head + 1 + 'MARC'.length + 2 + 'Hello.'.length + 2 });
+    await cue();
+    // One transaction: a letter in the cue, where the caret stays, and the later cue removed.
+    const { head } = context.selection;
+    expect(
+      context.apply([
+        { op: 'replace', from: head, to: head, content: 'O' },
+        { op: 'replace', ...marc(), content: [] },
+      ]),
+    ).toBe(true);
+    expect(editor.value).toBe('They wait.\n\n@MO');
+    await userEvent.keyboard('{Backspace}');
+    await shows(editor, 'MO');
+    // A change of another block only, the cue left as it is.
+    await cue();
+    expect(context.apply([{ op: 'replace', ...marc(), content: [] }])).toBe(true);
+    await userEvent.keyboard('o{Backspace}');
+    await shows(editor, 'MO');
+    // A new value: the names are those it has.
+    await editor.setValue('NINA\nHi.\n\nThey wait.');
+    await editor.setFocus({ at: 'end' });
+    await userEvent.keyboard('{Enter}{Enter}n');
+    await shows(editor, 'NINA');
+  });
+
   it('a block trigger outside a screenplay says once that it cannot open', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     onTestFinished(() => warn.mockRestore());
@@ -204,6 +251,7 @@ describe('jsonSource in the page', () => {
     onTestFinished(() => error.mockRestore());
     const editor = await editorOf('markdown', '', [people({ maxBytes: 20 })]);
     await userEvent.keyboard('Hi @');
+    await nextFrame();
     await vi.waitFor(() => expect(error).toHaveBeenCalled());
     await userEvent.keyboard('lea');
     await nextFrame();
@@ -229,6 +277,7 @@ describe('jsonSource in the page', () => {
     const source = jsonSource({ url: '/people?q={query}', fetch });
     const editor = await editorOf('markdown', '', [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: source, debounce: 0 }] })]);
     await userEvent.keyboard('@ab');
+    await nextFrame();
     await expect.poll(() => answers.length).toBe(3);
     expect(signals.map(signal => signal.aborted)).toEqual([true, true, false]);
     answers[2]();

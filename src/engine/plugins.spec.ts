@@ -6,7 +6,7 @@ import { readValue } from '../core/format';
 import { markdown } from '../types/markdown';
 import { markdownDocument } from '../../test/helpers/corpora';
 import { toEngineDocument } from './document';
-import { EditorEngine, schemaOf } from './editor';
+import { changedTextblock, EditorEngine, schemaOf } from './editor';
 import { PluginRuntime } from './plugins';
 
 // The plugins of the engine where no view is needed (KM-40): what the active plugins are (the host's, then the type's, each name
@@ -116,6 +116,43 @@ const runtimeOf = (value: string) => {
     decorations: () => (runtime.plugin.props.decorations?.call(runtime.plugin, state) as { find(): { from: number; to: number; spec: object }[] }).find(),
   };
 };
+
+describe('the textblock the changes of a transaction are in (CHANGED_TEXTBLOCK)', () => {
+  // Three paragraphs: "June" from 1 to 5, "Marc" from 7 to 11, "Zoe" from 13 to 16.
+  const state = () => EditorState.create({ doc: toEngineDocument(schemaOf(markdown), readValue(markdown, 'June\n\nMarc\n\nZoe')).node });
+  const of = (change: (tr: Transaction) => Transaction) => changedTextblock([change(state().tr)]);
+
+  it('is its start, for typing, deleting and marking within one', () => {
+    expect(of(tr => tr.insertText('x', 3))).toBe(1);
+    expect(of(tr => tr.insertText('x', 1))).toBe(1);
+    expect(of(tr => tr.delete(8, 10))).toBe(7);
+    expect(of(tr => tr.insertText('x', 7, 11).insertText('y', 8))).toBe(7);
+    expect(of(tr => tr.addMark(13, 16, schemaOf(markdown).marks.bold.create()))).toBe(13);
+    // As it is after the change.
+    expect(of(tr => tr.insertText('xx', 13).insertText('yy', 14))).toBe(13);
+  });
+
+  it('is none when a change reaches further: another textblock, two of them, or their structure', () => {
+    // One transaction that edits a paragraph and removes a later one.
+    expect(of(tr => tr.insertText('x', 3).delete(12, 17))).toBeUndefined();
+    expect(of(tr => tr.insertText('x', 3).insertText('y', 9))).toBeUndefined();
+    // A replacement that removes what follows and leaves one textblock: what it removed was in others.
+    expect(of(tr => tr.insertText('x', 3, 15))).toBeUndefined();
+    expect(of(tr => tr.delete(3, 9))).toBeUndefined();
+    expect(of(tr => tr.split(3))).toBeUndefined();
+    expect(of(tr => tr.join(6))).toBeUndefined();
+    expect(of(tr => tr.setBlockType(7, 11, schemaOf(markdown).nodes.heading, { level: 1 }))).toBeUndefined();
+    expect(of(tr => tr)).toBeUndefined();
+  });
+
+  it('takes the transactions that follow one with it (capitals, input rules)', () => {
+    const first = state().tr.insertText('x', 3);
+    const second = state().apply(first).tr.insertText('X', 3, 4);
+    expect(changedTextblock([first, second])).toBe(1);
+    const elsewhere = state().apply(first).tr.insertText('y', 9);
+    expect(changedTextblock([first, elsewhere])).toBeUndefined();
+  });
+});
 
 describe('the decorations of the plugins', () => {
   it('follow the edits until a plugin replaces them, each plugin its own, and go when the plugins stop', () => {

@@ -5,6 +5,8 @@ import 'dot-stash/components/ds-sortable.js';
 import type { ContentLoss, EditorErrorDetail, EditorLabels, EditorPlugin, Entity, PromptDetail, ValueChangeDetail } from '../../core';
 import { createBlockModel, getBlockTypeRegistry, registerBaseBlockTypes } from '../../core/blocks';
 import type { Block, BlockDocumentJson, BlockModel, BlockOperation, BlockTree, BlockType, ContainerBlock, TextBlock } from '../../core/blocks';
+import { PAGE_BLOCKS_EVENT } from '../../core/internal';
+import type { PageBlocksDetail } from '../../core/internal';
 import { isBaseBlockType } from '../../core/blocks/define';
 import { onBlockTypeRegistered } from '../../core/blocks/registry';
 import type { AttrSpec } from '../../core/schema';
@@ -39,6 +41,7 @@ import { entitiesOfBlocks } from './entities';
 import { blockKeyStep, editorKeyAction, historyKey, isPlainKey, isShiftOnly, isToolbarShortcut, rovingIndex } from './keys';
 import { builderText, excerpt, sortableLabels, typeLabel, valueLabel } from './labels';
 import type { BlockBuilderLabelKey } from './labels';
+import { pageBlocksOf } from './page';
 import { blockRenderer } from './renderers';
 import type { BlockFileActions, BlockRenderContext, BlockRenderer, BlockRenderResult } from './renderers';
 import { readSetting, settingFields } from './settings';
@@ -2126,6 +2129,16 @@ export class KmBlockBuilder {
     this.slash = undefined;
     this.slashActive = null;
     this.syncSlashOwner(undefined);
+  }
+
+  /** A plugin of the editor of a text block reads the page (`characterNames()`): the text blocks of its text type. */
+  @Listen(PAGE_BLOCKS_EVENT)
+  pageBlocksHandler(event: CustomEvent<PageBlocksDetail>) {
+    if (!this.isInner(event)) return;
+    const id = this.blockOf(event.target);
+    if (id === undefined || this.editorOf(id) !== event.target) return;
+    event.stopPropagation();
+    event.detail.page = pageBlocksOf(this.doc.tree, id, event.detail.textType, getDefaultRegistry());
   }
 
   /** A plugin of an editor opened a list (an autocompletion): the "/" menu of its block closes. */

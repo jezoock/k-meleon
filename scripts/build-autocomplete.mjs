@@ -87,7 +87,8 @@ export declare const staticSource: (items: readonly (StaticSuggestion | string)[
 export declare const jsonSource: (options: JsonSourceOptions) => DataProvider;
 
 /**
- * A trigger for the character lines of a screenplay: the characters of the script (and \`names\`), inserted as text.
+ * A trigger for the character lines of a screenplay: the characters of the script (in a block builder, of every screenplay block
+ * of the page) and \`names\`, inserted as text.
  * @experimental
  */
 export declare const characterNames: (options?: CharacterNamesOptions) => AutocompleteTrigger;

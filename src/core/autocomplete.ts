@@ -84,7 +84,8 @@ export interface StaticSourceOptions {
  */
 export interface JsonSourceOptions {
   /**
-   * Where the suggestions are: an `http:` or `https:` URL, absolute or relative to the page. In a string, `{query}` is replaced
+   * Where the suggestions are: an `http:` or `https:` URL, absolute or relative to the page, or a URL of the page's own origin
+   * whatever its scheme (`app:`, `capacitor:`, `tauri:`; a `file:` one only with `fetch`). In a string, `{query}` is replaced
    * by the query, percent-encoded (never in the scheme or the host), and `{limit}` by the most suggestions shown. A function
    * gets the query percent-encoded already: put it in the URL as it is. It returns `undefined` or `null` to send no request.
    */
