@@ -1,6 +1,6 @@
 # 0011. Autocompletion
 
-- Status: Accepted
+- Status: Accepted; its APIs stable since 0.6.0 ([0012](0012-stable-plugin-and-autocomplete-apis.md))
 - Date: 2026-12-26
 - Task: KM-42, amended by KM-43 (V4) and KM-46 (its follow-ups)
 

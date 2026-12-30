@@ -183,7 +183,7 @@ Reading never throws and is linear in the size of the source (a 200 KB Markdown 
 | `plugin.ts`                                            | `EditorPlugin`, `PluginContext`, `Decoration`                                                                                                                 |
 | `registry.ts`                                          | `TextTypeRegistry`, `TextTypeLoader`                                                                                                                          |
 | `editor.ts`                                            | `EditorProperties`, `EditorMethods`, `CommandState`, `ToolbarSpec`, `ConversionReport`, event details, `EditorEventMap`                                       |
-| `autocomplete.ts`                                      | `DataProvider`, `ProviderContext`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                                                                  |
+| `autocomplete.ts`                                      | `DataProvider`, `ProviderContext`, `Suggestion`, `AutocompleteTrigger` (KM-40)                                                                                |
 
 They are types only (but `VERSION` and `CORE_COMMAND_IDS`), so they add nothing to the bundle. `test/fixtures/text-types/` holds the proof that they can express the planned types, as data; `src/core/contracts.spec.ts` checks it.
 

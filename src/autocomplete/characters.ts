@@ -193,7 +193,6 @@ const connected = (context: ProviderContext, cast: readonly string[], pages: Pag
  * A trigger on the character lines of a screenplay (`block: 'character'`) that suggests the characters of the script (in a
  * block builder, of every screenplay block of the page), and `names`, and inserts the choice as text: `createAutocomplete({ triggers: [characterNames()] })`. The list opens after the
  * first letter of a cue.
- * @experimental
  */
 export const characterNames = (options: CharacterNamesOptions = {}): AutocompleteTrigger => {
   const cast = options?.names ?? [];

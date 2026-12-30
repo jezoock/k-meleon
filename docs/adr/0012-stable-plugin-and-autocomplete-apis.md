@@ -1,6 +1,6 @@
 # 0012. The experimental APIs made stable in 0.6.0
 
-- Status: Accepted (decided by the owner on 2026-12-30, see [Decided questions](#decided-questions))
+- Status: Accepted (decided by the owner on 2026-12-30, see [Decided questions](#decided-questions)), implemented in 0.6.0 by KM-53 and KM-55
 - Date: 2026-12-30
 - Task: KM-52 (the audit); KM-53 implements what the owner decided (the core, the components, the syntax and `k-meleon/autocomplete`: KM-54 was merged into it)
 

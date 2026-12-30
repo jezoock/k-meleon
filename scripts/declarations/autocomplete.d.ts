@@ -24,28 +24,24 @@ export type {
 /**
  * Creates the autocompletion plugin, for `<km-editor>.plugins` or `TextType.plugins`: a list of suggestions while a trigger is
  * typed (`@lé`), and an entity (or text) in its place once one is chosen. Throws a `TypeError` for options it cannot run.
- * @experimental
  */
 export declare const createAutocomplete: CreateAutocomplete;
 
 /**
  * A provider over a list in memory: suggestions, or strings. Matching ignores case and accents: the start of a label first,
  * then the start of a word, then `keywords`.
- * @experimental
  */
 export declare const staticSource: (items: readonly (StaticSuggestion | string)[], options?: StaticSourceOptions) => DataProvider;
 
 /**
  * A provider over a JSON endpoint, or over a JSON file fetched once and filtered in the page (`filter`). Throws a
  * `TypeError` for options it cannot run.
- * @experimental
  */
 export declare const jsonSource: (options: JsonSourceOptions) => DataProvider;
 
 /**
  * A trigger for the character lines of a screenplay: the characters of the script (in a block builder, of every screenplay block
  * of the page) and `names`, inserted as text.
- * @experimental
  */
 export declare const characterNames: (options?: CharacterNamesOptions) => AutocompleteTrigger;
 

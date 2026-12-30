@@ -238,8 +238,7 @@ export class KmBlockBuilder {
    * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md), given to the editor of every text block, those in
    * containers and those added later included: `builder.plugins = [mentions]`. As `<km-editor>.plugins`: a property only (no
    * attribute), before the plugins of the block's text type; a new array of the same plugin objects, in the same order, changes
-   * nothing. One plugin object serves every block: what it keeps of an editor belongs in its `setup()`. Experimental in 0.5.0.
-   * @experimental
+   * nothing. One plugin object serves every block: what it keeps of an editor belongs in its `setup()`.
    */
   @Prop() plugins: readonly EditorPlugin[] = [];
 
@@ -773,8 +772,7 @@ export class KmBlockBuilder {
    * The linked entities of the whole page (`entity` atoms: the mentions an autocompletion inserted), in the order of the blocks
    * and of the text: `{ kind, id, label }`, as `<km-editor>.getEntities()`. Read from the value of each text block in its text
    * type (loaded if it is not yet), not from the editors. A block of a type the page does not have is not read, nor is one
-   * whose text type cannot be loaded. Experimental in 0.5.0.
-   * @experimental
+   * whose text type cannot be loaded.
    */
   @Method()
   async getEntities(): Promise<Entity[]> {

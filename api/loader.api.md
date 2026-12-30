@@ -52,14 +52,12 @@ export namespace Components {
         "checkValidity": () => Promise<boolean>;
         "disabled": boolean;
         "getDocument": () => Promise<BlockDocumentJson>;
-        // @experimental
         "getEntities": () => Promise<Entity[]>;
         "label": string;
         "labels": EditorLabels | string;
         "name": string;
         // @readonly
         "pendingUploads": number;
-        // @experimental
         "plugins": readonly EditorPlugin[];
         "readonly": boolean;
         "redo": () => Promise<boolean>;
@@ -85,7 +83,6 @@ export namespace Components {
         "exec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         "getCommandStates": (commands: readonly CommandId[]) => Promise<Record<CommandId, CommandState>>;
         "getDocument": () => Promise<KmDocument>;
-        // @experimental
         "getEntities": () => Promise<Entity[]>;
         "getSelectedValue": () => Promise<SelectedValue>;
         "getToolbar": () => Promise<ToolbarSpec>;
@@ -95,7 +92,6 @@ export namespace Components {
         "mode": EditorMode;
         "name": string;
         "placeholder": string;
-        // @experimental
         "plugins": readonly EditorPlugin[];
         "print": (options?: PrintOptions) => Promise<boolean>;
         "printLayout": (options?: PrintOptions) => Promise<PrintPreview | null>;
@@ -284,7 +280,6 @@ export interface EditorLabels {
 
 export type EditorMode = 'rich' | 'source';
 
-// @experimental
 export interface EditorPlugin {
     // Warning: (ae-forgotten-export) The symbol "CommandSpec" needs to be exported by the entry point index.d.ts
     //
@@ -302,7 +297,6 @@ export interface EditorPlugin {
     setup?(context: PluginContext): Dispose | void | PromiseLike<Dispose | void>;
 }
 
-// @experimental
 export interface Entity {
     id: string;
     kind: string;
@@ -336,7 +330,6 @@ export namespace JSX {
         "onKmUploadChange"?: (event: KmBlockBuilderCustomEvent<BlockUploadDetail>) => void;
         // @readonly
         "pendingUploads"?: number;
-        // @experimental
         "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;
@@ -381,7 +374,6 @@ export namespace JSX {
         "onKmSelectionChange"?: (event: KmEditorCustomEvent<SelectionChangeDetail>) => void;
         "onKmTypeChange"?: (event: KmEditorCustomEvent<TypeChangeDetail>) => void;
         "placeholder"?: string;
-        // @experimental
         "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;

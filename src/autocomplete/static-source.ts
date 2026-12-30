@@ -50,7 +50,6 @@ const entryOf = (item: unknown): Entry | undefined => {
  * A `DataProvider` over a list: suggestions, or strings (their own `id` and `label`). The list is read now, once: for a list
  * that changes, make another source (or write a provider). The first item of an `id` is kept. An empty query gives the first
  * items.
- * @experimental
  */
 export const staticSource = (items: readonly (StaticSuggestion | string)[], options: StaticSourceOptions = {}): DataProvider => {
   if (!Array.isArray(items)) throw new TypeError('staticSource(): items must be a list');

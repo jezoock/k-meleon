@@ -559,7 +559,7 @@ class Autocompletion {
 
 /**
  * Creates the autocompletion plugin: give it to `<km-editor>.plugins` (or to `TextType.plugins`). Throws a `TypeError` for
- * options it cannot run. Experimental in 0.5.0 (docs/guides/autocomplete.md).
+ * options it cannot run (docs/guides/autocomplete.md).
  */
 export const createAutocomplete = (options: AutocompleteOptions): EditorPlugin => {
   if (!options || typeof options !== 'object') throw new TypeError('createAutocomplete(): options must be an object');

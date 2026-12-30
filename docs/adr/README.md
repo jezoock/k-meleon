@@ -2,20 +2,20 @@
 
 Each record states one decision: its context, the decision, its consequences and the alternatives that were weighed. A record is not edited once accepted, but for its status: a later record supersedes or amends it. Questions that need the owner's decision are listed in the **Open questions** of the record they belong to, each with a recommendation; the contracts follow the recommendation until the owner decides, and are marked provisional where it matters. Once decided, the section becomes **Decided questions**, with the date and the decision. The six questions of KM-02 (in 0002, 0003, 0004 and 0005) were decided by the owner on 2026-12-15, as recommended; KM-31 settles the details of the block-builder one (0004) in 0007.
 
-| #                                                   | Decision                                                            | Status                     |
-| --------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- |
-| [0001](0001-engine-encapsulation.md)                | ProseMirror is the engine, behind k-meleon's own contracts          | Accepted                   |
-| [0002](0002-document-model-and-value.md)            | One JSON document model; `value` is a string; rich and source views | Accepted                   |
-| [0003](0003-text-type-contract.md)                  | The text type contract: data first, code as escape hatches          | Accepted                   |
-| [0004](0004-declarative-syntax.md)                  | The declarative syntax definition                                   | Accepted, amended by KM-10 |
-| [0005](0005-packaging-and-entry-points.md)          | One package, one entry point per text type, custom elements only    | Accepted                   |
-| [0006](0006-plugins-and-entities.md)                | Editor plugins and linked entities                                  | Accepted, amended by KM-40 |
-| [0007](0007-block-model.md)                         | The block model of the block builder                                | Accepted                   |
-| [0008](0008-block-builder.md)                       | The block builder component: lists, focus and renderers             | Accepted                   |
-| [0009](0009-base-blocks.md)                         | The base blocks and their static HTML                               | Accepted                   |
-| [0010](0010-custom-block-types.md)                  | Block types written outside k-meleon                                | Accepted                   |
-| [0011](0011-autocomplete.md)                        | Autocompletion: a plugin on ds-suggestions, its triggers and keys   | Accepted                   |
-| [0012](0012-stable-plugin-and-autocomplete-apis.md) | The experimental APIs made stable in 0.6.0                          | Accepted                   |
+| #                                                   | Decision                                                            | Status                                                                                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [0001](0001-engine-encapsulation.md)                | ProseMirror is the engine, behind k-meleon's own contracts          | Accepted                                                                                                                      |
+| [0002](0002-document-model-and-value.md)            | One JSON document model; `value` is a string; rich and source views | Accepted                                                                                                                      |
+| [0003](0003-text-type-contract.md)                  | The text type contract: data first, code as escape hatches          | Accepted                                                                                                                      |
+| [0004](0004-declarative-syntax.md)                  | The declarative syntax definition                                   | Accepted, amended by KM-10; `percentEncoded` stable by 0012 (0.6.0), the `comment` rule and `EmbedContent` still experimental |
+| [0005](0005-packaging-and-entry-points.md)          | One package, one entry point per text type, custom elements only    | Accepted                                                                                                                      |
+| [0006](0006-plugins-and-entities.md)                | Editor plugins and linked entities                                  | Accepted, amended by KM-40; stable by 0012 (0.6.0)                                                                            |
+| [0007](0007-block-model.md)                         | The block model of the block builder                                | Accepted                                                                                                                      |
+| [0008](0008-block-builder.md)                       | The block builder component: lists, focus and renderers             | Accepted                                                                                                                      |
+| [0009](0009-base-blocks.md)                         | The base blocks and their static HTML                               | Accepted                                                                                                                      |
+| [0010](0010-custom-block-types.md)                  | Block types written outside k-meleon                                | Accepted                                                                                                                      |
+| [0011](0011-autocomplete.md)                        | Autocompletion: a plugin on ds-suggestions, its triggers and keys   | Accepted; stable by 0012 (0.6.0)                                                                                              |
+| [0012](0012-stable-plugin-and-autocomplete-apis.md) | The experimental APIs made stable in 0.6.0                          | Accepted, implemented in 0.6.0 by KM-53 and KM-55                                                                             |
 
 ## The decisions of the roadmap
 

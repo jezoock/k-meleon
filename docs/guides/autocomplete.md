@@ -2,7 +2,7 @@
 
 `createAutocomplete()` of `k-meleon/autocomplete` makes an editor plugin that suggests, while the user types a trigger (`@lé`), what to insert in its place: a linked entity (a mention, a page, a tag) or text. The list is `<ds-suggestions>` of dot-stash, next to the caret; the text is an ARIA combobox while it is open; a choice is one undo step. It works on `<km-editor>` and in the text blocks of `<km-block-builder>`. Design: [ADR 0011](../adr/0011-autocomplete.md).
 
-**Experimental in 0.5.0**, as the [plugins](plugins.md) it is built on: the options may change in a minor release.
+It is built on the [editor plugins](plugins.md). From 0.6.0 its API follows the [stability policy](../stability.md).
 
 ```js
 import { createAutocomplete } from 'k-meleon/autocomplete';
@@ -23,7 +23,7 @@ Typing `@lé` shows the people whose name the server gives for `lé`; Enter (or 
 
 ## Ready-made sources
 
-Two providers come with the plugin, for a list in memory and for JSON. Both are exported by `k-meleon/autocomplete`, and are **experimental in 0.5.0**, as the rest.
+Two providers come with the plugin, for a list in memory and for JSON. Both are exported by `k-meleon/autocomplete`.
 
 ### A list in memory: `staticSource()`
 
@@ -168,7 +168,7 @@ In the flow of writing (an action line, Enter twice, the cue), the list opens at
 
 ## In the block builder: `plugins`
 
-`<km-block-builder>.plugins` gives plugins to the editor of every text block: those there, those added later, those in columns and quotes. A property only, experimental as `<km-editor>.plugins`, and the same rules: assign a new array to change them, and the same plugin objects in the same order change nothing.
+`<km-block-builder>.plugins` gives plugins to the editor of every text block: those there, those added later, those in columns and quotes. A property only, as `<km-editor>.plugins`, with the same rules: assign a new array to change them, and the same plugin objects in the same order change nothing.
 
 ```js
 import { characterNames, createAutocomplete, staticSource } from 'k-meleon/autocomplete';
@@ -341,7 +341,7 @@ The list is in the overlay layer of the editor ([The overlay layer](plugins.md#t
 }
 ```
 
-The custom properties are those of `<ds-suggestions>` (`--ds-suggestions-max-height`, `-width`, `-background`, `-color`, `-border-color`, `-radius`, `-shadow`, `-active-background`, `-active-color`, `-description-color`, `-mark-color`, `-mark-background`, `-image-size`).
+The custom properties are those of `<ds-suggestions>` (`--ds-suggestions-max-height`, `-width`, `-background`, `-color`, `-border-color`, `-radius`, `-shadow`, `-active-background`, `-active-color`, `-description-color`, `-mark-color`, `-mark-background`, `-image-size`). They belong to the `<ds-suggestions>` of dot-stash and follow the versions of dot-stash, while the classes `.km-autocomplete` and `.km-autocomplete-query` are k-meleon's ([Stability](../stability.md)).
 
 ## Keys in the block builder
 

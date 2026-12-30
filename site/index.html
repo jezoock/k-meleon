@@ -6,7 +6,7 @@
     <title>k-meleon: an embeddable text editor, built as web components</title>
     <meta
       name="description"
-      content="k-meleon is a text editor you embed in any web application: plain text first, with Markdown, HTML, RTF and screenplay text types, a block builder and autocompletion (experimental)."
+      content="k-meleon is a text editor you embed in any web application: plain text first, with Markdown, HTML, RTF and screenplay text types, a block builder and autocompletion."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
@@ -47,7 +47,7 @@
             <p class="lead">
               k-meleon is a set of custom elements for any web application, mobile or desktop. <code>&lt;km-editor&gt;</code> edits plain text first, and every other kind of text
               is a plugin, a <em>text type</em>: Markdown, basic HTML, RTF and screenplays are built in. <code>&lt;km-block-builder&gt;</code> builds pages of blocks, and
-              autocompletion (experimental) suggests mentions and tags as you type.
+              autocompletion suggests mentions and tags as you type.
             </p>
             <p>
               <span class="status">Early: 0.5.1 follows up the autocompletion from linked data (experimental) and the block builder; install it from its release archive.</span>
@@ -156,22 +156,22 @@
             <h3 id="features-data">Linked data</h3>
             <ul class="grid" aria-labelledby="features-data">
               <li class="card">
-                <h4>Plugins <span class="badge">Experimental</span></h4>
+                <h4>Plugins</h4>
                 <p>Code that watches the text at the caret, decorates it, takes keys and shows an element next to it.</p>
                 <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/plugins.md">Editor plugins</a></p>
               </li>
               <li class="card">
-                <h4>Linked entities <span class="badge">Experimental</span></h4>
+                <h4>Linked entities</h4>
                 <p>A mention or a tag stays linked to its id in Markdown and HTML, and <code>getEntities()</code> lists them.</p>
                 <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/plugins.md#entities">Entities</a></p>
               </li>
               <li class="card">
-                <h4>Autocompletion <span class="badge">Experimental</span></h4>
+                <h4>Autocompletion</h4>
                 <p>Type a trigger such as <code>@</code> and pick from a list in the page or from a JSON endpoint.</p>
                 <p><a href="autocomplete/">Try autocompletion</a></p>
               </li>
               <li class="card">
-                <h4>Character names <span class="badge">Experimental</span></h4>
+                <h4>Character names</h4>
                 <p>In a screenplay, <code>characterNames()</code> suggests the characters the script already has.</p>
                 <p><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/autocomplete.md#character-names-in-a-screenplay">Character names</a></p>
               </li>
@@ -248,7 +248,7 @@
             </li>
             <li class="now">
               <strong>V4: autocompletion</strong>
-              <span class="tag">Available, experimental</span>
+              <span class="tag">Available</span>
             </li>
             <li>
               <strong>Code</strong>
@@ -291,12 +291,12 @@ registerBlockType({
       <section id="autocompletion" aria-labelledby="autocompletion-title">
         <div class="wrap split">
           <div>
-            <h2 id="autocompletion-title">Autocompletion <span class="badge">Experimental</span></h2>
+            <h2 id="autocompletion-title">Autocompletion</h2>
             <p>
               <code>createAutocomplete()</code> makes an editor plugin that suggests, as you type a trigger, a mention, a tag or a page to insert as a linked entity, or plain text.
               It works in <code>&lt;km-editor&gt;</code> and in the text blocks of the block builder.
             </p>
-            <p>Entities need a type that has them, such as Markdown or HTML. The options may change in a minor release.</p>
+            <p>Entities need a type that has them, such as Markdown or HTML.</p>
             <div class="actions">
               <a class="button" href="autocomplete/">Try autocompletion</a>
             </div>
@@ -417,9 +417,11 @@ await editor.exec('select-all');</code></pre>
                 <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/integration.md">Integration guide</a>.</li>
                 <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/custom-text-types.md">Writing a text type</a>, with BBCode and wiki examples.</li>
                 <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/block-types.md">Writing a block type</a>.</li>
-                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/plugins.md">Editor plugins</a> (experimental).</li>
-                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/autocomplete.md">Autocompletion</a> (experimental).</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/plugins.md">Editor plugins</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/autocomplete.md">Autocompletion</a>.</li>
                 <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/guides/localization.md">Localization</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/stability.md">Stability policy</a>.</li>
+                <li><a href="https://github.com/jezoock/k-meleon/blob/main/docs/migration/0.6.md">Migrating from 0.5 to 0.6</a>.</li>
               </ul>
             </div>
             <div>

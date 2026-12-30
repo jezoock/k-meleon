@@ -1,13 +1,14 @@
 # Changelog
 
-All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html): while the version is 0.x, a minor version may break the API.
+All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html); what a minor version may change while the version is 0.x is in the [stability policy](docs/stability.md) (before 0.6.0, any minor version could break the API).
 
 ## [Unreleased]
 
-The plugin, entity and autocompletion APIs as they will be once they leave their experimental status (KM-53, [ADR 0012](docs/adr/0012-stable-plugin-and-autocomplete-apis.md)).
+The plugin, entity and autocompletion APIs leave their experimental status, with the changes made before that, and a stability policy says what a host can rely on (KM-53, KM-55, [ADR 0012](docs/adr/0012-stable-plugin-and-autocomplete-apis.md)). Coming from 0.5: the [migration guide](docs/migration/0.6.md).
 
 ### Changed
 
+- The plugins (`EditorPlugin`, `PluginContext` and their types, the `plugins` properties, `TextType.plugins`), the linked entities (the `entity` atom, `getEntities()`, `readEntities()`), the autocompletion (`k-meleon/autocomplete` and its types) and `percentEncoded` of the syntax are no longer experimental: from 0.6.0 they follow the [stability policy](docs/stability.md). The `comment` block rule (`CommentBlockRule`) and `EmbedContent` stay experimental (KM-55).
 - **Breaking.** The `attrs` of a decoration are attributes of the DOM only: `nodeName`, which wrapped the range in an element of that name, is left out and reported on the console. Migration: style the decoration by its `class`, or show an element with a `widget` decoration.
 - **Breaking.** `DataProvider.connect()` of an autocompletion gets a `ProviderContext`: the reads of the plugin context and `onUpdate()`, with no `apply()`, `exec()`, `setDecorations()`, `setAttributes()`, `mount()` nor `onKey()`. Migration: what edits, decorates or shows something is a plugin of its own, next to the autocompletion.
 - **Breaking (TypeScript).** `Suggestion.data` is `unknown` instead of `JsonValue`, so that it holds typed records, dates and instances of classes. Migration: an `onChoose` that reads it narrows it (`suggestion.data as User`).
@@ -21,6 +22,9 @@ The plugin, entity and autocompletion APIs as they will be once they leave their
 
 ### Documentation
 
+- A [stability policy](docs/stability.md): what is public, what is not, and what a patch, a minor and a major release may change (KM-55).
+- A [migration guide from 0.5 to 0.6](docs/migration/0.6.md) (KM-55).
+- The guides say that the `comment` rule and `EmbedContent` stay experimental, and that the `--ds-suggestions-*` custom properties follow the versions of dot-stash (KM-55).
 - `EditorInput`, the `origin` of an `EditorUpdate`, `EditorUpdate`, `PluginContext` and `SelectionInfo` may gain members in a minor release: the [plugins guide](docs/guides/plugins.md#what-may-grow) says how a plugin and a host write for that.
 - The bounds of `debounce` and `cache` of a trigger, which throw a `TypeError`, are written; `keepTrigger` of a pair says that the closing is kept too.
 - The plugins guide says that a key handler returns `false` for `event.isComposing`, and lists `EditableAttribute`; the guide of text types uses `ENTITY_KIND` in its entity rule.

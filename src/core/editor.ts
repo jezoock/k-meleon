@@ -72,8 +72,7 @@ export interface EditorProperties {
    * its disposer when the editor disconnects, the type changes, the plugins change or the source view opens. A new array of the
    * same plugin objects, in the same order, changes nothing: they keep running. A name is unique among the active plugins: a
    * second plugin with the name of one before it, or one whose data the editor cannot use (a chord that is none), is refused (a
-   * console error). Experimental in 0.5.0.
-   * @experimental
+   * console error).
    */
   plugins: readonly EditorPlugin[];
   /** The validity, as the `validity` of a native control (read-only). */
@@ -199,9 +198,8 @@ export interface EditorMethods {
   /**
    * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text:
    * `{ kind, id, label }`. In the source view, those of the typed source. While the text type loads, it is waited for: the
-   * answer is that of the value read in it, not of the plain text shown meanwhile. Experimental in 0.5.0; `readEntities()`
+   * answer is that of the value read in it, not of the plain text shown meanwhile. `readEntities()`
    * of `k-meleon` reads them from a value without an editor (in Node too).
-   * @experimental
    */
   getEntities(): Promise<Entity[]>;
   /** Replaces the content with a document; nodes that the schema of the type does not allow are dropped (a `kmError`). */

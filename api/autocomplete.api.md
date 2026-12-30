@@ -33,17 +33,14 @@ export { AutocompleteOptions }
 
 export { AutocompleteTrigger }
 
-// @experimental
 export const characterNames: (options?: CharacterNamesOptions) => AutocompleteTrigger;
 
 export { CharacterNamesOptions }
 
-// @experimental
 export const createAutocomplete: CreateAutocomplete;
 
 export { DataProvider }
 
-// @experimental
 export const jsonSource: (options: JsonSourceOptions) => DataProvider;
 
 export { JsonSourceOptions }
@@ -52,7 +49,6 @@ export { ProviderContext }
 
 export { SearchOptions }
 
-// @experimental
 export const staticSource: (items: readonly (StaticSuggestion | string)[], options?: StaticSourceOptions) => DataProvider;
 
 export { StaticSourceOptions }

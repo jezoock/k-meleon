@@ -196,7 +196,6 @@ const headersOf = (given: HeadersInit | undefined): Record<string, string> => {
  * A `DataProvider` over a JSON endpoint (`GET`, the list in the response), or, with `filter`, over a JSON file fetched once
  * and filtered here. Throws a `TypeError` for options it cannot run; a request or a response it refuses is a failure of the
  * provider, which the plugin reports once on the console. An aborted request is no failure.
- * @experimental
  */
 export const jsonSource = (options: JsonSourceOptions): DataProvider => {
   check(options);
