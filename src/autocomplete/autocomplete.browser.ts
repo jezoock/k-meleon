@@ -264,6 +264,23 @@ describe('createAutocomplete: a mention', () => {
   });
 });
 
+describe('createAutocomplete: the data of a suggestion', () => {
+  it('is given back to onChoose as it is, whatever it is: the same object, not a copy (ADR 0012)', async () => {
+    class Account {
+      constructor(readonly since: Date) {}
+    }
+    const data = new Account(new Date());
+    const chosen: unknown[] = [];
+    const editor = await editorOf('');
+    editor.plugins = [mentions(people([{ id: '42', label: 'Léa Martin', data }]), { onChoose: (suggestion: Suggestion) => chosen.push(suggestion.data) })];
+    await userEvent.keyboard('@lé');
+    await eventually(() => expect(isOpen(editor)).toBe(true));
+    await userEvent.keyboard('{Enter}');
+    await eventually(() => expect(chosen).toHaveLength(1));
+    expect(chosen[0]).toBe(data);
+  });
+});
+
 describe('createAutocomplete: accessibility', () => {
   it('makes the text a combobox that points to the list and its active option while it is open, and gives its role back', async () => {
     const editor = await editorOf('', 'label="Message"');

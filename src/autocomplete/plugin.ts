@@ -12,7 +12,19 @@
 // it until the query changes or the trigger is typed again. An entity trigger opens only where the text type takes an entity
 // (`canApply()`): the list of a plain editor would choose nothing.
 
-import type { AutocompleteMatch, AutocompleteOptions, Dispose, EditableAttributes, EditorPlugin, EditorUpdate, KmNode, PluginContext, Rect, Suggestion } from '../core';
+import type {
+  AutocompleteMatch,
+  AutocompleteOptions,
+  Dispose,
+  EditableAttributes,
+  EditorPlugin,
+  EditorUpdate,
+  KmNode,
+  PluginContext,
+  ProviderContext,
+  Rect,
+  Suggestion,
+} from '../core';
 import { autocompleteLabels } from './labels';
 import { Search, type SearchState } from './search';
 import { stillMatching, type SuggestionOption } from './suggestions';
@@ -68,6 +80,34 @@ const dockedTop = (document: Document): number | undefined => {
 };
 
 const sameMatch = (a: Found | undefined, b: Found | undefined): boolean => !!a && !!b && a.trigger === b.trigger && a.from === b.from;
+
+/**
+ * The context a provider gets (`DataProvider.connect()`): an object of the members of `ProviderContext` only, bound to the
+ * plugin's. A narrower type would not be enough: what decorates, takes keys or edits would act in the name of the
+ * autocompletion (take away the underline of its query or the role of its combobox).
+ */
+const providerContext = (context: PluginContext): ProviderContext => ({
+  // Read when asked, as in the context of the plugin.
+  get host() {
+    return context.host;
+  },
+  textType: context.textType,
+  mode: context.mode,
+  get readOnly() {
+    return context.readOnly;
+  },
+  get selection() {
+    return context.selection;
+  },
+  getDocument: () => context.getDocument(),
+  textBefore: max => context.textBefore(max),
+  textBetween: (from, to) => context.textBetween(from, to),
+  is: query => context.is(query),
+  canExec: (command, args) => context.canExec(command, args),
+  canApply: operations => context.canApply(operations),
+  coordsAt: position => context.coordsAt(position),
+  onUpdate: listener => context.onUpdate(listener),
+});
 
 /**
  * The autocompletion of one editor: started by the setup of the plugin, stopped by its disposer, which takes away everything
@@ -149,7 +189,7 @@ class Autocompletion {
     if (typeof trigger.provider.connect !== 'function') return trigger;
     const what = `k-meleon: the connect() of the provider of the autocompletion for ${describeTrigger(trigger)}`;
     try {
-      const provider = trigger.provider.connect(this.context);
+      const provider = trigger.provider.connect(providerContext(this.context));
       if (typeof provider?.search === 'function') return { ...trigger, provider };
       this.reportOnce(`connect-${trigger.index}`, `${what} returned no provider.`);
     } catch (error) {

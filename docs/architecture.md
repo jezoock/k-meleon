@@ -183,7 +183,7 @@ Reading never throws and is linear in the size of the source (a 200 KB Markdown 
 | `plugin.ts`                                            | `EditorPlugin`, `PluginContext`, `Decoration`                                                                                                                 |
 | `registry.ts`                                          | `TextTypeRegistry`, `TextTypeLoader`                                                                                                                          |
 | `editor.ts`                                            | `EditorProperties`, `EditorMethods`, `CommandState`, `ToolbarSpec`, `ConversionReport`, event details, `EditorEventMap`                                       |
-| `autocomplete.ts`                                      | `DataProvider`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                                                                                     |
+| `autocomplete.ts`                                      | `DataProvider`, `ProviderContext`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                                                                  |
 
 They are types only (but `VERSION` and `CORE_COMMAND_IDS`), so they add nothing to the bundle. `test/fixtures/text-types/` holds the proof that they can express the planned types, as data; `src/core/contracts.spec.ts` checks it.
 
@@ -195,5 +195,7 @@ They are types only (but `VERSION` and `CORE_COMMAND_IDS`), so they add nothing 
 - `elements.api.md`: the elements, from the `docs-json` output of Stencil: tags, properties with their attributes and defaults, methods, events, slots, parts and CSS custom properties (those declared to Stencil with `@slot`, `@part` and `@prop`).
 
 A report keeps the tags `@experimental`, `@deprecated`, `@internal`, `@alpha`, `@beta` and `@readonly`, and no other part of the doc comments. `ae-forgotten-export` marks a type that a signature refers to and that the entry point does not export. The global augmentations Stencil declares (`HTMLElementTagNameMap`, the `HTMLKm…Element` types, the JSX of `@stencil/core`) are not listed: they follow from `elements.api.md`.
+
+The declarations of `k-meleon/autocomplete` are written by hand (`scripts/declarations/autocomplete.d.ts`): `npm run typecheck` checks that each export of its code has the type declared there (`src/autocomplete/declarations.spec.ts`), so that the report shows the code as it is. Its second pass (`tsconfig.strict.json`) compiles that check, and the type tests of the plugin and autocompletion APIs, under `strict`.
 
 Run `npm run api` after a change that may change the API, and commit `api/` with it. CI runs `npm run check:api` after its build and fails when a report differs from the build or is missing, or when a report is left of an entry point that is gone. `check:api` does not build: run it after `npm run build`. **A pull request that changes a report changes the public API: its CHANGELOG entry must say how.**

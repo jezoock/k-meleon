@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import type { AutocompleteTrigger, EditorPlugin, PluginContext } from '../core';
+import type { AutocompleteTrigger, DataProvider, EditorPlugin, PluginContext, ProviderContext } from '../core';
 import { mount, nextFrame } from '../../test/helpers/browser';
 import { characterNames, createAutocomplete, jsonSource } from './index';
 
@@ -90,6 +90,48 @@ describe('a provider that connects to each editor', () => {
     await first.setFocus({ at: 'end' });
     await userEvent.keyboard(' @');
     await shows(first, 'Lea');
+  });
+});
+
+describe('the context a provider connects to', () => {
+  it('holds the reads of the editor only, which follow it, and its updates (ADR 0012)', async () => {
+    let given: ProviderContext | undefined;
+    const heard: string[] = [];
+    const provider: DataProvider = {
+      search: () => [],
+      connect(context) {
+        given = context;
+        context.onUpdate(() => heard.push(context.textBefore()));
+        return { search: () => [] };
+      },
+    };
+    const editor = await editorOf('markdown', 'Hi', [createAutocomplete({ triggers: [{ trigger: '@', insert: 'text', provider }] })]);
+    const context = given as ProviderContext;
+    expect(Object.keys(context).sort()).toEqual(
+      ['canApply', 'canExec', 'coordsAt', 'getDocument', 'host', 'is', 'mode', 'onUpdate', 'readOnly', 'selection', 'textBefore', 'textBetween', 'textType'].sort(),
+    );
+    // Nothing that acts in the name of the autocompletion, whatever the types say.
+    for (const name of ['setDecorations', 'setAttributes', 'mount', 'onKey', 'apply', 'exec']) expect(name in context, name).toBe(false);
+    // Bound to the editor as it is when asked, not as it was at the setup.
+    await userEvent.keyboard(' you');
+    await vi.waitFor(() => expect(heard.at(-1)).toBe('Hi you'));
+    expect(context.host).toBe(editor);
+    expect([context.textType, context.mode]).toEqual(['markdown', 'rich']);
+    expect(context.selection.head).toBe(7);
+    expect(context.textBetween(1, 3)).toBe('Hi');
+    expect(context.getDocument().type).toBe('doc');
+    expect(context.canExec('undo')).toBe(true);
+    expect(context.canApply([{ op: 'insertText', text: 'x' }])).toBe(true);
+    expect(context.coordsAt(1).bottom).toBeGreaterThan(0);
+    expect(context.readOnly).toBe(false);
+    editor.readonly = true;
+    await vi.waitFor(() => expect(context.readOnly).toBe(true));
+    // Its listeners go with the plugin.
+    editor.readonly = false;
+    editor.plugins = [];
+    const count = heard.length;
+    await editor.setValue('Bye');
+    expect(heard).toHaveLength(count);
   });
 });
 

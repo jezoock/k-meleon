@@ -154,6 +154,41 @@ describe('the textblock the changes of a transaction are in (CHANGED_TEXTBLOCK)'
   });
 });
 
+describe('an asynchronous setup', () => {
+  it('may answer with any thenable, which gives the disposer the stop runs', async () => {
+    const editor = runtimeOf('a');
+    const disposed = vi.fn();
+    // No native promise: the least `PromiseLike` there is.
+    const thenable = { then: (resolve: (dispose: () => void) => unknown) => void resolve(disposed) } as unknown as PromiseLike<() => void>;
+    editor.runtime.start([{ plugin: { name: 'a', setup: () => thenable }, host: true }]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(disposed).not.toHaveBeenCalled();
+    editor.runtime.stop();
+    expect(disposed).toHaveBeenCalledOnce();
+  });
+
+  it('is a rejection when the then() of its thenable throws: the plugin stops, and the others run', async () => {
+    const errors = quiet();
+    const editor = runtimeOf('a');
+    const thenable = {
+      then: () => {
+        throw new Error('no');
+      },
+    } as unknown as PromiseLike<void>;
+    let context: Parameters<NonNullable<EditorPlugin['setup']>>[0] | undefined;
+    editor.runtime.start([
+      { plugin: { name: 'broken', setup: own => ((context = own).setDecorations([{ kind: 'inline', from: 1, to: 2 }]), thenable) }, host: true },
+      { plugin: { name: 'other' }, host: true },
+    ]);
+    await vi.waitFor(() => expect(editor.decorations()).toEqual([]));
+    expect(errors.mock.calls.map(call => String(call[0]))).toEqual(['k-meleon: the plugin "broken" failed in its setup.']);
+    context?.setDecorations([{ kind: 'inline', from: 1, to: 2 }]);
+    expect(editor.decorations()).toEqual([]);
+    expect(editor.runtime.running).toBe(true);
+  });
+});
+
 describe('the decorations of the plugins', () => {
   it('follow the edits until a plugin replaces them, each plugin its own, and go when the plugins stop', () => {
     const editor = runtimeOf('one two');

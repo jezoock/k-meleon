@@ -11,6 +11,7 @@ import { CharacterNamesOptions } from 'k-meleon';
 import type { CreateAutocomplete } from 'k-meleon';
 import { DataProvider } from 'k-meleon';
 import { JsonSourceOptions } from 'k-meleon';
+import { ProviderContext } from 'k-meleon';
 import { SearchOptions } from 'k-meleon';
 import { StaticSourceOptions } from 'k-meleon';
 import { StaticSuggestion } from 'k-meleon';
@@ -46,6 +47,8 @@ export { DataProvider }
 export const jsonSource: (options: JsonSourceOptions) => DataProvider;
 
 export { JsonSourceOptions }
+
+export { ProviderContext }
 
 export { SearchOptions }
 

@@ -228,7 +228,7 @@ export namespace Components {
         // @readonly
         "pendingUploads": number;
         // @experimental
-        "plugins": EditorPlugin[];
+        "plugins": readonly EditorPlugin[];
         "readonly": boolean;
         "redo": () => Promise<boolean>;
         "reportValidity": () => Promise<boolean>;
@@ -264,7 +264,7 @@ export namespace Components {
         "name": string;
         "placeholder": string;
         // @experimental
-        "plugins": EditorPlugin[];
+        "plugins": readonly EditorPlugin[];
         "print": (options?: PrintOptions) => Promise<boolean>;
         "printLayout": (options?: PrintOptions) => Promise<PrintPreview | null>;
         "readonly": boolean;
@@ -354,7 +354,7 @@ export const createTextTypeRegistry: (builtIns?: readonly TextType[]) => TextTyp
 
 // @experimental
 export interface DataProvider {
-    connect?(context: PluginContext): DataProvider;
+    connect?(context: ProviderContext): DataProvider;
     search(query: string, options: SearchOptions): readonly Suggestion[] | PromiseLike<readonly Suggestion[]>;
 }
 
@@ -546,6 +546,8 @@ export interface EditorMethods {
     exec(command: CommandId, args?: CommandArgs): Promise<boolean>;
     getCommandStates(commands: readonly CommandId[]): Promise<Record<CommandId, CommandState>>;
     getDocument(): Promise<KmDocument>;
+    // @experimental
+    getEntities(): Promise<Entity[]>;
     getSelectedValue(): Promise<SelectedValue>;
     getToolbar(): Promise<ToolbarSpec>;
     getValue(): Promise<string>;
@@ -571,7 +573,7 @@ export interface EditorPlugin {
     inputRules?: readonly InputRule[];
     keymap?: KeyBindings;
     name: string;
-    setup?(context: PluginContext): Dispose | void;
+    setup?(context: PluginContext): Dispose | void | PromiseLike<Dispose | void>;
 }
 
 export interface EditorProperties {
@@ -581,6 +583,8 @@ export interface EditorProperties {
     mode: EditorMode;
     name?: string;
     placeholder?: string;
+    // @experimental
+    plugins: readonly EditorPlugin[];
     readonly: boolean;
     required: boolean;
     toolbar: boolean;
@@ -734,7 +738,7 @@ export namespace JSX {
         // @readonly
         "pendingUploads"?: number;
         // @experimental
-        "plugins"?: EditorPlugin[];
+        "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;
         "upload"?: BlockUpload;
@@ -779,7 +783,7 @@ export namespace JSX {
         "onKmTypeChange"?: (event: KmEditorCustomEvent<TypeChangeDetail>) => void;
         "placeholder"?: string;
         // @experimental
-        "plugins"?: EditorPlugin[];
+        "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;
         "toolbar"?: boolean;
@@ -1026,6 +1030,9 @@ export interface PromptFieldDetail {
 export type PromptFieldKind = 'url' | 'text';
 
 // @experimental
+export type ProviderContext = Pick<PluginContext, 'host' | 'textType' | 'mode' | 'readOnly' | 'selection' | 'getDocument' | 'textBefore' | 'textBetween' | 'is' | 'canExec' | 'canApply' | 'coordsAt' | 'onUpdate'>;
+
+// @experimental
 export const readEntities: (type: TextType, value: string, options?: {
     resolveType?: (name: string) => TextType | undefined;
 }) => Entity[];
@@ -1182,7 +1189,7 @@ export interface StaticSuggestion extends Suggestion {
 
 // @experimental
 export interface Suggestion {
-    data?: JsonValue;
+    data?: unknown;
     description?: string;
     disabled?: boolean;
     highlight?: readonly (readonly [number, number])[];

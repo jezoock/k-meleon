@@ -277,7 +277,7 @@ The text and placeholder of the editor have a contrast of at least 4.5:1 with th
 | `npm run test:browser`              | Browser tests (Vitest via Playwright; Chromium unless `KM_BROWSERS` says more; run `npm run build` first)                          |
 | `npm run lint` / `npm run lint:fix` | ESLint                                                                                                                             |
 | `npm run lint:css`                  | Stylelint on `src/**/*.scss` and `scss/**/*.scss`                                                                                  |
-| `npm run typecheck`                 | TypeScript, sources and tests                                                                                                      |
+| `npm run typecheck`                 | TypeScript, sources and tests; the type tests of the plugin and autocompletion APIs under `strict` too                             |
 | `npm run format` / `format:check`   | Prettier, write or check                                                                                                           |
 
 ## Project structure

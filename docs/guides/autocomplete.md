@@ -141,7 +141,9 @@ A provider is an object with `search()` (the contract above, [Providers](#provid
 - **Caching.** The answers of an asynchronous provider are cached by query in each editor (`cache`, per trigger): with `cache: false` for results that must be fresh. A provider answering synchronously is not cached, and is asked at each keystroke: keep it fast.
 - **Limit.** Give at most `limit` suggestions.
 
-A provider that reads the editor it suggests in (the other words of the document, the attributes of its block) has `connect(context)`: it is called once per editor, before any search, with the [plugin context](plugins.md), and what it returns is searched in that editor. `context.getDocument()` builds the whole document: read it when a list opens, keep what you need, and drop it when `context.onUpdate()` says the document changed elsewhere.
+A provider that reads the editor it suggests in (the other words of the document, the attributes of its block) has `connect(context)`: it is called once per editor, before any search, with a `ProviderContext`, and what it returns is searched in that editor. `context.getDocument()` builds the whole document: read it when a list opens, keep what you need, and drop it when `context.onUpdate()` says the document changed elsewhere.
+
+A `ProviderContext` (a type of `k-meleon` and of `k-meleon/autocomplete`) holds the reads of the [plugin context](plugins.md#the-context) and its updates: `host`, `textType`, `mode`, `readOnly`, `selection`, `getDocument()`, `textBefore()`, `textBetween()`, `is()`, `canExec()`, `canApply()`, `coordsAt()` and `onUpdate()`. It has no `apply()`, `exec()`, `setDecorations()`, `setAttributes()`, `mount()` nor `onKey()`: they would act in the name of the autocompletion. What edits, decorates or shows something is a plugin of its own, next to it.
 
 ## Character names in a screenplay
 
@@ -239,24 +241,24 @@ A trigger is one of four kinds, by the field it has:
 
 The options of a trigger:
 
-| Option        | Default                           | What it does                                                                                                                                                            |
-| ------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider`    | (required)                        | Where the suggestions come from (below).                                                                                                                                |
-| `insert`      | `'entity'`                        | What a choice inserts: an `entity` of `kind`; `'text'`, its label; or a function `(suggestion, match) => string \| KmNode[] \| null` (`null`: nothing, the text stays). |
-| `kind`        | (required for entities)           | The `kind` of the entities: a lowercase letter, then up to 31 lowercase letters, digits and `-` (`user`, `page`).                                                       |
-| `keepTrigger` | `true` for a prefix, else `false` | Whether what is inserted starts with the trigger (`@Léa`), and, for a pair, ends with its closing (`[[Projet]]`).                                                       |
-| `space`       | `true`, but for a block           | Whether a space follows the choice when it ends with text or an entity (not a block an `insert()` gives), unless a space or a punctuation mark follows already.         |
-| `in`          | every textblock but code          | The textblock types where it opens (`['paragraph', 'listItem']`). Never in a code block, inline code or the source view. Not for a block.                               |
-| `minLength`   | `0` (`1` for a block)             | The shortest query that opens the list: `0` shows it at `@` alone.                                                                                                      |
-| `maxLength`   | `50` (at most `200`)              | The longest query; a longer one closes the list. The text read before the caret is bounded by it, so a keystroke costs the same in a long paragraph.                    |
-| `spaces`      | `false` for a prefix, else `true` | Whether the query may hold single spaces (`@Léa Dupont`). Two in a row, or one first, close the list.                                                                   |
-| `limit`       | `8` (at most `50`)                | The most suggestions shown; passed to the provider.                                                                                                                     |
-| `debounce`    | `150` ms                          | The pause before an asynchronous provider is asked again while the user types. The first query of a list is asked at once, and a synchronous provider always is.        |
-| `cache`       | `{ size: 50, ttl: 300000 }`       | The answers of an asynchronous provider kept, by query, in each editor: the least recently used goes past `size`, each for `ttl` ms. `false`: none.                     |
-| `tabChooses`  | `true`                            | Whether Tab chooses too, as Enter. With `false`, Tab leaves the editor as usual.                                                                                        |
-| `showEmpty`   | `false`                           | Whether a query without suggestions says "No suggestions" (else nothing shows).                                                                                         |
-| `label`       | the `autocompleteList` label      | The accessible name of the list ("People").                                                                                                                             |
-| `onChoose`    | none                              | Called with `(suggestion, match)` once a choice is inserted: to read its `data`, to notify.                                                                             |
+| Option        | Default                           | What it does                                                                                                                                                                                               |
+| ------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`    | (required)                        | Where the suggestions come from (below).                                                                                                                                                                   |
+| `insert`      | `'entity'`                        | What a choice inserts: an `entity` of `kind`; `'text'`, its label; or a function `(suggestion, match) => string \| KmNode[] \| null` (`null`: nothing, the text stays).                                    |
+| `kind`        | (required for entities)           | The `kind` of the entities: a lowercase letter, then up to 31 lowercase letters, digits and `-` (`user`, `page`).                                                                                          |
+| `keepTrigger` | `true` for a prefix, else `false` | Whether what is inserted starts with the trigger (`@Léa`), and, for a pair, ends with its closing (`[[Projet]]`).                                                                                          |
+| `space`       | `true`, but for a block           | Whether a space follows the choice when it ends with text or an entity (not a block an `insert()` gives), unless a space or a punctuation mark follows already.                                            |
+| `in`          | every textblock but code          | The textblock types where it opens (`['paragraph', 'listItem']`). Never in a code block, inline code or the source view. Not for a block.                                                                  |
+| `minLength`   | `0` (`1` for a block)             | The shortest query that opens the list: `0` shows it at `@` alone.                                                                                                                                         |
+| `maxLength`   | `50` (at most `200`)              | The longest query; a longer one closes the list. The text read before the caret is bounded by it, so a keystroke costs the same in a long paragraph.                                                       |
+| `spaces`      | `false` for a prefix, else `true` | Whether the query may hold single spaces (`@Léa Dupont`). Two in a row, or one first, close the list.                                                                                                      |
+| `limit`       | `8` (at most `50`)                | The most suggestions shown; passed to the provider.                                                                                                                                                        |
+| `debounce`    | `150` ms (at most `5000`)         | The pause before an asynchronous provider is asked again while the user types. The first query of a list is asked at once, and a synchronous provider always is.                                           |
+| `cache`       | `{ size: 50, ttl: 300000 }`       | The answers of an asynchronous provider kept, by query, in each editor: at most `size` (up to `500`), the least recently used going first, each for `ttl` ms (`1` to `86400000`, 24 hours). `false`: none. |
+| `tabChooses`  | `true`                            | Whether Tab chooses too, as Enter. With `false`, Tab leaves the editor as usual.                                                                                                                           |
+| `showEmpty`   | `false`                           | Whether a query without suggestions says "No suggestions" (else nothing shows).                                                                                                                            |
+| `label`       | the `autocompleteList` label      | The accessible name of the list ("People").                                                                                                                                                                |
+| `onChoose`    | none                              | Called with `(suggestion, match)` once a choice is inserted: to read its `data`, to notify.                                                                                                                |
 
 A pattern is matched against at most `2 × maxLength` characters before the caret, and anchored at the caret: write it so that it runs in linear time (no nested quantifiers), as it runs at each keystroke. A match that starts at the very start of what was read is not taken unless the textblock starts there. The whole match is replaced by the choice: use a lookbehind for what must precede it without being replaced (`/(?<!\S):(?<query>\w+)$/`).
 
@@ -265,7 +267,7 @@ A pattern is matched against at most `2 × maxLength` characters before the care
 ```ts
 interface DataProvider {
   search(query: string, options: { signal: AbortSignal; limit: number }): readonly Suggestion[] | PromiseLike<readonly Suggestion[]>;
-  connect?(context: PluginContext): DataProvider; // for a provider that reads its editor (below)
+  connect?(context: ProviderContext): DataProvider; // for a provider that reads its editor (below)
 }
 
 interface Suggestion {
@@ -276,7 +278,7 @@ interface Suggestion {
   icon?: string; // a ds-icon type, without an image
   disabled?: boolean; // shown, never chosen
   highlight?: [number, number][]; // the parts of label to mark; default: where it holds the query, case and accents aside
-  data?: JsonValue; // given back to onChoose
+  data?: unknown; // given back to onChoose as it is: never read, copied nor serialized
 }
 ```
 

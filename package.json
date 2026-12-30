@@ -110,7 +110,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:css": "stylelint \"src/**/*.scss\" \"scss/**/*.scss\"",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.strict.json",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,mts,scss,json,html,yml,yaml,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,mts,scss,json,html,yml,yaml,md}\""
   },

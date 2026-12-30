@@ -30,6 +30,10 @@ export interface Rect {
  * search match, an autocompletion query), classes on a block, or an element at a position (a widget). A block decoration
  * goes on the innermost block around `at` (between blocks, in the document, a list or a quote, the one after it). A decoration out of the document, or an inline
  * one that is empty, is left out.
+ *
+ * `attrs` are attributes of the DOM: `class` (the one of `attrs` and the one beside it) is added to the classes of the element,
+ * and the other keys are set as attributes. `nodeName` is none: it is left out and reported on the console, so that a
+ * decoration never wraps what it covers in an element of its own.
  * @experimental
  */
 export type Decoration =
@@ -38,7 +42,8 @@ export type Decoration =
   | { kind: 'widget'; at: Position; render: () => HTMLElement; side?: -1 | 1 };
 
 /**
- * What changed in an update of the editor.
+ * What changed in an update of the editor. The editor gives it: it may gain members in a minor release, and so may the values
+ * of `origin`, so that a plugin takes one it does not know as something else, with no exhaustive `switch`.
  * @experimental
  */
 export interface EditorUpdate {
@@ -53,7 +58,11 @@ export interface EditorUpdate {
   input?: EditorInput;
 }
 
-/** What made a change of the user (`EditorUpdate.input`). @experimental */
+/**
+ * What made a change of the user (`EditorUpdate.input`). It may gain members in a minor release: a plugin takes one it does not
+ * know as something else, with no exhaustive `switch`.
+ * @experimental
+ */
 export type EditorInput = 'paste' | 'drop' | 'cut' | 'history' | 'composition';
 
 /**
@@ -74,6 +83,8 @@ export type EditableAttributes = Partial<Record<EditableAttribute, string | null
 /**
  * The editor, for an active plugin. Its edits (`apply()`, `exec()`) are the user's: undoable, heard by `kmValueChange`, and in
  * the history of the block builder. Once the plugin stopped, they do nothing and return `false`.
+ *
+ * The editor implements it: it may gain members in a minor release, so that a host implements it in its tests only.
  * @experimental
  */
 export interface PluginContext extends EditorContext {
@@ -131,8 +142,9 @@ export interface EditorPlugin {
   /**
    * Runs when the plugin becomes active in an editor: the rich view shows (the editor connects, leaves the source view), its
    * text type changes to one that has it, or the host sets plugins that have it. The function it returns runs when it stops
-   * being active. A setup that throws (or, from JavaScript, an `async` one that rejects) is reported on the console and stopped;
-   * the other plugins go on.
+   * being active. A setup that throws (or an `async` one that rejects) is reported on the console and stopped;
+   * the other plugins go on. An `async` setup gives its disposer later: it runs when the plugin stops, or at once if it has
+   * stopped meanwhile.
    */
-  setup?(context: PluginContext): Dispose | void;
+  setup?(context: PluginContext): Dispose | void | PromiseLike<Dispose | void>;
 }

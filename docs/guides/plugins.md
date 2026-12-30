@@ -2,7 +2,7 @@
 
 A plugin adds to `<km-editor>` what a text type cannot say as data: code that watches the text at the caret, decorates it, takes keys and shows an element next to the caret. Autocompletion (V4: mentions, tags) is the first use: `createAutocomplete()` of `k-meleon/autocomplete` is a plugin, written on this contract only ([Autocompletion](autocomplete.md)). A plugin never sees the editing engine: it works through a `PluginContext` ([ADR 0006](../adr/0006-plugins-and-entities.md)).
 
-**Experimental in 0.5.0.** `EditorPlugin`, `PluginContext`, `Decoration`, `EditorUpdate`, `EditorInput`, `EditableAttributes`, `Rect` and `Dispose` (types of `k-meleon`) may change in a minor release while V4 is built. Pin the minor version if you write one.
+**Experimental in 0.5.0.** `EditorPlugin`, `PluginContext`, `Decoration`, `EditorUpdate`, `EditorInput`, `EditableAttribute`, `EditableAttributes`, `Rect` and `Dispose` (types of `k-meleon`) may change in a minor release while V4 is built. Pin the minor version if you write one.
 
 ## Attaching plugins
 
@@ -13,7 +13,7 @@ const editor = document.querySelector('km-editor');
 editor.plugins = [mentions];
 ```
 
-- `plugins` is a property only (no attribute). Other plugin objects (added, removed, replaced or in another order) stop the plugins running and start those given. The same plugin objects in the same order change nothing, in a new array or the same one: they keep running, so a host that builds a new array at each render (or hands one list to many editors) does not restart them. Changes made inside an array are not seen: assign one.
+- `plugins` is a property only (no attribute). Other plugin objects (added, removed, replaced or in another order) stop the plugins running and start those given. The same plugin objects in the same order change nothing, in a new array or the same one: they keep running, so a host that builds a new array at each render (or hands one list to many editors) does not restart them. Changes made inside an array are not seen: assign one. The property is a `readonly EditorPlugin[]`, so that a list that is read-only already (`textType.plugins`) is assigned as it is, and TypeScript refuses a `push()` into the list it gives back.
 - A text type can bring plugins too (`TextType.plugins`, see [Writing a text type](custom-text-types.md)). The host's come first, then the type's. A plugin is refused and reported on the console (`k-meleon: the plugin "…" was refused: …`), and none of it applies, when it has no `name`, has the name of one before it, or holds data the editor cannot use: a chord that is none (`Ctlr-x`), a binding that names no command, an input rule without `match` or whose pattern does not compile, a command without `run`, a `setup` that is not a function. The other plugins run, and those that were running keep running.
 - Plugins run in the rich view only: not in the source view, and not while the editor is out of the page.
 - `<km-block-builder>.plugins` gives plugins to the editor of every text block, under the same rules, before those of the block's text type ([In the block builder](autocomplete.md#in-the-block-builder-plugins)). A plugin's `setup()` runs once per editor, and a refused plugin is reported once, not once a block. The edits of plugins go into the builder's history. The builder gives each key to the `onKey()` handlers of that editor before its own (Enter and Backspace at the ends of a block, Escape, the arrows across blocks, its "/" menu): a handler that takes Enter or Escape for an open list keeps the block whole and the caret in it. While a plugin's list is open (`aria-expanded="true"` set with `setAttributes()`), the builder opens no "/" menu, and closes the one that was open. **A handler takes a key only while the plugin shows something that the key is for**, and returns `false` otherwise: a plugin that takes Enter with nothing open stops the split of a block (and Backspace the join, Escape the way out of the editor, the arrows the way to the next block).
@@ -46,7 +46,7 @@ What a setup registers through its context (listeners, key handlers, decorations
 - the text type changes (a type plugin stops for good if the new type does not have it);
 - `plugins` is given other plugins.
 
-A setup may be `async` (from JavaScript; the TypeScript type wants a disposer or nothing): a promise that rejects is reported and stops the plugin, and the disposer it resolves with runs when the plugin stops, or at once if it stopped meanwhile. A setup or a disposer that sets `plugins` is followed once the setups (or disposers) running are done, never in the middle of them.
+A setup may be `async`, or return any thenable (`Dispose | void | PromiseLike<Dispose | void>`): a promise that rejects is reported and stops the plugin, and the disposer it resolves with runs when the plugin stops, or at once if it stopped meanwhile. A setup or a disposer that sets `plugins` is followed once the setups (or disposers) running are done, never in the middle of them.
 
 A context belongs to one activation: once the plugin stopped, its `apply()` and `exec()` do nothing and return `false`, `setDecorations()` and `mount()` do nothing. Do not keep it past the disposer.
 
@@ -66,6 +66,8 @@ A context belongs to one activation: once the plugin stopped, its `apply()` and 
 
 Each returns a `Dispose` (but `setDecorations()`, `coordsAt()`, `setAttributes()` and `canApply()`), to remove what it added earlier than the stop.
 
+**The attributes of a decoration** (`attrs` of an `inline` or `block` one) are attributes of the DOM: `class` is added to the classes of the element (with the decoration's own `class`), and the other keys are set as attributes. `nodeName` is no attribute: it is left out and reported on the console, once for a call, so that a decoration never wraps what it covers in another element.
+
 **Edits.** `apply(operations)` and `exec(command)` are the user's edits: one undo step, `kmInput` and `kmChange`, an update with origin `'user'`, and, in a block builder, an entry of its history. They run in a read-only editor too, as commands from code do: check `context.readOnly` before opening a list or editing.
 
 **What made an edit.** `input` is `'paste'`, `'drop'`, `'cut'`, `'history'` (undo, redo) or `'composition'` (an input method, a dead key), where the editor knows it; it is left out for typing, deleting, a command and an edit of a plugin. A plugin that reacts to typing only (an autocompletion) tells it from the rest by it and by the text before the caret: a forward Delete leaves that text as it was.
@@ -74,6 +76,13 @@ Each returns a `Dispose` (but `setDecorations()`, `coordsAt()`, `setAttributes()
 
 **The attributes of the editable element.** A list of suggestions keeps the focus in the text, which points to it: the [editable combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) pattern. `setAttributes()` sets those attributes, and only those: `role` (`combobox` only, which replaces `textbox` and takes `aria-multiline` away while it is set), `aria-expanded` (`true`, `false`), `aria-autocomplete` (`list`, `inline`, `both`, `none`), `aria-haspopup` (`listbox`, `menu`, `dialog`, `grid`, `tree`, `true`, `false`), and `aria-controls`, `aria-activedescendant` and `aria-describedby`, ids. Another name or value is left out and reported. A value of `null` removes the plugin's attribute; `{}` removes them all, as the plugin stopping does, and the editor's own come back. Where two plugins set one attribute, the first wins (the host's first).
 
+## What may grow
+
+The editor gives some shapes to a plugin and implements others. They may gain members in a minor release, so write for that:
+
+- **A plugin** treats an input or an origin it does not know as something else: `EditorInput` and the `origin` of an `EditorUpdate` may gain values, so no `switch` over them is exhaustive (give it a `default`).
+- **A host** implements `PluginContext`, `EditorUpdate` and `SelectionInfo` (and the `ProviderContext` of an [autocompletion](autocomplete.md#providers)) in its tests only: the editor implements them, and a new member breaks a mock, not an application.
+
 ## Keys
 
 The order, for a key the editor gets:
@@ -81,6 +90,8 @@ The order, for a key the editor gets:
 1. The `onKey()` handlers, of the host's plugins first, then the type's; within a plugin, the latest added first. The first that returns `true` takes the key; one that throws is reported and passed.
 2. The key bindings (`keymap`) of the plugins (host, then type), then of the text type, then of the core.
 3. The browser.
+
+A browser may send a key to the handlers right after a composition (an input method, Safari): a handler returns `false` for `event.isComposing`, as the autocompletion does.
 
 Key handlers do not run while the editor is `readonly` or `disabled`. A suggestion list takes a key only while it shows something and returns `false` otherwise, so that Enter and the arrows work as usual then. In a block of `<km-block-builder>`, the builder asks the handlers first (above).
 

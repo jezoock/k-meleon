@@ -1,0 +1,8 @@
+// The type tests of the public APIs under `strict`, as most applications compile (`npm run typecheck`, after tsconfig.json).
+// `k-meleon` is the core here: the main entry also exports the types of the components, whose sources are not strict.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "strict": true, "paths": { "k-meleon": ["./src/core/index.ts"] } },
+  "files": ["src/core/stable-apis.spec.ts", "src/autocomplete/declarations.spec.ts"],
+  "include": []
+}

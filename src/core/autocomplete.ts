@@ -4,7 +4,7 @@
 // the code is in src/autocomplete/, an entry point of its own, so that an application without autocompletion does not load it.
 // Experimental in 0.5.0.
 
-import type { JsonValue, KmNode, Position } from './document';
+import type { KmNode, Position } from './document';
 import type { EditorPlugin, PluginContext } from './plugin';
 import type { IconName } from './text-type';
 
@@ -28,8 +28,11 @@ export interface Suggestion {
   disabled?: boolean;
   /** The parts of `label` to mark, as `[start, end]` pairs of `slice()`; default: where the label holds the query (accents aside). */
   highlight?: readonly (readonly [number, number])[];
-  /** Data of the host application, given back when the suggestion is chosen (`onChoose`). */
-  data?: JsonValue;
+  /**
+   * Data of the host application, given back when the suggestion is chosen (`onChoose`). The plugin neither reads, copies nor
+   * serializes it: it is whatever the host put there, for the host to narrow.
+   */
+  data?: unknown;
 }
 
 /**
@@ -44,6 +47,19 @@ export interface SearchOptions {
 }
 
 /**
+ * The editor, for a provider that reads it (`DataProvider.connect()`): the reads of a `PluginContext`, and its updates. What
+ * edits, decorates, takes keys or shows something is left out, as it would act in the name of the autocompletion: that is a
+ * plugin of its own, next to it. An allow-list, so that a member added to `PluginContext` is not given to providers until it is
+ * chosen for them. The editor implements it: it may gain members in a minor release, so that a host implements it in its tests
+ * only.
+ * @experimental
+ */
+export type ProviderContext = Pick<
+  PluginContext,
+  'host' | 'textType' | 'mode' | 'readOnly' | 'selection' | 'getDocument' | 'textBefore' | 'textBetween' | 'is' | 'canExec' | 'canApply' | 'coordsAt' | 'onUpdate'
+>;
+
+/**
  * Where suggestions come from: a list (synchronous, answered at once) or a server (a promise, asked once the user pauses).
  * An error, a rejection or something that is not a list empties the list, and is reported on the console; the editor goes on.
  * @experimental
@@ -56,7 +72,7 @@ export interface DataProvider {
    * what it keeps is of one editor, also where several editors share one plugin. Its listeners (`context.onUpdate()`) are
    * called before the plugin asks it, and are removed with the plugin.
    */
-  connect?(context: PluginContext): DataProvider;
+  connect?(context: ProviderContext): DataProvider;
 }
 
 /**
@@ -167,7 +183,10 @@ export interface AutocompleteTrigger {
   insert?: AutocompleteInsert;
   /** The `kind` of the inserted entities (`user`, `tag`): a lowercase letter, then up to 31 lowercase letters, digits and `-`. Required for entities. */
   kind?: string;
-  /** Whether the label of an inserted entity, or the text inserted, starts with the trigger (`@Léa`). Default: `true` for a prefix only. */
+  /**
+   * Whether the label of an inserted entity, or the text inserted, starts with the trigger (`@Léa`), and, for a pair, ends with
+   * its closing (`[[Projet]]`). Default: `true` for a prefix only.
+   */
   keepTrigger?: boolean;
   /** Whether a space follows what a choice inserts, unless the text after it starts with a space or a punctuation mark. Default: `true`, but for `block`. */
   space?: boolean;
@@ -181,9 +200,12 @@ export interface AutocompleteTrigger {
   spaces?: boolean;
   /** The most suggestions shown, 1 to 50. Default `8`. */
   limit?: number;
-  /** The pause, in ms, before an asynchronous provider is asked again while the user types. Default `150`; a synchronous provider answers at once. */
+  /** The pause, in ms, before an asynchronous provider is asked again while the user types, at most 5,000. Default `150`; a synchronous provider answers at once. */
   debounce?: number;
-  /** The answers of an asynchronous provider kept, by query: `size` entries (the least recently used goes first), each `ttl` ms. Default `{ size: 50, ttl: 300000 }`; `false`: none. */
+  /**
+   * The answers of an asynchronous provider kept, by query: `size` entries (at most 500; the least recently used goes first),
+   * each `ttl` ms (1 to 86,400,000: 24 hours). Default `{ size: 50, ttl: 300000 }`; `false`: none.
+   */
   cache?: false | { size?: number; ttl?: number };
   /** Whether Tab chooses too, as Enter. Default `true`. */
   tabChooses?: boolean;

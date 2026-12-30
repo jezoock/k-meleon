@@ -16,6 +16,7 @@ export type {
   CharacterNamesOptions,
   DataProvider,
   JsonSourceOptions,
+  ProviderContext,
   SearchOptions,
   StaticSourceOptions,
   StaticSuggestion,

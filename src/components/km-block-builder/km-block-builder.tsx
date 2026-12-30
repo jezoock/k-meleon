@@ -241,7 +241,7 @@ export class KmBlockBuilder {
    * nothing. One plugin object serves every block: what it keeps of an editor belongs in its `setup()`. Experimental in 0.5.0.
    * @experimental
    */
-  @Prop() plugins: EditorPlugin[] = [];
+  @Prop() plugins: readonly EditorPlugin[] = [];
 
   /**
    * The block types the builder offers in "+", "/" and "Transform to…": a list of names, or the names separated by spaces
