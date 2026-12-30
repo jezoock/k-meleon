@@ -95,6 +95,14 @@ describe('npm run check:api', { timeout: 60_000 }, () => {
     expect(run('--check').status).toBe(0);
   });
 
+  it('passes on a new version of the package', () => {
+    write('dist/index.d.ts', `${INDEX}export declare const VERSION = "1.0.0";\n`);
+    run();
+    write('package.json', read('package.json').replace('1.0.0', '1.1.0'));
+    write('dist/index.d.ts', `${INDEX}export declare const VERSION = "1.1.0";\n`);
+    expect(run('--check').status).toBe(0);
+  });
+
   it('fails with a diff on a changed signature', () => {
     write('dist/index.d.ts', INDEX.replace('name: string;', 'name: string;\n  size?: number;'));
     const checked = run('--check');

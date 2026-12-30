@@ -1404,7 +1404,7 @@ export interface ValueChangeDetail {
     readonly value: string;
 }
 
-export const VERSION = "0.5.1";
+export const VERSION: "<version of package.json>";
 
 export interface WhitespacePolicy {
     collapse?: boolean;
@@ -1423,4 +1423,6 @@ export interface WhitespacePolicy {
 // dist/types/core/define.d.ts: (ae-forgotten-export) The symbol "CheckedKeymap" needs to be exported by the entry point index.d.ts
 // dist/types/core/define.d.ts: (ae-forgotten-export) The symbol "CheckedCommands" needs to be exported by the entry point index.d.ts
 // dist/types/core/define.d.ts: (ae-forgotten-export) The symbol "Names" needs to be exported by the entry point index.d.ts
+
+// (No @packageDocumentation comment
 ```

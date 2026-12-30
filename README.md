@@ -260,23 +260,25 @@ The text and placeholder of the editor have a contrast of at least 4.5:1 with th
 
 ## npm scripts
 
-| Script                              | What it does                                                                                                   |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `npm run build`                     | Builds `dist/` (lazy build, custom elements, `text-types/`, `blocks/`, `css/`), `loader/` and `www/`           |
-| `npm run build:css`                 | Compiles the theme (`scss/themes/default`) to `dist/css/k-meleon.css` (`build` runs it after Stencil)          |
-| `npm run examples`                  | Builds and packs k-meleon (`npm pack`), then installs the archive in each example (`examples/`) and builds it  |
-| `npm run test:examples`             | Opens the built examples under device emulation (Chromium: a phone, a desktop; WebKit: an iPhone)              |
-| `npm run check:build`               | Checks that `k-meleon/types/<name>` and `k-meleon/blocks` import in Node ESM (after a build)                   |
-| `npm run check:package`             | Installs the archive of `npm pack` by its address in a new project and checks it (after a build; the release)  |
-| `npm run release:notes`             | Prints the notes of the release: the section of CHANGELOG.md for the version (`-- --tag v<version>` checks it) |
-| `npm start`                         | Dev server (watch and serve `www/`)                                                                            |
-| `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                             |
-| `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM) and the theme's (Node)                                            |
-| `npm run test:browser`              | Browser tests (Vitest via Playwright; Chromium unless `KM_BROWSERS` says more; run `npm run build` first)      |
-| `npm run lint` / `npm run lint:fix` | ESLint                                                                                                         |
-| `npm run lint:css`                  | Stylelint on `src/**/*.scss` and `scss/**/*.scss`                                                              |
-| `npm run typecheck`                 | TypeScript, sources and tests                                                                                  |
-| `npm run format` / `format:check`   | Prettier, write or check                                                                                       |
+| Script                              | What it does                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`                     | Builds `dist/` (lazy build, custom elements, `text-types/`, `blocks/`, `css/`), `loader/` and `www/`                               |
+| `npm run build:css`                 | Compiles the theme (`scss/themes/default`) to `dist/css/k-meleon.css` (`build` runs it after Stencil)                              |
+| `npm run api`                       | Builds, then writes the reports of the public API into `api/` ([architecture](docs/architecture.md#the-reports-of-the-public-api)) |
+| `npm run examples`                  | Builds and packs k-meleon (`npm pack`), then installs the archive in each example (`examples/`) and builds it                      |
+| `npm run test:examples`             | Opens the built examples under device emulation (Chromium: a phone, a desktop; WebKit: an iPhone)                                  |
+| `npm run check:build`               | Checks that `k-meleon/types/<name>` and `k-meleon/blocks` import in Node ESM (after a build)                                       |
+| `npm run check:package`             | Installs the archive of `npm pack` by its address in a new project and checks it (after a build; the release)                      |
+| `npm run check:api`                 | Fails when `api/` differs from the build (after a build; CI)                                                                       |
+| `npm run release:notes`             | Prints the notes of the release: the section of CHANGELOG.md for the version (`-- --tag v<version>` checks it)                     |
+| `npm start`                         | Dev server (watch and serve `www/`)                                                                                                |
+| `npm run clean`                     | Removes `dist/`, `www/`, `loader/` and `.stencil/`                                                                                 |
+| `npm test` / `npm run test:watch`   | Unit tests (Vitest, Stencil's simulated DOM) the theme's and the scripts' (Node)                                                   |
+| `npm run test:browser`              | Browser tests (Vitest via Playwright; Chromium unless `KM_BROWSERS` says more; run `npm run build` first)                          |
+| `npm run lint` / `npm run lint:fix` | ESLint                                                                                                                             |
+| `npm run lint:css`                  | Stylelint on `src/**/*.scss` and `scss/**/*.scss`                                                                                  |
+| `npm run typecheck`                 | TypeScript, sources and tests                                                                                                      |
+| `npm run format` / `format:check`   | Prettier, write or check                                                                                                           |
 
 ## Project structure
 
@@ -298,7 +300,8 @@ src/
   global.ts               the Stencil global script: registers the built-in types
   index.html              the dev page
 scss/themes/default/     the theme (SCSS, shipped in the package), and the test of its contrast
-scripts/                  the build of the text type entry points and of the theme, and the check
+scripts/                  the build of the text type entry points and of the theme, and the checks
+api/                      the reports of the public API (npm run api)
 test/
   fixtures/               text types and block types written against the contracts (test-only)
   blocks/                 the block model against hostile values and JSON, and its linear-time tests

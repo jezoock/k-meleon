@@ -186,3 +186,14 @@ Reading never throws and is linear in the size of the source (a 200 KB Markdown 
 | `autocomplete.ts`                                      | `DataProvider`, `Suggestion`, `AutocompleteTrigger` (experimental, KM-40)                                                                                     |
 
 They are types only (but `VERSION` and `CORE_COMMAND_IDS`), so they add nothing to the bundle. `test/fixtures/text-types/` holds the proof that they can express the planned types, as data; `src/core/contracts.spec.ts` checks it.
+
+## The reports of the public API
+
+`api/` holds what a consumer of the published package sees, one file for each entry point of `exports` that has types, made from the built declarations:
+
+- `k-meleon.api.md`, `blocks.api.md`, `autocomplete.api.md`, `types-<name>.api.md`, `labels-<lang>.api.md`, `loader.api.md`, `components.api.md` and `components-<tag>.api.md`: every exported name with its signature, written by [API Extractor](https://api-extractor.com/). An entry point that re-exports another says so and does not repeat it.
+- `elements.api.md`: the elements, from the `docs-json` output of Stencil: tags, properties with their attributes and defaults, methods, events, slots, parts and CSS custom properties (those declared to Stencil with `@slot`, `@part` and `@prop`).
+
+A report keeps the tags `@experimental`, `@deprecated`, `@internal`, `@alpha`, `@beta` and `@readonly`, and no other part of the doc comments. `ae-forgotten-export` marks a type that a signature refers to and that the entry point does not export. The global augmentations Stencil declares (`HTMLElementTagNameMap`, the `HTMLKm…Element` types, the JSX of `@stencil/core`) are not listed: they follow from `elements.api.md`.
+
+Run `npm run api` after a change that may change the API, and commit `api/` with it. CI runs `npm run check:api` after its build and fails when a report differs from the build or is missing, or when a report is left of an entry point that is gone. `check:api` does not build: run it after `npm run build`. **A pull request that changes a report changes the public API: its CHANGELOG entry must say how.**
