@@ -22,7 +22,7 @@ Le plan de k-meleon, découpé en tâches : une tâche, une branche, une pull re
 | D7  | Langue              | Code et README en anglais ; feuille de route en français                                                                             |
 | D8  | Git                 | Une branche `claude/km-XX-<sujet>` par tâche, une pull request, fusion en un commit (squash) quand la CI est verte et la revue faite |
 
-Les versions : 0.1.0 pour V1 (texte simple et Markdown), 0.2.0 pour V2 (script), 0.3.0 pour les types HTML et RTF, 0.4.0 pour V3, 0.5.0 pour V4 ; 1.0.0 quand l'API est figée.
+Les versions : 0.1.0 pour V1 (texte simple et Markdown), 0.2.0 pour V2 (script), 0.3.0 pour les types HTML et RTF, 0.4.0 pour V3, 0.5.0 pour V4, 0.6.0 pour la sortie des API expérimentales ; 1.0.0 quand toute l'API est figée.
 
 ## Déroulé d'une tâche
 
@@ -136,3 +136,16 @@ Corrections des limites relevées dans les PR de la V4, sans nouvelle API publiq
 | KM-48 | `ds-suggestions` chargée à la demande dans la version « custom elements » de `km-editor` (optionnelle)                                                                                                                                                                                                                                                                                          | reportée (hors 0.5.1)                                     |
 | KM-50 | Site de présentation à jour avec la 0.5.0 : page d'accueil (choix du type dans l'éditeur, fonctions par groupe, constructeur, autocomplétion, guides)                                                                                                                                                                                                                                           | fait ([#49](https://github.com/jezoock/k-meleon/pull/49)) |
 | KM-49 | Release 0.5.1                                                                                                                                                                                                                                                                                                                                                                                   | fait ([#50](https://github.com/jezoock/k-meleon/pull/50)) |
+
+## Sortie de l'expérimental (0.6.0)
+
+Décisions du 30 décembre 2026 : les API expérimentales de la 0.5.0 (plugins, entités, autocomplétion, règles de syntaxe de la V3) rejoignent l'API ordinaire en 0.6.0 ; les changements cassants sont permis avant, chacun avec sa note de migration ; ensuite, rien n'est retiré sans une dépréciation annoncée une version mineure avant ; un rapport de l'API publique, vérifié par la CI, montre chaque changement d'API dans sa PR. KM-48 reste reportée.
+
+| ID    | Livrable                                                                                                                                                          | Statut                                                    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| KM-51 | Rapport de l'API publique (un fichier par point d'entrée et les composants), `npm run api` et `check:api` en CI                                                   | en cours                                                  |
+| KM-52 | Audit des API expérimentales : changements proposés avant de les figer ([ADR 0012](adr/0012-stable-plugin-and-autocomplete-apis.md)), décidés par le propriétaire | fait ([#51](https://github.com/jezoock/k-meleon/pull/51)) |
+| KM-53 | Changements décidés sur le cœur, les composants et la syntaxe (plugins, entités)                                                                                  | à faire                                                   |
+| KM-54 | Changements décidés sur `k-meleon/autocomplete`                                                                                                                   | à faire                                                   |
+| KM-55 | Sortie du statut : marques `@experimental` retirées (sauf ce qui reste expérimental), politique de stabilité, guide de migration de la 0.5 à la 0.6, site, ADR    | à faire                                                   |
+| KM-56 | Release 0.6.0                                                                                                                                                     | à faire                                                   |
