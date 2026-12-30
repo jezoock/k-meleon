@@ -344,6 +344,8 @@ export class KmBlockBuilder {
   private pendingFocus: FocusTarget | undefined;
   /** How many focus moves wait for their element to be shown. */
   private focusWaiting = 0;
+  /** The button a toolbar is being drawn for. */
+  private toolbarAwaited: FocusTarget | undefined;
   /** Whether the menu that was just opened is to be placed and focused. */
   private menuToPlace = false;
   /** The focus is in the builder: the tree and value when it came, and whether the user changed something since. */
@@ -1049,9 +1051,12 @@ export class KmBlockBuilder {
     const item = this.itemOf(target.id);
     if (!item) return;
     if (this.standIn && this.isDisabled) this.endStandIn();
-    // Only the selected block has a toolbar: asked for a block just made (Alt+F10 right after Enter), it is drawn first.
-    if (target.kind === 'button' && this.selectedId !== target.id && !this.toolbarOf(target.id) && !this.touch && !this.isLocked) {
+    // Only the selected block has a toolbar, drawn a frame after it is selected: asked for a block just made (Alt+F10 right
+    // after Enter), the builder draws it first. Once: a block that gets no toolbar takes the focus itself.
+    if (target.kind === 'button' && this.toolbarAwaited !== target && !this.toolbarOf(target.id) && !this.touch && !this.isLocked) {
+      this.toolbarAwaited = target;
       this.selectedId = target.id;
+      this.revision++;
       return;
     }
     // The new block whose keys an editor takes: the content and the caret go with the focus.

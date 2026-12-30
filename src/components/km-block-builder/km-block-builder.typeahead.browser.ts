@@ -318,12 +318,15 @@ describe('keys typed before the new block is drawn', () => {
     expect(values(builder)[0]).toBe('Hello');
   });
 
-  it('reach the toolbar of the new block with Alt+F10', async () => {
+  it.each([
+    ['late', () => lateFrames()],
+    ['on time', () => () => {}],
+  ])('reach the toolbar of the new block with Alt+F10, the frames %s', async (_name, frames) => {
     const builder = await mountBuilder(p('HelloWorld'));
     await put(builder, item(builder, 0), 5);
-    const onTime = lateFrames();
+    const stop = frames();
     await userEvent.keyboard('{Enter}{Alt>}{F10}{/Alt}');
-    await onTime();
+    await stop();
     await settle(builder);
     await expect.poll(() => document.activeElement?.getAttribute('data-action'), SLOW).toBe('moveUp');
     expect(item(builder, 1).contains(document.activeElement)).toBe(true);
