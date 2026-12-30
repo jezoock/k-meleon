@@ -167,9 +167,12 @@ A pattern runs from where its value starts and sees nothing before it: a lookbeh
 
 ### Linked entities
 
-A type that keeps mentions and other references ([Editor plugins](plugins.md#entities)) declares the standard `entity` atom and writes it with a rule. Percent-encode the id with `percentEncoded`, so that any id reads back whatever characters it has, and restrict the kind to what an entity allows; a `km:` URL is never a link, so a link rule cannot take it:
+A type that keeps mentions and other references ([Editor plugins](plugins.md#entities)) declares the standard `entity` atom and writes it with a rule. Percent-encode the id with `percentEncoded`, so that any id reads back whatever characters it has, and restrict the kind to what an entity allows (`ENTITY_KIND` of `k-meleon`, the source of that pattern); a `km:` URL is never a link, so a link rule cannot take it:
 
 ```ts
+import { ENTITY_KIND } from 'k-meleon';
+
+// In the text type:
 schema: {
   atoms: { entity: { attrs: { kind: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } }, text: '{label}', label: 'entity' } },
 },
@@ -179,7 +182,7 @@ syntax: {
       kind: 'template',
       atom: 'entity',
       template: '[mention={kind}/{id}]{label}[/mention]',
-      patterns: { kind: '[a-z][a-z0-9-]{0,31}', id: '[A-Za-z0-9%._~-]+', label: '[^\\[\\]\\n]+' },
+      patterns: { kind: ENTITY_KIND, id: '[A-Za-z0-9%._~-]+', label: '[^\\[\\]\\n]+' },
       percentEncoded: ['id'],
     },
   ],

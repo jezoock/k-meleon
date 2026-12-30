@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+The plugin, entity and autocompletion APIs as they will be once they leave their experimental status (KM-53, [ADR 0012](docs/adr/0012-stable-plugin-and-autocomplete-apis.md)).
+
+### Changed
+
+- **Breaking.** The `attrs` of a decoration are attributes of the DOM only: `nodeName`, which wrapped the range in an element of that name, is left out and reported on the console. Migration: style the decoration by its `class`, or show an element with a `widget` decoration.
+- **Breaking.** `DataProvider.connect()` of an autocompletion gets a `ProviderContext`: the reads of the plugin context and `onUpdate()`, with no `apply()`, `exec()`, `setDecorations()`, `setAttributes()`, `mount()` nor `onKey()`. Migration: what edits, decorates or shows something is a plugin of its own, next to the autocompletion.
+- **Breaking (TypeScript).** `Suggestion.data` is `unknown` instead of `JsonValue`, so that it holds typed records, dates and instances of classes. Migration: an `onChoose` that reads it narrows it (`suggestion.data as User`).
+- `plugins` of `<km-editor>` and of `<km-block-builder>` is a `readonly EditorPlugin[]`, so that a read-only list (`textType.plugins`) is assigned as it is. Migration: code that pushed into the list it read back assigns a new one (`editor.plugins = [...editor.plugins, plugin]`; the push did nothing anyway).
+- `EditorPlugin.setup()` may be `async` in TypeScript too: it returns `Dispose | void | PromiseLike<Dispose | void>`, and a thenable whose `then()` throws is reported as a rejection. Migration: a host that calls `plugin.setup()` itself (a wrapper of plugins) awaits what it returns.
+
+### Added
+
+- `ProviderContext`, the type of what `DataProvider.connect()` gets, exported by `k-meleon` and `k-meleon/autocomplete`.
+- `plugins` in `EditorProperties` and `getEntities()` in `EditorMethods` (and so in `EditorApi`), as `<km-editor>` has them. A host that implements these interfaces itself (a test double) adds both.
+
+### Documentation
+
+- `EditorInput`, the `origin` of an `EditorUpdate`, `EditorUpdate`, `PluginContext` and `SelectionInfo` may gain members in a minor release: the [plugins guide](docs/guides/plugins.md#what-may-grow) says how a plugin and a host write for that.
+- The bounds of `debounce` and `cache` of a trigger, which throw a `TypeError`, are written; `keepTrigger` of a pair says that the closing is kept too.
+- The plugins guide says that a key handler returns `false` for `event.isComposing`, and lists `EditableAttribute`; the guide of text types uses `ENTITY_KIND` in its entity rule.
+
 ## [0.5.1] - 2026-12-30
 
 A follow-up to the autocompletion release, with no new public API. `jsonSource()` works in applications that are not served over HTTP (Capacitor, Tauri, Electron), the character names of a screenplay come from the whole page in the block builder, and keys typed right after Enter in the builder go to the new block. Plugins, entities and autocompletion stay experimental.
