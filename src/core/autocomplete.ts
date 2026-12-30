@@ -2,7 +2,6 @@
 // `k-meleon/autocomplete`, an `EditorPlugin`. A trigger says what opens the list of suggestions in the text and where its query
 // is; a provider gives the suggestions of a query; choosing one inserts a linked entity (src/core/entity.ts) or text. Types only:
 // the code is in src/autocomplete/, an entry point of its own, so that an application without autocompletion does not load it.
-// Experimental in 0.5.0.
 
 import type { KmNode, Position } from './document';
 import type { EditorPlugin, PluginContext } from './plugin';
@@ -11,7 +10,6 @@ import type { IconName } from './text-type';
 /**
  * A suggestion of a provider. Data the editor does not trust: one whose `id` or `label` cannot make an entity (empty, too long,
  * a label of several lines) is left out, and every text is shown as text.
- * @experimental
  */
 export interface Suggestion {
   /** The id of the record (`42`): kept in the inserted entity. 1 to 256 characters (`MAX_ENTITY_ID_LENGTH`). */
@@ -37,7 +35,6 @@ export interface Suggestion {
 
 /**
  * What a provider is told with a query.
- * @experimental
  */
 export interface SearchOptions {
   /** Aborted when the query changes or the list closes: a request still running is of no use any more. */
@@ -52,7 +49,6 @@ export interface SearchOptions {
  * plugin of its own, next to it. An allow-list, so that a member added to `PluginContext` is not given to providers until it is
  * chosen for them. The editor implements it: it may gain members in a minor release, so that a host implements it in its tests
  * only.
- * @experimental
  */
 export type ProviderContext = Pick<
   PluginContext,
@@ -62,7 +58,6 @@ export type ProviderContext = Pick<
 /**
  * Where suggestions come from: a list (synchronous, answered at once) or a server (a promise, asked once the user pauses).
  * An error, a rejection or something that is not a list empties the list, and is reported on the console; the editor goes on.
- * @experimental
  */
 export interface DataProvider {
   search(query: string, options: SearchOptions): readonly Suggestion[] | PromiseLike<readonly Suggestion[]>;
@@ -77,7 +72,6 @@ export interface DataProvider {
 
 /**
  * An item of `staticSource()` of `k-meleon/autocomplete`: a suggestion, and the other words it is found by.
- * @experimental
  */
 export interface StaticSuggestion extends Suggestion {
   /** Searched as the label is (a nickname, an email address), after the labels that match; never shown. */
@@ -86,7 +80,6 @@ export interface StaticSuggestion extends Suggestion {
 
 /**
  * The options of `staticSource()`.
- * @experimental
  */
 export interface StaticSourceOptions {
   /** Also match inside words, after the matches at the start of a label or of a word (for languages written without spaces). Default `false`. */
@@ -96,7 +89,6 @@ export interface StaticSourceOptions {
 /**
  * The options of `jsonSource()` of `k-meleon/autocomplete`: suggestions from a JSON endpoint (docs/guides/autocomplete.md,
  * "Security").
- * @experimental
  */
 export interface JsonSourceOptions {
   /**
@@ -130,7 +122,6 @@ export interface JsonSourceOptions {
 
 /**
  * The options of `characterNames()` of `k-meleon/autocomplete`.
- * @experimental
  */
 export interface CharacterNamesOptions {
   /** Characters to suggest besides those of the script (a cast list); put in capitals, after those the script has. */
@@ -139,7 +130,6 @@ export interface CharacterNamesOptions {
 
 /**
  * A trigger in the text: where it starts, the query it gives, and the trigger it is of.
- * @experimental
  */
 export interface AutocompleteMatch {
   trigger: AutocompleteTrigger;
@@ -154,7 +144,6 @@ export interface AutocompleteMatch {
 /**
  * What a choice inserts in place of the trigger and its query: an entity, its label as text, or what a function gives (a text,
  * or nodes of the document: an entity, text with marks), checked by the schema of the type as any edit.
- * @experimental
  */
 export type AutocompleteInsert = 'entity' | 'text' | ((suggestion: Suggestion, match: AutocompleteMatch) => string | readonly KmNode[] | null | undefined);
 
@@ -166,8 +155,6 @@ export type AutocompleteInsert = 'entity' | 'text' | ((suggestion: Suggestion, m
  * - `pattern`, a regular expression matched against the text before the caret, anchored at the caret: its group named `query`
  *   (or else its first group) is the query, and the whole match is replaced;
  * - `block`, a textblock type with no trigger text: the text of the textblock before the caret is the query.
- *
- * @experimental
  */
 export interface AutocompleteTrigger {
   /** The text that opens the list (`@`, `#`, `[[`): 1 to 8 characters, no space. */
@@ -219,7 +206,6 @@ export interface AutocompleteTrigger {
 
 /**
  * The options of `createAutocomplete()`.
- * @experimental
  */
 export interface AutocompleteOptions {
   /** The triggers, in order: where two match at the caret, the one that starts nearer to it wins, then the first. */
@@ -230,6 +216,5 @@ export interface AutocompleteOptions {
 
 /**
  * Creates the autocompletion plugin (`k-meleon/autocomplete`).
- * @experimental
  */
 export type CreateAutocomplete = (options: AutocompleteOptions) => EditorPlugin;

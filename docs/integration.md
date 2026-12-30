@@ -2,6 +2,8 @@
 
 How to install k-meleon in an application and use `<km-editor>` and `<km-toolbar>` from plain HTML, a bundler, React 19, Vue 3 or Angular, and in a mobile or desktop shell. There are no framework wrappers (ADR [0005](adr/0005-packaging-and-entry-points.md), decision D6): the components are custom elements, and the framework uses them as they are. [`examples/`](../examples/README.md) has one small, runnable project per target; each shows the same page (an editor with its toolbar, a bound value, a form submit, a registered text type and a dark mode toggle), and every one installs k-meleon from the archive of `npm pack`, as an application will.
 
+From 0.6.0, what an application can rely on across versions is in the [stability policy](stability.md).
+
 ## Install
 
 k-meleon is not published to a registry. Like dot-stash, it is installed from a release: each release has the package attached, built, as the archive of `npm pack`, `k-meleon-<version>.tgz`. An application installs it by the address of that file on the release page, here version 0.5.0:
@@ -35,7 +37,7 @@ Node.js 22 or later is needed to build, not to use the archive (the Angular exam
 - **The lazy build** (`k-meleon/loader` and `k-meleon.esm.js`) defines every component (`km-editor`, `km-toolbar`, `km-block-builder`, and `ds-sortable` and `ds-suggestions` of dot-stash, which the builder and the autocompletion use) at once and loads the code of each when the page first uses its tag, in chunks (`p-*.js`, `*.entry.js`) that sit next to the entry. Serve the whole `dist/k-meleon/` folder. It also runs the global script that **pre-registers the built-in text types** as lazy loaders (they cost nothing until an editor uses them), so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The built-in types are `plain`, `markdown`, [`html`](types/html.md), [`rtf`](types/rtf.md) and `screenplay`.
 - **The standalone custom elements** (`k-meleon/components/<tag>.js`) are one module per tag, each with a `defineCustomElement()`; nothing is defined by importing them. The bundler of the application bundles them, so only the components used end up in the build. They import the Stencil runtime (`@stencil/core`) instead of bundling it. They do **not** run the global script, so the built-in types are **not** pre-registered: the application registers what it uses (`plain` is always there), and the bundler includes only those. `defineCustomElement()` of `km-editor` also defines `km-toolbar`, which it renders for its `toolbar` property, and `ds-suggestions` (with `ds-icon`), the list of the autocompletion; the examples define both, which does no harm. `k-meleon/components` (no tag) re-exports the core and the Stencil helpers, and defines nothing.
 - **The core**, `import { registerTextType } from 'k-meleon'`, is the same in both: the registry of text types lives on `globalThis`, so a type registered from `k-meleon` reaches the editors of the lazy build and of the standalone components alike.
-- **The autocompletion**, `import { createAutocomplete } from 'k-meleon/autocomplete'`, is an editor plugin (experimental in 0.5.0), with ready-made sources (`staticSource`, `jsonSource`) and the character names of a screenplay (`characterNames`); the same in both builds: it imports no component. The editor defines its list, `ds-suggestions`. See [Autocompletion](guides/autocomplete.md).
+- **The autocompletion**, `import { createAutocomplete } from 'k-meleon/autocomplete'`, is an editor plugin, with ready-made sources (`staticSource`, `jsonSource`) and the character names of a screenplay (`characterNames`); the same in both builds: it imports no component. The editor defines its list, `ds-suggestions`. See [Autocompletion](guides/autocomplete.md).
 - **The block model**, `import { createBlockModel } from 'k-meleon/blocks'`, reads, checks and writes the values of the block builder (V3) without the components, in the browser or in Node, and writes their static HTML; it imports nothing. See [The block format](blocks.md).
 - **Types for TypeScript**: `HTMLKmEditorElement`, `HTMLKmToolbarElement` and `HTMLKmBlockBuilderElement` are global once one of the entry points is imported; `Components`, `JSX` and the detail types (`ValueChangeDetail`, `EditorProperties`, `EditorEventMap`…) are exported by `k-meleon`.
 
@@ -130,7 +132,7 @@ It uses `ds-sortable` and `ds-suggestions` (its "/" menu) of dot-stash, which th
 
 ## Plugins and linked entities
 
-`plugins` (a property, experimental in 0.5.0) gives an editor the host's plugins, before those of its text type: code that watches the text at the caret, decorates it, takes keys and shows a list in the editor's overlay layer, as an autocompletion does. Give an array of other plugin objects to change them (the same objects in a new array keep running); a plugin runs while the rich view is in the page. See [Editor plugins](guides/plugins.md).
+`plugins` (a property) gives an editor the host's plugins, before those of its text type: code that watches the text at the caret, decorates it, takes keys and shows a list in the editor's overlay layer, as an autocompletion does. Give an array of other plugin objects to change them (the same objects in a new array keep running); a plugin runs while the rich view is in the page. See [Editor plugins](guides/plugins.md).
 
 ```js
 import { createAutocomplete } from 'k-meleon/autocomplete';
@@ -138,7 +140,7 @@ import { createAutocomplete } from 'k-meleon/autocomplete';
 editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider: { search: (query, { signal }) => fetchPeople(query, signal) } }] })];
 ```
 
-**Autocompletion** is such a plugin, in an entry point of its own: `k-meleon/autocomplete` (experimental in 0.5.0). Its list is `<ds-suggestions>` of dot-stash, which the editor defines in both builds (the lazy build loads it when a list first opens); the theme styles it. Triggers (`@`, `#`, `[[`, a pattern, a textblock type), providers (a list, a server), keys, accessibility, placement and its texts are in [Autocompletion](guides/autocomplete.md). It works in the text blocks of the block builder too, by `builder.plugins` or their text type.
+**Autocompletion** is such a plugin, in an entry point of its own: `k-meleon/autocomplete`. Its list is `<ds-suggestions>` of dot-stash, which the editor defines in both builds (the lazy build loads it when a list first opens); the theme styles it. Triggers (`@`, `#`, `[[`, a pattern, a textblock type), providers (a list, a server), keys, accessibility, placement and its texts are in [Autocompletion](guides/autocomplete.md). It works in the text blocks of the block builder too, by `builder.plugins` or their text type.
 
 What an autocompletion inserts is a linked entity (`kind`, `id`, `label`), kept in the value: `[@Léa](km:user/42)` in Markdown, `<span data-km-entity="user" data-id="42">@Léa</span>` in HTML, the label alone in the other types. On the server, list the entities of a stored value to notify the people mentioned, without a browser:
 

@@ -18,7 +18,6 @@ labels: EditorLabels | string; // attribute: labels, default: {}
 name: string; // attribute: name, reflected
 // @readonly
 pendingUploads: number; // attribute: pending-uploads
-// @experimental
 plugins: readonly EditorPlugin[]; // no attribute, default: []
 readonly: boolean; // attribute: readonly, reflected
 required: boolean; // attribute: required, reflected
@@ -37,7 +36,6 @@ willValidate: boolean; // attribute: will-validate
 ```ts
 checkValidity() => Promise<boolean>;
 getDocument() => Promise<BlockDocumentJson>;
-// @experimental
 getEntities() => Promise<Entity[]>;
 redo() => Promise<boolean>;
 reportValidity() => Promise<boolean>;
@@ -82,7 +80,6 @@ labels: EditorLabels | string; // attribute: labels, default: {}
 mode: EditorMode; // attribute: mode, reflected, mutable, default: 'rich'
 name: string; // attribute: name, reflected
 placeholder: string; // attribute: placeholder
-// @experimental
 plugins: readonly EditorPlugin[]; // no attribute, default: []
 readonly: boolean; // attribute: readonly, reflected
 required: boolean; // attribute: required, reflected
@@ -106,7 +103,6 @@ convertTo(type: TextTypeName, options?: ConvertOptions) => Promise<ConversionRep
 exec(command: CommandId, args?: CommandArgs) => Promise<boolean>;
 getCommandStates(commands: readonly CommandId[]) => Promise<Record<CommandId, CommandState>>;
 getDocument() => Promise<KmDocument>;
-// @experimental
 getEntities() => Promise<Entity[]>;
 getSelectedValue() => Promise<SelectedValue>;
 getToolbar() => Promise<ToolbarSpec>;

@@ -2,7 +2,7 @@
 
 A plugin adds to `<km-editor>` what a text type cannot say as data: code that watches the text at the caret, decorates it, takes keys and shows an element next to the caret. Autocompletion (V4: mentions, tags) is the first use: `createAutocomplete()` of `k-meleon/autocomplete` is a plugin, written on this contract only ([Autocompletion](autocomplete.md)). A plugin never sees the editing engine: it works through a `PluginContext` ([ADR 0006](../adr/0006-plugins-and-entities.md)).
 
-**Experimental in 0.5.0.** `EditorPlugin`, `PluginContext`, `Decoration`, `EditorUpdate`, `EditorInput`, `EditableAttribute`, `EditableAttributes`, `Rect` and `Dispose` (types of `k-meleon`) may change in a minor release while V4 is built. Pin the minor version if you write one.
+From 0.6.0, `EditorPlugin`, `PluginContext`, `Decoration`, `EditorUpdate`, `EditorInput`, `EditableAttribute`, `EditableAttributes`, `Rect` and `Dispose` (types of `k-meleon`) follow the [stability policy](../stability.md); some [may grow](#what-may-grow) in a minor release.
 
 ## Attaching plugins
 

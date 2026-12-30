@@ -129,6 +129,10 @@ A `prefix` rule with a `container` (`bulletList` around `- `) may say how a list
 
 A `prefix` rule with block content may give its block a checkbox, as GFM's task list items do: `checkbox: { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } }` reads a marker and a space (or a line end) before the first paragraph into the boolean attribute `checked` of the block (declare it with `default: null`, which is a block without a checkbox), and writes it back. With `inputRule: true` the typed marker makes the checkbox. A `listItem` with that attribute gets the checkbox in the rich view; give the type a command to check it (`{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`) and one to make a task (`on: false, off: null`, and `wrap: 'bulletList'` to make one of a plain paragraph).
 
+### The comment rule (experimental)
+
+The `comment` block rule (`CommentBlockRule`: block comment delimiters with JSON attributes) and `EmbedContent` (a block whose content is a document of another type) stay `@experimental` and may change in a minor release ([Stability](../stability.md)): the writer of the rule does not escape its closing delimiter in embedded text ([ADR 0012](../adr/0012-stable-plugin-and-autocomplete-apis.md#stay-experimental-after-060)).
+
 ## Syntax: tags
 
 For an HTML-like syntax, `kind: 'tag'` rules are read with the HTML parser of the platform (`markup: 'html'`, the default; `'xml'` for well-formed markup only): attributes in any order, unknown ones dropped.

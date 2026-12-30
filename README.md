@@ -12,6 +12,8 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, the screenplay type (KM-20), with full Fountain and printing (KM-21), the basic HTML type (KM-12) and the RTF type (KM-13). `<km-block-builder>` edits pages of blocks (KM-31 to KM-34). Plugins and linked entities (KM-40) carry autocompletion from linked data (KM-42, KM-43), experimental in 0.5.0. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
+What a host can rely on from 0.6.0 is in the [stability policy](docs/stability.md); coming from 0.5, see the [migration guide](docs/migration/0.6.md).
+
 ## Website
 
 [jezoock.github.io/k-meleon](https://jezoock.github.io/k-meleon/) presents the project, with a live playground and the built [examples](examples/README.md). `npm run build:site` builds it into `site/dist/` (sources in `site/`, `scripts/build-site.mjs`), and `npm run test:site` opens it in Chromium; [`pages.yml`](.github/workflows/pages.yml) builds and tests it on pull requests and deploys it on pushes to `main`. Once, for the repository: Settings > Pages > Source: **GitHub Actions**.
@@ -182,9 +184,9 @@ registerTextType('markdown', () => import('k-meleon/types/markdown'));
 
 **What registers what**: the lazy build (`k-meleon/loader`, `k-meleon/dist/k-meleon/k-meleon.esm.js`, the script-tag and CDN use) pre-registers its built-in types as lazy loaders, which cost nothing until an editor uses them, so `<km-editor type="markdown">` works without a call; a type the application registers under the same name wins. The standalone custom elements (`k-meleon/components`) pre-register nothing but `plain`: the application registers what it uses. The built-in types are `plain`, `markdown` ([docs/types/markdown.md](docs/types/markdown.md)), `html` ([docs/types/html.md](docs/types/html.md)), `rtf` ([docs/types/rtf.md](docs/types/rtf.md)) and `screenplay` ([docs/types/screenplay.md](docs/types/screenplay.md)); code (on hold) arrives with its task, one line in `src/built-in-types.ts`.
 
-### Plugins and linked entities (experimental)
+### Plugins and linked entities
 
-A plugin adds code to an editor: it watches the text at the caret, decorates it, takes keys and shows an element next to the caret, as an autocompletion of mentions does. `editor.plugins = [plugin]` gives the host's; a text type can bring its own. What it inserts is a linked entity, the `entity` atom, which Markdown writes `[@Léa](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa</span>`; `editor.getEntities()` and `readEntities(type, value)` (of `k-meleon`, in Node too) list them. `createAutocomplete()` of `k-meleon/autocomplete` is that autocompletion, on the list of dot-stash: `editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider }] })]`, with ready-made providers for a list (`staticSource`) and for JSON (`jsonSource`), and the character names of a screenplay (`characterNames`). All are experimental in 0.5.0. See [Editor plugins](docs/guides/plugins.md) and [Autocompletion](docs/guides/autocomplete.md).
+A plugin adds code to an editor: it watches the text at the caret, decorates it, takes keys and shows an element next to the caret, as an autocompletion of mentions does. `editor.plugins = [plugin]` gives the host's; a text type can bring its own. What it inserts is a linked entity, the `entity` atom, which Markdown writes `[@Léa](km:user/42)` and HTML `<span data-km-entity="user" data-id="42">@Léa</span>`; `editor.getEntities()` and `readEntities(type, value)` (of `k-meleon`, in Node too) list them. `createAutocomplete()` of `k-meleon/autocomplete` is that autocompletion, on the list of dot-stash: `editor.plugins = [createAutocomplete({ triggers: [{ trigger: '@', kind: 'user', provider }] })]`, with ready-made providers for a list (`staticSource`) and for JSON (`jsonSource`), and the character names of a screenplay (`characterNames`). See [Editor plugins](docs/guides/plugins.md) and [Autocompletion](docs/guides/autocomplete.md).
 
 ### With a script tag
 
@@ -311,6 +313,8 @@ test/
 docs/
   architecture.md         layers, data flow, extension points
   blocks.md               the value format of the block builder and k-meleon/blocks
+  stability.md            the public API and the rules of its changes
+  migration/              how to move from one minor version to the next
   types/                  one page per text type
   adr/                    architecture decision records
   roadmap.md              the plan, in French

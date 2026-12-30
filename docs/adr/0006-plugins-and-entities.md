@@ -1,6 +1,6 @@
 # 0006. Editor plugins and linked entities
 
-- Status: Accepted, amended by KM-40 (see [Amendments](#amendments-km-40)): the plugin and entity shapes are experimental in 0.5.0, the autocompletion ones until KM-41
+- Status: Accepted, amended by KM-40 (see [Amendments](#amendments-km-40)): the plugin and entity shapes were experimental in 0.5.0, the autocompletion ones until KM-41; all stable since 0.6.0 ([0012](0012-stable-plugin-and-autocomplete-apis.md))
 - Date: 2026-12-15
 - Task: KM-02 (requirement 7)
 

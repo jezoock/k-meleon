@@ -1,7 +1,7 @@
 // Editor plugins: behaviour that data cannot describe (V2 screenplay extras, V4 autocompletion). A plugin adds commands,
 // key bindings and input rules as data, and may run code while it is active, through a `PluginContext`. A text type gives
-// them (`TextType.plugins`), and so does the host application (`<km-editor>.plugins`, before the type's). Experimental in
-// 0.5.0: the shape may change in a minor release (docs/adr/0006-plugins-and-entities.md, docs/guides/plugins.md).
+// them (`TextType.plugins`), and so does the host application (`<km-editor>.plugins`, before the type's).
+// docs/adr/0006-plugins-and-entities.md, docs/guides/plugins.md.
 
 import type { CommandSpec, EditOperation, InputRule, KeyBindings, KeyChord } from './commands';
 import type { EditorContext } from './context';
@@ -10,13 +10,11 @@ import type { Position } from './document';
 /**
  * Undoes what a setup did. The editor removes what the setup registered through its context itself (listeners, key handlers,
  * decorations, mounted elements): a disposer is for the rest (a timer, a request, a listener on `window`).
- * @experimental
  */
 export type Dispose = () => void;
 
 /**
  * A rectangle in viewport coordinates (as `getBoundingClientRect()` gives).
- * @experimental
  */
 export interface Rect {
   left: number;
@@ -34,7 +32,6 @@ export interface Rect {
  * `attrs` are attributes of the DOM: `class` (the one of `attrs` and the one beside it) is added to the classes of the element,
  * and the other keys are set as attributes. `nodeName` is none: it is left out and reported on the console, so that a
  * decoration never wraps what it covers in an element of its own.
- * @experimental
  */
 export type Decoration =
   | { kind: 'inline'; from: Position; to: Position; class?: string; attrs?: Readonly<Record<string, string>> }
@@ -44,7 +41,6 @@ export type Decoration =
 /**
  * What changed in an update of the editor. The editor gives it: it may gain members in a minor release, and so may the values
  * of `origin`, so that a plugin takes one it does not know as something else, with no exhaustive `switch`.
- * @experimental
  */
 export interface EditorUpdate {
   docChanged: boolean;
@@ -61,14 +57,12 @@ export interface EditorUpdate {
 /**
  * What made a change of the user (`EditorUpdate.input`). It may gain members in a minor release: a plugin takes one it does not
  * know as something else, with no exhaustive `switch`.
- * @experimental
  */
 export type EditorInput = 'paste' | 'drop' | 'cut' | 'history' | 'composition';
 
 /**
  * The attributes a plugin may set on the editable element (`PluginContext.setAttributes()`): those of the editable combobox
  * pattern of a suggestion list, which points the element to the list and to its active option while the focus stays in it.
- * @experimental
  */
 export type EditableAttribute = 'role' | 'aria-expanded' | 'aria-controls' | 'aria-activedescendant' | 'aria-autocomplete' | 'aria-haspopup' | 'aria-describedby';
 
@@ -76,7 +70,6 @@ export type EditableAttribute = 'role' | 'aria-expanded' | 'aria-controls' | 'ar
  * Values of attributes of the editable element, `null` (or left out) for none: `role` is `combobox` only, `aria-expanded`
  * `true` or `false`, `aria-autocomplete` `list`, `inline`, `both` or `none`, `aria-haspopup` `listbox`, `menu`, `dialog`,
  * `grid`, `tree`, `true` or `false`, and the others ids of elements, separated by spaces.
- * @experimental
  */
 export type EditableAttributes = Partial<Record<EditableAttribute, string | null>>;
 
@@ -85,7 +78,6 @@ export type EditableAttributes = Partial<Record<EditableAttribute, string | null
  * the history of the block builder. Once the plugin stopped, they do nothing and return `false`.
  *
  * The editor implements it: it may gain members in a minor release, so that a host implements it in its tests only.
- * @experimental
  */
 export interface PluginContext extends EditorContext {
   /** Calls `listener` after every update of the editor: an edit, or a move of the selection (not a change of decorations). */
@@ -128,7 +120,6 @@ export interface PluginContext extends EditorContext {
 
 /**
  * A plugin of the editor, given by a text type (`TextType.plugins`) or by the host application (`<km-editor>.plugins`).
- * @experimental
  */
 export interface EditorPlugin {
   /**

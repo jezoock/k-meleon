@@ -10,19 +10,18 @@ import type { Attrs, KmDocument, KmNode } from './document';
 /** The name of the standard atom. */
 export const ENTITY = 'entity';
 
-/** The scheme of the entities written as URLs (`km:user/42`): reserved, never a link. @experimental */
+/** The scheme of the entities written as URLs (`km:user/42`): reserved, never a link. */
 export const ENTITY_SCHEME = 'km';
 
 /**
  * What a `kind` is: a lowercase letter, then up to 31 lowercase letters, digits and `-` (`user`, `tag`, `jira-issue`). The source
  * of a regular expression, not anchored, to put in a pattern: test a whole string with `new RegExp(`^${ENTITY_KIND}$`)`.
- * @experimental
  */
 export const ENTITY_KIND = '[a-z][a-z0-9-]{0,31}';
 
-/** The most UTF-16 code units of an `id` (once decoded). @experimental */
+/** The most UTF-16 code units of an `id` (once decoded). */
 export const MAX_ENTITY_ID_LENGTH = 256;
-/** The most UTF-16 code units of a `label`. @experimental */
+/** The most UTF-16 code units of a `label`. */
 export const MAX_ENTITY_LABEL_LENGTH = 256;
 
 /**
@@ -31,7 +30,7 @@ export const MAX_ENTITY_LABEL_LENGTH = 256;
  */
 export const MAX_ENTITY_LABEL_SOURCE = 4 * MAX_ENTITY_LABEL_LENGTH;
 
-/** A linked entity, as `getEntities()` and `readEntities()` give it. @experimental */
+/** A linked entity, as `getEntities()` and `readEntities()` give it. */
 export interface Entity {
   kind: string;
   id: string;

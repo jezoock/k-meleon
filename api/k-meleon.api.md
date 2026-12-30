@@ -28,10 +28,8 @@ export interface AttrSpec {
     values?: readonly JsonValue[];
 }
 
-// @experimental
 export type AutocompleteInsert = 'entity' | 'text' | ((suggestion: Suggestion, match: AutocompleteMatch) => string | readonly KmNode[] | null | undefined);
 
-// @experimental
 export interface AutocompleteMatch {
     from: Position;
     query: string;
@@ -39,13 +37,11 @@ export interface AutocompleteMatch {
     trigger: AutocompleteTrigger;
 }
 
-// @experimental
 export interface AutocompleteOptions {
     name?: string;
     triggers: readonly AutocompleteTrigger[];
 }
 
-// @experimental
 export interface AutocompleteTrigger {
     block?: string;
     cache?: false | {
@@ -127,7 +123,6 @@ export type BlockUploadResult = string | {
     height?: number;
 };
 
-// @experimental
 export interface CharacterNamesOptions {
     names?: readonly string[];
 }
@@ -220,14 +215,12 @@ export namespace Components {
         // Warning: (ae-forgotten-export) The symbol "BlockDocumentJson" needs to be exported by the entry point index.d.ts
         //
         "getDocument": () => Promise<BlockDocumentJson>;
-        // @experimental
         "getEntities": () => Promise<Entity[]>;
         "label": string;
         "labels": EditorLabels | string;
         "name": string;
         // @readonly
         "pendingUploads": number;
-        // @experimental
         "plugins": readonly EditorPlugin[];
         "readonly": boolean;
         "redo": () => Promise<boolean>;
@@ -253,7 +246,6 @@ export namespace Components {
         "exec": (command: CommandId, args?: CommandArgs) => Promise<boolean>;
         "getCommandStates": (commands: readonly CommandId[]) => Promise<Record<CommandId, CommandState>>;
         "getDocument": () => Promise<KmDocument>;
-        // @experimental
         "getEntities": () => Promise<Entity[]>;
         "getSelectedValue": () => Promise<SelectedValue>;
         "getToolbar": () => Promise<ToolbarSpec>;
@@ -263,7 +255,6 @@ export namespace Components {
         "mode": EditorMode;
         "name": string;
         "placeholder": string;
-        // @experimental
         "plugins": readonly EditorPlugin[];
         "print": (options?: PrintOptions) => Promise<boolean>;
         "printLayout": (options?: PrintOptions) => Promise<PrintPreview | null>;
@@ -347,18 +338,15 @@ export const CORE_COMMAND_IDS: readonly ["undo", "redo", "select-all", "toggle-s
 
 export type CoreCommandId = (typeof CORE_COMMAND_IDS)[number];
 
-// @experimental
 export type CreateAutocomplete = (options: AutocompleteOptions) => EditorPlugin;
 
 export const createTextTypeRegistry: (builtIns?: readonly TextType[]) => TextTypeRegistry;
 
-// @experimental
 export interface DataProvider {
     connect?(context: ProviderContext): DataProvider;
     search(query: string, options: SearchOptions): readonly Suggestion[] | PromiseLike<readonly Suggestion[]>;
 }
 
-// @experimental
 export type Decoration = {
     kind: 'inline';
     from: Position;
@@ -389,13 +377,10 @@ export interface DelimiterMarkRule extends RuleBase {
     mark: string;
 }
 
-// @experimental
 export type Dispose = () => void;
 
-// @experimental
 export type EditableAttribute = 'role' | 'aria-expanded' | 'aria-controls' | 'aria-activedescendant' | 'aria-autocomplete' | 'aria-haspopup' | 'aria-describedby';
 
-// @experimental
 export type EditableAttributes = Partial<Record<EditableAttribute, string | null>>;
 
 export type EditOperation =
@@ -530,7 +515,6 @@ export interface EditorEventMap {
     kmTypeChange: CustomEvent<TypeChangeDetail>;
 }
 
-// @experimental
 export type EditorInput = 'paste' | 'drop' | 'cut' | 'history' | 'composition';
 
 export interface EditorLabels {
@@ -546,7 +530,6 @@ export interface EditorMethods {
     exec(command: CommandId, args?: CommandArgs): Promise<boolean>;
     getCommandStates(commands: readonly CommandId[]): Promise<Record<CommandId, CommandState>>;
     getDocument(): Promise<KmDocument>;
-    // @experimental
     getEntities(): Promise<Entity[]>;
     getSelectedValue(): Promise<SelectedValue>;
     getToolbar(): Promise<ToolbarSpec>;
@@ -567,7 +550,6 @@ export interface EditorMethods {
 
 export type EditorMode = 'rich' | 'source';
 
-// @experimental
 export interface EditorPlugin {
     commands?: readonly CommandSpec[];
     inputRules?: readonly InputRule[];
@@ -583,7 +565,6 @@ export interface EditorProperties {
     mode: EditorMode;
     name?: string;
     placeholder?: string;
-    // @experimental
     plugins: readonly EditorPlugin[];
     readonly: boolean;
     required: boolean;
@@ -595,7 +576,6 @@ export interface EditorProperties {
     readonly willValidate: boolean;
 }
 
-// @experimental
 export interface EditorUpdate {
     docChanged: boolean;
     input?: EditorInput;
@@ -609,17 +589,14 @@ export interface EmbedContent {
     typeAttr: string;
 }
 
-// @experimental
 export interface Entity {
     id: string;
     kind: string;
     label: string;
 }
 
-// @experimental
 export const ENTITY_KIND = "[a-z][a-z0-9-]{0,31}";
 
-// @experimental
 export const ENTITY_SCHEME = "km";
 
 export interface EscapeRules {
@@ -691,7 +668,6 @@ export const inputRulesOf: (type: TextType) => InputRule[];
 
 export const isSafeUrl: (url: unknown) => boolean;
 
-// @experimental
 export interface JsonSourceOptions {
     credentials?: 'omit' | 'same-origin' | 'include';
     fetch?: (url: string, init: RequestInit) => PromiseLike<Response>;
@@ -737,7 +713,6 @@ export namespace JSX {
         "onKmUploadChange"?: (event: KmBlockBuilderCustomEvent<BlockUploadDetail>) => void;
         // @readonly
         "pendingUploads"?: number;
-        // @experimental
         "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;
@@ -782,7 +757,6 @@ export namespace JSX {
         "onKmSelectionChange"?: (event: KmEditorCustomEvent<SelectionChangeDetail>) => void;
         "onKmTypeChange"?: (event: KmEditorCustomEvent<TypeChangeDetail>) => void;
         "placeholder"?: string;
-        // @experimental
         "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;
@@ -891,10 +865,8 @@ export interface MatchGroup {
     group: number;
 }
 
-// @experimental
 export const MAX_ENTITY_ID_LENGTH = 256;
 
-// @experimental
 export const MAX_ENTITY_LABEL_LENGTH = 256;
 
 export const MAX_URL_LENGTH = 8192;
@@ -910,7 +882,6 @@ export type PaperSize = 'a4' | 'letter';
 
 export type PlaceholderPatterns = Readonly<Record<string, string>>;
 
-// @experimental
 export interface PluginContext extends EditorContext {
     canApply(operations: readonly EditOperation[]): boolean;
     coordsAt(position: Position): Rect;
@@ -1029,15 +1000,12 @@ export interface PromptFieldDetail {
 
 export type PromptFieldKind = 'url' | 'text';
 
-// @experimental
 export type ProviderContext = Pick<PluginContext, 'host' | 'textType' | 'mode' | 'readOnly' | 'selection' | 'getDocument' | 'textBefore' | 'textBetween' | 'is' | 'canExec' | 'canApply' | 'coordsAt' | 'onUpdate'>;
 
-// @experimental
 export const readEntities: (type: TextType, value: string, options?: {
     resolveType?: (name: string) => TextType | undefined;
 }) => Entity[];
 
-// @experimental
 export interface Rect {
     bottom: number;
     left: number;
@@ -1066,7 +1034,6 @@ export const resolveTextType: (name: TextTypeName, loaded: unknown) => TextType;
 
 export const SAFE_URL_SCHEMES: readonly string[];
 
-// @experimental
 export interface SearchOptions {
     limit: number;
     signal: AbortSignal;
@@ -1112,7 +1079,6 @@ export interface SetContentOptions {
 export type StandardAtomName = keyof StandardAtoms;
 
 export interface StandardAtoms {
-    // @experimental
     entity: {
         kind: string;
         id: string;
@@ -1177,17 +1143,14 @@ export type StateQuery = {
     attrs?: Attrs;
 };
 
-// @experimental
 export interface StaticSourceOptions {
     anywhere?: boolean;
 }
 
-// @experimental
 export interface StaticSuggestion extends Suggestion {
     keywords?: readonly string[];
 }
 
-// @experimental
 export interface Suggestion {
     data?: unknown;
     description?: string;
@@ -1263,7 +1226,6 @@ export interface TemplateAtomRule extends RuleBase {
     atom: string;
     kind: 'template';
     patterns?: PlaceholderPatterns;
-    // @experimental
     percentEncoded?: readonly string[];
     template: Template;
 }

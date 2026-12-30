@@ -56,7 +56,6 @@ export interface StandardAtoms {
    * id. `kind` says what it refers to (`user`, `tag`), `id` which one, `label` the text shown (`@Léa`). Each text type
    * writes it in its syntax: `[@Léa](km:user/42)` in Markdown, `<span data-km-entity="user" data-id="42">@Léa</span>` in
    * HTML; a type that cannot write it keeps `label` as text.
-   * @experimental
    */
   entity: { kind: string; id: string; label: string };
 }
