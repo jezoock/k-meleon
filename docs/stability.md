@@ -1,6 +1,6 @@
 # Stability
 
-What a host of k-meleon can rely on from 0.6.0 until 1.0.0. A change that breaks it is a bug, but for the [exceptions](#exceptions) below.
+What a host of k-meleon can rely on from 0.6.0 until 1.0.0. A change that breaks it without the deprecation that [the rule in 0.x](#the-rule-in-0x) asks for is a bug, but for the [exceptions](#exceptions) below.
 
 ## What is public
 
