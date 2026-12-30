@@ -5,7 +5,8 @@ import * as code from './index';
 // The declarations of `k-meleon/autocomplete` are written by hand (scripts/declarations/autocomplete.d.ts): what a consumer
 // compiles against, and what the report of the public API reads. They are those of the code, checked by `npm run typecheck`
 // (tsc, under `strict` too: tsconfig.strict.json), both ways: a parameter added, made optional or widened in the code and not
-// there fails, as does the reverse (ADR 0012).
+// there fails, as does the reverse (ADR 0012). A type-only export added to or removed from either is not compared here: the
+// report of the public API shows it (`npm run check:api`).
 
 describe('the declarations of k-meleon/autocomplete', () => {
   it('declare each export of the code, with its type', () => {

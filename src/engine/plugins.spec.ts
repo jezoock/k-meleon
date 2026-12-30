@@ -187,6 +187,25 @@ describe('an asynchronous setup', () => {
     expect(editor.decorations()).toEqual([]);
     expect(editor.runtime.running).toBe(true);
   });
+
+  it('is an error of the setup when what it answers has a then getter that throws: the plugin stops, and the others run', () => {
+    const errors = quiet();
+    const editor = runtimeOf('a');
+    const answer = Object.defineProperty({}, 'then', {
+      get: () => {
+        throw new Error('no');
+      },
+    }) as PromiseLike<void>;
+    const other = vi.fn();
+    editor.runtime.start([
+      { plugin: { name: 'broken', setup: context => (context.setDecorations([{ kind: 'inline', from: 1, to: 2 }]), answer) }, host: true },
+      { plugin: { name: 'other', setup: other }, host: true },
+    ]);
+    expect(errors.mock.calls.map(call => String(call[0]))).toEqual(['k-meleon: the plugin "broken" failed in its setup.']);
+    expect(editor.decorations()).toEqual([]);
+    expect(other).toHaveBeenCalledOnce();
+    expect(editor.runtime.running).toBe(true);
+  });
 });
 
 describe('the decorations of the plugins', () => {

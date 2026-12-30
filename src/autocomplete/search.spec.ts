@@ -156,4 +156,17 @@ describe('Search', () => {
     search.run(compiled, 'e', false);
     expect(error).toHaveBeenCalledTimes(2);
   });
+
+  it('fails as a throw when the answer of the provider has a then getter that throws', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const answer = Object.defineProperty({}, 'then', {
+      get: () => {
+        throw new Error('down');
+      },
+    }) as readonly Suggestion[];
+    const { compiled, search, last } = setUp({ provider: { search: () => answer }, debounce: 0 });
+    expect(() => search.run(compiled, 'a', true)).not.toThrow();
+    expect(last()).toMatchObject({ query: 'a', options: [], failed: true });
+    expect(error).toHaveBeenCalledOnce();
+  });
 });
