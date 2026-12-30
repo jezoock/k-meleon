@@ -28,6 +28,9 @@ export const config: Config = {
   // components use its engine (`@use 'dot-stash/scss/engine'`, the icons).
   plugins: [sass({ includePaths: ['node_modules'] })],
   outputTargets: [
+    // The components as data (tags, props, methods, events, slots, parts, custom properties), which scripts/api-report.mjs
+    // writes into api/elements.api.md. In .stencil/: an intermediate file, not published.
+    { type: 'docs-json', file: '.stencil/api-docs.json' },
     {
       type: 'www',
       // No generated service worker: Workbox would load its runtime from a third-party CDN.

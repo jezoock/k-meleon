@@ -171,6 +171,14 @@ export default defineVitestConfig({
         },
       },
       {
+        // The scripts of the repository that have their own logic (scripts/), in Node.
+        test: {
+          name: 'scripts',
+          include: ['scripts/**/*.spec.mjs'],
+          environment: 'node',
+        },
+      },
+      {
         // Browser tests: the build of the components (npm run build) in Chromium, Firefox or WebKit (KM_BROWSERS above),
         // driven by Playwright, with a real keyboard, focus and layout.
         // The example block type (examples/blocks/) imports `k-meleon/blocks`: a copy of the model apart from the one of the
