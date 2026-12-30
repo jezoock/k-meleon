@@ -4,7 +4,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
-The plugin, entity and autocompletion APIs leave their experimental status, with the changes made before that, and a stability policy says what a host can rely on (KM-53, KM-55, [ADR 0012](docs/adr/0012-stable-plugin-and-autocomplete-apis.md)). Coming from 0.5: the [migration guide](docs/migration/0.6.md).
+## [0.6.0] - 2026-12-31
+
+The plugins, the linked entities and the autocompletion leave their experimental status, after a last round of changes, and a [stability policy](docs/stability.md) says what a host can rely on until 1.0.0: in 0.x, nothing public is removed or changed incompatibly without a deprecation one minor release before (KM-53, KM-55, [ADR 0012](docs/adr/0012-stable-plugin-and-autocomplete-apis.md)). Three of the changes break, for uses with no known host: `nodeName` in the `attrs` of a decoration, the context of `DataProvider.connect()` and the type of `Suggestion.data`. Coming from 0.5: the [migration guide](docs/migration/0.6.md). The reports of the public API in `api/` are checked by CI (KM-51).
 
 ### Changed
 
@@ -19,6 +21,10 @@ The plugin, entity and autocompletion APIs leave their experimental status, with
 
 - `ProviderContext`, the type of what `DataProvider.connect()` gets, exported by `k-meleon` and `k-meleon/autocomplete`.
 - `plugins` in `EditorProperties` and `getEntities()` in `EditorMethods` (and so in `EditorApi`), as `<km-editor>` has them. A host that implements these interfaces itself (a test double) adds both.
+
+### Fixed
+
+- A `then` getter that throws, on what the `setup()` of a plugin or the `search()` of a provider returns, is an error of that setup or a failure of that provider, as a `setup()` or a `search()` that throws: the other plugins still set up (#54).
 
 ### Documentation
 
@@ -349,7 +355,8 @@ First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit pl
 - Long toolbar button labels no longer widen the page on narrow screens (KM-15).
 - The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).
 
-[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/jezoock/k-meleon/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/jezoock/k-meleon/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/jezoock/k-meleon/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/jezoock/k-meleon/compare/v0.3.0...v0.4.0

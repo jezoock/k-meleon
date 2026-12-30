@@ -6,10 +6,10 @@ From 0.6.0, what an application can rely on across versions is in the [stability
 
 ## Install
 
-k-meleon is not published to a registry. Like dot-stash, it is installed from a release: each release has the package attached, built, as the archive of `npm pack`, `k-meleon-<version>.tgz`. An application installs it by the address of that file on the release page, here version 0.5.0:
+k-meleon is not published to a registry. Like dot-stash, it is installed from a release: each release has the package attached, built, as the archive of `npm pack`, `k-meleon-<version>.tgz`. An application installs it by the address of that file on the release page, here version 0.6.0:
 
 ```sh
-npm install https://github.com/jezoock/k-meleon/releases/download/v0.5.1/k-meleon-0.5.1.tgz
+npm install https://github.com/jezoock/k-meleon/releases/download/v0.6.0/k-meleon-0.6.0.tgz
 npm install @stencil/core        # only for k-meleon/components, see "Choosing an entry point"
 ```
 

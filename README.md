@@ -10,7 +10,7 @@ An advanced text editor, built as web components with [Stencil](https://stencilj
 
 ## Status
 
-Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, the screenplay type (KM-20), with full Fountain and printing (KM-21), the basic HTML type (KM-12) and the RTF type (KM-13). `<km-block-builder>` edits pages of blocks (KM-31 to KM-34). Plugins and linked entities (KM-40) carry autocompletion from linked data (KM-42, KM-43), experimental in 0.5.0. The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
+Early: `<km-editor>` edits plain text (KM-03), is a form field with its events, states and accessibility (KM-04), and takes its text type from a registry (KM-05); it has a toolbar (KM-07), a theme (KM-08), an integration kit (KM-09), the Markdown type (KM-11), with the consolidation (KM-17), a link dialog, a toolbar for plain text and a toolbar that docks above the on-screen keyboard, the screenplay type (KM-20), with full Fountain and printing (KM-21), the basic HTML type (KM-12) and the RTF type (KM-13). `<km-block-builder>` edits pages of blocks (KM-31 to KM-34). Plugins and linked entities (KM-40) carry autocompletion from linked data (KM-42, KM-43), stable since 0.6.0 under a [stability policy](docs/stability.md) (KM-53, KM-55). The plan, split into tasks (one pull request each), is in [docs/roadmap.md](docs/roadmap.md) (in French).
 
 What a host can rely on from 0.6.0 is in the [stability policy](docs/stability.md); coming from 0.5, see the [migration guide](docs/migration/0.6.md).
 
@@ -40,7 +40,7 @@ The package is not published to a registry. A project installs it from a release
 Each release (a tag `v<version>`, see [Releasing](docs/integration.md#releasing)) has the package attached, built: the archive of `npm pack`, `k-meleon-<version>.tgz`. A project installs it by its address, which stays the same for that version:
 
 ```sh
-npm install https://github.com/jezoock/k-meleon/releases/download/v0.5.1/k-meleon-0.5.1.tgz
+npm install https://github.com/jezoock/k-meleon/releases/download/v0.6.0/k-meleon-0.6.0.tgz
 ```
 
 npm writes the address in the `dependencies` of the project and the checksum of the archive in its lockfile. The project then imports the package as in [Integration](docs/integration.md).
