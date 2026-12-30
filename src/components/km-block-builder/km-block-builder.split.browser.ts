@@ -201,10 +201,21 @@ describe('keys that come before the builder has drawn a split', () => {
     await put(builder, item(builder, 0), 3);
     const content = contentOf(item(builder, 0)) as HTMLElement;
     key(content, 'Enter');
-    // Typed in the first editor, which still has the focus.
+    // Typed while the first editor still has the focus: the key, then its text. It goes to the second part (KM-47).
+    key(content, 'x');
     document.execCommand('insertText', false, 'x');
     await settle(builder);
-    expect(values(builder)).toEqual(['Onex', 'Two']);
+    expect(values(builder)).toEqual(['One', 'xTwo']);
+  });
+
+  it('text that comes without a key goes to the second part too', async () => {
+    const builder = await mountBuilder(p('OneTwo'));
+    await put(builder, item(builder, 0), 3);
+    const content = contentOf(item(builder, 0)) as HTMLElement;
+    key(content, 'Enter');
+    content.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'x', bubbles: true, cancelable: true }));
+    await settle(builder);
+    expect(values(builder)).toEqual(['One', 'xTwo']);
   });
 
   it('two Enters in the same task make an empty block between the parts', async () => {
@@ -345,5 +356,171 @@ describe('the values of an enumeration in the settings', () => {
     builder.labels = { 'tone.info': 'Note', 'acme/callout.tone.danger': 'Peril' };
     await settle(builder);
     expect(await options(builder)).toEqual(['Note', 'warning', 'Peril']);
+  });
+});
+
+describe('a quote with a citation, its only paragraph empty', () => {
+  const cited = (textType = 'plain', citation = 'Ada Lovelace') =>
+    `${p('Before')}\n<!-- km:quote ${JSON.stringify({ citation })} -->\n<!-- km:paragraph ${JSON.stringify({ textType })} -->\n\n<!-- /km:paragraph -->\n<!-- /km:quote -->`;
+  const inQuote = (builder: Builder) => inner(item(builder, 1))[0];
+  const whole = async (builder: Builder) => {
+    expect(typesOf(builder)).toEqual(['paragraph', 'quote']);
+    expect(builder.value).toContain('"citation":"Ada Lovelace"');
+    expect(focused()).toBe(contentOf(inQuote(builder)));
+  };
+
+  it.each(['{Backspace}', '{Enter}'])('keeps the citation as a paragraph after with %s; undo gives the quote back', async keys => {
+    const builder = await mountBuilder(cited());
+    await put(builder, inQuote(builder));
+    await typed(builder, keys);
+    expect(typesOf(builder)).toEqual(['paragraph', 'paragraph', 'paragraph']);
+    expect(values(builder)).toEqual(['Before', '', 'Ada Lovelace']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    await undo(builder);
+    await whole(builder);
+    await redo(builder);
+    expect(values(builder)).toEqual(['Before', '', 'Ada Lovelace']);
+    expect(focused()).toBe(contentOf(item(builder, 1)));
+    await undo(builder);
+    await whole(builder);
+  });
+
+  it('writes the citation as the text type reads it back', async () => {
+    const builder = await mountBuilder(cited('markdown', '# *Ada*'));
+    await put(builder, inQuote(builder));
+    await typed(builder, '{Backspace}');
+    expect(contentOf(item(builder, 2))?.innerHTML).toBe('<p># *Ada*</p>');
+  });
+});
+
+describe('Backspace in an empty first block at the top of the page', () => {
+  const cell = (...content: string[]) => block('column', content.join('\n'));
+  const listItem = (text: string) => block('list-item', text);
+  const columnOf = (builder: Builder, index: number) => inner(inner(item(builder, 0))[index]);
+
+  it.each([
+    ['a list', block('list', `${listItem('')}\n${listItem('Two')}`), (builder: Builder) => inner(item(builder, 0))],
+    ['a quote', block('quote', `${p('')}\n${p('Two')}`), (builder: Builder) => inner(item(builder, 0))],
+    ['a column', block('columns', `${cell(p(''), p('Two'))}\n${cell(p('c'))}`), (builder: Builder) => columnOf(builder, 0)],
+  ])('of %s removes it, the caret at the start of the next one; undo gives it back', async (_name, value, blocksOf) => {
+    const builder = await mountBuilder(value);
+    await put(builder, blocksOf(builder)[0]);
+    await typed(builder, '{Backspace}');
+    expect(blocksOf(builder)).toHaveLength(1);
+    expect(focused()).toBe(contentOf(blocksOf(builder)[0]));
+    await typed(builder, '|');
+    expect(editorOf(blocksOf(builder)[0]).value).toBe('|Two');
+    await undo(builder);
+    await undo(builder);
+    expect(builder.value).toBe(value);
+    expect(focused()).toBe(contentOf(blocksOf(builder)[0]));
+    await redo(builder);
+    expect(blocksOf(builder)).toHaveLength(1);
+    expect(focused()).toBe(contentOf(blocksOf(builder)[0]));
+  });
+
+  it('of a column it was all of leaves the column empty, and goes to the next one', async () => {
+    const value = block('columns', `${cell(p(''))}\n${cell(p('c'))}`);
+    const builder = await mountBuilder(value);
+    await put(builder, columnOf(builder, 0)[0]);
+    await typed(builder, '{Backspace}');
+    expect(columnOf(builder, 0)).toHaveLength(0);
+    expect(focused()).toBe(contentOf(columnOf(builder, 1)[0]));
+    await undo(builder);
+    expect(builder.value).toBe(value);
+    expect(focused()).toBe(contentOf(columnOf(builder, 0)[0]));
+  });
+});
+
+describe('lines that are dropped, or pasted as HTML only, into a heading', () => {
+  const data = (formats: Record<string, string>) => {
+    const transfer = new DataTransfer();
+    for (const [format, value] of Object.entries(formats)) transfer.setData(format, value);
+    return transfer;
+  };
+  /** A paste, or a drop at the end of the line of text of a block. */
+  const give = async (builder: Builder, how: 'paste' | 'drop', formats: Record<string, string>) => {
+    const content = contentOf(item(builder, 0)) as HTMLElement;
+    const transfer = data(formats);
+    if (how === 'paste') content.dispatchEvent(clipboardEvent('paste', transfer));
+    else {
+      const line = content.firstElementChild as HTMLElement;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const box = range.getBoundingClientRect();
+      content.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true, clientX: box.right - 1, clientY: box.top + box.height / 2 }));
+    }
+    await settle(builder);
+  };
+  const heading = async (textType = 'plain') => {
+    const builder = await mountBuilder(block('heading', 'Title', `{"textType":"${textType}"}`));
+    await put(builder, item(builder, 0), 'end');
+    return builder;
+  };
+  const lines: [string, Record<string, string>][] = [
+    ['text', { 'text/plain': ' a\r\nb\n\nc\n' }],
+    ['text and HTML', { 'text/plain': 'a\nb\nc', 'text/html': '<p>a</p><p>b</p><p>c</p>' }],
+    ['HTML only, several paragraphs', { 'text/html': '<p>a</p><p><strong>b</strong></p><p></p><p>c</p>' }],
+    ['HTML only, line breaks', { 'text/html': '<p>a<br>b<br>c</p>' }],
+  ];
+
+  describe.each(['paste', 'drop'] as const)('on a %s', how => {
+    it.each(lines)('are one line, of %s', async (_name, formats) => {
+      const builder = await heading();
+      await give(builder, how, formats);
+      expect(blocks(builder)).toHaveLength(1);
+      expect(values(builder)).toEqual(['Titlea b c']);
+      await undo(builder);
+      expect(values(builder)).toEqual(['Title']);
+      await redo(builder);
+      expect(values(builder)).toEqual(['Titlea b c']);
+      // The caret is back where it was.
+      await undo(builder);
+      await typed(builder, '|');
+      expect(values(builder)).toEqual(['Title|']);
+    });
+
+    it('are one line in Markdown too, of HTML only', async () => {
+      const builder = await heading('markdown');
+      await give(builder, how, { 'text/html': '<p>a</p><p>b</p>' });
+      expect(values(builder)).toEqual(['Titlea b']);
+    });
+
+    it('stay lines in a paragraph', async () => {
+      const builder = await mountBuilder(p('Title'));
+      await put(builder, item(builder, 0), 'end');
+      await give(builder, how, { 'text/html': '<p>a</p><p>b</p>' });
+      expect(values(builder)[0]).toContain('\n');
+    });
+  });
+});
+
+describe('a paste into a heading of a type that reads another format than text', () => {
+  const paste = async (textType: string, value: string, formats: Record<string, string>) => {
+    const builder = await mountBuilder(block('heading', value, `{"textType":"${textType}"}`));
+    await put(builder, item(builder, 0), 'end');
+    const transfer = new DataTransfer();
+    for (const [format, data] of Object.entries(formats)) transfer.setData(format, data);
+    contentOf(item(builder, 0))?.dispatchEvent(clipboardEvent('paste', transfer));
+    await settle(builder);
+    return builder;
+  };
+
+  it.each<[string, Record<string, string>]>([
+    ['paragraphs', { 'text/html': '<p>aa</p><p>bb</p>' }],
+    ['a list', { 'text/html': '<ul><li>aa</li><li>bb</li></ul>' }],
+    ['a line break', { 'text/html': 'aa<br>bb' }],
+    ['paragraphs beside a text of one line', { 'text/plain': 'aa bb', 'text/html': '<p>aa</p><p>bb</p>' }],
+  ])('is one line in the HTML type: %s', async (_name, formats) => {
+    const builder = await paste('html', '<h2>T</h2>', formats);
+    expect(values(builder)).toEqual(['<h2>Taa bb</h2>']);
+  });
+
+  it('is one line in the RTF type, from RTF alone', async () => {
+    const builder = await paste('rtf', '{\\rtf1\\ansi T}', { 'text/rtf': '{\\rtf1\\ansi aa\\par bb\\par}' });
+    expect(blocks(builder)).toHaveLength(1);
+    expect(contentOf(item(builder, 0))?.innerHTML).toBe('<p>Taa bb</p>');
+    expect(values(builder)[0]).toContain('Taa bb');
+    expect(values(builder)[0]).not.toContain('\\par bb');
   });
 });

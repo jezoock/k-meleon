@@ -131,6 +131,11 @@ export interface EditorEngineOptions {
    * keys, the "Undo" of the browser, `exec()` or a toolbar.
    */
   hostHistory?(): boolean;
+  /**
+   * The content is one line now (a heading of the block builder): what is pasted or dropped with several lines goes in as one,
+   * a space where each line ended. Read at each paste and drop.
+   */
+  singleLine?(): boolean;
   /** Called after each change of the content. */
   onChange?(change: ContentChange): void;
   /** Called when the selection moved, or the marks at the caret changed (by the user or a command, not by a change from code). */
@@ -195,6 +200,14 @@ export interface JoinedContent {
 export interface SplitContent {
   before: string;
   after: string;
+}
+
+/** What one editor of a type hands to another (`EditorEngine.carry()`). */
+export interface CarriedContent {
+  document: KmDocument;
+  selection: CaretSelection;
+  /** The marks typed text would get, when they were set apart from the text around the caret. */
+  marks?: unknown[];
 }
 
 /** The content of the editor at a moment, to tell later whether it changed (`EditorEngine.snapshot()`). Opaque. */
@@ -417,6 +430,7 @@ export class EditorEngine {
   private readonly onToggleSource: EditorEngineOptions['onToggleSource'];
   private readonly canToggleSource: EditorEngineOptions['canToggleSource'];
   private readonly hostHistory: EditorEngineOptions['hostHistory'];
+  private readonly singleLine: EditorEngineOptions['singleLine'];
   private readonly mode: EditorMode;
   private readonly resolveType: EditorEngineOptions['resolveType'];
   private readonly host: HTMLElement | undefined;
@@ -487,6 +501,7 @@ export class EditorEngine {
     this.onToggleSource = options.onToggleSource;
     this.canToggleSource = options.canToggleSource;
     this.hostHistory = options.hostHistory;
+    this.singleLine = options.singleLine;
     this.mode = options.mode ?? 'rich';
     this.resolveType = options.resolveType;
     this.host = options.host;
@@ -754,9 +769,16 @@ export class EditorEngine {
     return undefined;
   }
 
-  /** Pastes a text at the selection, as the user pasting it would (a host that changed what the clipboard holds). */
-  pasteText(text: string): void {
-    this.view?.pasteText(text);
+  /**
+   * A line of plain text as a value of the type: what would read as something else is escaped. `undefined` when the type
+   * cannot say it as it is (it would not read back as that text).
+   */
+  writeText(text: string): string | undefined {
+    const block = { type: defaultBlockOf(this.textType), content: [{ type: 'text', text }] };
+    const { node } = toEngineDocument(this.schema, { type: 'doc', content: [block] });
+    const value = this.write(node);
+    const read = toEngineDocument(this.schema, readValue(this.textType, value, { resolveType: this.resolveType }));
+    return !read.losses.length && read.node.eq(node) && node.textContent === text ? value : undefined;
   }
 
   /**
@@ -769,6 +791,24 @@ export class EditorEngine {
     const { doc } = this.state;
     const clamp = (position: number) => Math.min(Math.max(0, position), doc.content.size);
     this.dispatch(this.state.tr.setSelection(TextSelection.between(doc.resolve(clamp(selection.anchor)), doc.resolve(clamp(selection.head)))).scrollIntoView());
+  }
+
+  /** The content, the selection and the marks typed text would get, for another editor of the type (`takeOver()`). */
+  carry(): CarriedContent {
+    this.flushSelection();
+    return { document: this.getDocument(), selection: this.caretSelection, marks: this.state.storedMarks?.map(mark => mark.toJSON()) };
+  }
+
+  /** Puts in what an editor of the same type carried, as a change of code would (no `kmInput`). */
+  takeOver({ document, selection, marks }: CarriedContent): void {
+    this.setDocument(document, { addToHistory: true });
+    this.restore(undefined, selection);
+    if (marks) this.dispatch(this.state.tr.setStoredMarks(marks.map(mark => this.schema.markFromJSON(mark))));
+  }
+
+  /** Whether an input method is composing text in the view. */
+  get isComposing(): boolean {
+    return !!this.view?.composing;
   }
 
   // The selected text
@@ -955,7 +995,7 @@ export class EditorEngine {
       keymap({ Enter: chainCommands(splitAtSoftBreak(chainCommands(...splitItems, baseKeymap.Enter)), ...splitItems) }),
       // A line break where the type has no binding for it: a new block, as Enter.
       keymap({ ...baseKeymap, 'Shift-Enter': baseKeymap.Enter }),
-      clipboardPlugin(type, this.schema, this.resolveType),
+      clipboardPlugin(type, this.schema, this.resolveType, () => !!this.singleLine?.()),
       placeholderPlugin(() => this.placeholder, this.schema.nodes[defaultBlockOf(type)]),
     ];
   }
@@ -1531,6 +1571,18 @@ export class EditorEngine {
     const limit = doc.content.size - 1;
     const at = (offset: number) => 1 + Math.min(Math.max(0, offset), Math.max(0, limit - 1));
     this.setSelectionQuietly(TextSelection.between(doc.resolve(at(offsets.anchor)), doc.resolve(at(offsets.head))));
+  }
+
+  /**
+   * Types a text at the selection, as the user would (input rules apply): for a host that takes an input whose own insertion
+   * cannot be trusted, because it changed what is being typed into.
+   */
+  typeText(text: string): void {
+    const view = this.view;
+    if (!view) return;
+    const { from, to } = view.state.selection;
+    const insert = () => view.state.tr.insertText(text, from, to).scrollIntoView();
+    if (!view.someProp('handleTextInput', handle => handle(view, from, to, text, insert))) view.dispatch(insert());
   }
 
   private setSelectionQuietly(selection: Selection) {

@@ -427,6 +427,7 @@ export class KmEditor {
       host: this.hostContainer,
       checkboxLabel: () => this.labelText('taskCompleted', 'taskCompleted'),
       hostHistory: this.isHostHistory,
+      singleLine: this.isSingleLine,
       plugins: this.pluginList(),
       onPluginAttributes: this.pluginAttributesHandler,
       onChange: this.changeHandler,
@@ -459,6 +460,9 @@ export class KmEditor {
 
   /** A component that holds editors keeps their history (`data-km-history="host"`, the block builder). */
   private isHostHistory = () => this.hostContainer.getAttribute('data-km-history') === 'host';
+
+  /** A component that holds editors says which hold one line (`data-km-lines="one"`, the heading of the block builder). */
+  private isSingleLine = () => this.hostContainer.getAttribute('data-km-lines') === 'one';
 
   private changeHandler = (change: ContentChange) => {
     // The editor swapping its engines puts content in one (the source applied to the rich view): not a change of the value. What
@@ -666,6 +670,7 @@ export class KmEditor {
       mode: 'source',
       host: this.hostContainer,
       hostHistory: this.isHostHistory,
+      singleLine: this.isSingleLine,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,
       onToggleSource: () => this.toggleSource(),
@@ -1469,8 +1474,15 @@ export class KmEditor {
       isStep: () => (this.sourceEngine ?? engine).isStepChange,
       join: value => (this.sourceEngine ? undefined : engine.joinWith(value)),
       split: () => (this.sourceEngine ? undefined : engine.splitContent()),
-      paste: text => (this.sourceEngine ?? engine).pasteText(text),
+      write: text => engine.writeText(text),
       restore: (value, selection) => (this.sourceEngine ?? engine).restore(value, selection),
+      carry: () => (this.sourceEngine ?? engine).carry(),
+      takeOver: carried => (this.sourceEngine ?? engine).takeOver(carried),
+      composing: () => (this.sourceEngine ?? engine).isComposing,
+      type: text => (this.sourceEngine ?? engine).typeText(text),
+      focus: at => {
+        if (!this.isDisabled) (this.sourceEngine ?? engine).focus(at);
+      },
       // The plugins run in the rich view only.
       pluginKey: event => !this.sourceEngine && engine.pluginKey(event),
       pluginExpanded: () => !this.sourceEngine && engine.pluginExpanded,

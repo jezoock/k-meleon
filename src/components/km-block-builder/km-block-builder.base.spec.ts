@@ -157,6 +157,69 @@ describe('Backspace', () => {
     }
   });
 
+  // A quote says who said it: that is text, which the key never takes away with the quote.
+  const cited = `<!-- km:quote {"citation":"Ada"} -->\n${p('')}\n<!-- /km:quote -->`;
+  const emptyOf = (tree: BlockTree) => at(tree, 1, 0).id;
+  const write = (text: string) => `\\${text}`;
+
+  it('in the only block of a quote with a citation, empty, keeps the citation as a paragraph after', () => {
+    const tree = read(`${p('a')}\n${cited}\n${p('b')}`);
+    const plan = backspacePlan(model, tree, emptyOf(tree), emptyEnd, undefined, write);
+    expect(plan?.kind).toBe('unwrap');
+    // Written by the text type: what it would read as something else is escaped.
+    if (plan?.kind === 'unwrap') expect(applied(tree, plan.operation)).toBe([p('a'), p(''), p('\\Ada'), p('b')].join('\n'));
+  });
+
+  it('keeps the quote where its citation cannot be kept', () => {
+    const tree = read(`${p('a')}\n${cited}`);
+    expect(backspacePlan(model, tree, emptyOf(tree), emptyEnd)?.kind).toBe('move');
+    expect(backspacePlan(model, tree, emptyOf(tree), emptyEnd, undefined, () => undefined)?.kind).toBe('move');
+  });
+
+  it('Enter there keeps it too', () => {
+    const tree = read(`${p('a')}\n${cited}`);
+    const plan = enter(model, tree, emptyOf(tree), emptyEnd, undefined, undefined, write);
+    expect(applied(tree, plan!.operation)).toBe([p('a'), p(''), p('\\Ada')].join('\n'));
+    // And where it cannot, the quote stays and takes another paragraph.
+    expect(enter(model, tree, emptyOf(tree), emptyEnd)?.block.type).toBe('paragraph');
+    expect(applied(tree, enter(model, tree, emptyOf(tree), emptyEnd)!.operation)).toContain('"citation":"Ada"');
+  });
+
+  describe('in an empty first block at the top of the page', () => {
+    const column = (...content: string[]) => wrap('column', ...content);
+    const planOf = (value: string, ...path: number[]) => {
+      const tree = read(value);
+      return { tree, plan: backspacePlan(model, tree, at(tree, ...path).id, emptyEnd) };
+    };
+
+    it.each([
+      ['a list', wrap('list', item(''), item('b')), wrap('list', item('b')), [0, 0]],
+      ['a quote', wrap('quote', p(''), p('b')), wrap('quote', p('b')), [0, 0]],
+      ['a column', wrap('columns', column(p(''), p('b')), column(p('c'))), wrap('columns', column(p('b')), column(p('c'))), [0, 0, 0]],
+      ['a column it was all of', wrap('columns', column(p('')), column(p('c'))), wrap('columns', column(), column(p('c'))), [0, 0, 0]],
+    ])('of %s, removes it and goes to the block after', (_name, value, expected, path) => {
+      const { tree, plan } = planOf(value, ...path);
+      expect(plan).toMatchObject({ kind: 'delete', operation: { op: 'remove', id: at(tree, ...path).id } });
+      if (plan?.kind !== 'delete') return;
+      expect(applied(tree, plan.operation)).toBe(expected);
+      expect(plan.next?.kind).toBe('text');
+      expect(plan.previous).toBeUndefined();
+    });
+
+    it('goes to the text of the list after, or to a block without text', () => {
+      const list = planOf(wrap('columns', column(p('')), column(wrap('list', item('c')))), 0, 0, 0);
+      expect(list.plan?.kind === 'delete' && list.plan.next).toBe(at(list.tree, 0, 1, 0, 0));
+      const separator = planOf(wrap('columns', column(p('')), column(leaf('separator'))), 0, 0, 0);
+      expect(separator.plan?.kind === 'delete' && separator.plan.next?.type).toBe('separator');
+    });
+
+    it('leaves a text to the editor, and a block at the top level as it was', () => {
+      expect(planOf(wrap('list', item('a'), item('b')), 0, 0).plan).toBeUndefined();
+      const tree = read(`${p('')}\n${p('b')}`);
+      expect(backspacePlan(model, tree, at(tree, 0).id, emptyEnd)).toBeUndefined();
+    });
+  });
+
   it('joins items of a list, and never code', () => {
     const list = read(wrap('list', item('a'), item('b')));
     expect(backspacePlan(model, list, at(list, 0, 1).id, start)?.kind).toBe('join');

@@ -1,7 +1,7 @@
 // What a component that holds editors (the block builder) asks one, synchronously: it dispatches `kmPort` on the element
 // (not bubbling), and the editor puts its port in the detail. Internal: not part of the API of km-editor.
 
-import type { CaretContext, CaretSelection, JoinedContent, SplitContent } from '../../engine';
+import type { CaretContext, CaretSelection, CarriedContent, JoinedContent, SplitContent } from '../../engine';
 
 /** The event that asks an editor for its port. */
 export const PORT_EVENT = 'kmPort';
@@ -23,10 +23,22 @@ export interface EditorPort {
   join(value: string): JoinedContent | undefined;
   /** The content split in two at the caret (`EditorEngine.splitContent()`); `undefined` in the source view. */
   split(): SplitContent | undefined;
-  /** Pastes a text at the caret, for a host that took a paste to change it. */
-  paste(text: string): void;
+  /** A line of plain text as a value of the editor's type (`EditorEngine.writeText()`). */
+  write(text: string): string | undefined;
   /** Puts back a value and a selection the host kept, without `kmInput`. */
   restore(value: string | undefined, selection?: CaretSelection): void;
+  /**
+   * The content and the caret now, for an editor of the same text type to go on with (`takeOver()`): as they are, a space the
+   * value would not keep included. The builder moves what was typed in one editor to another with these (the rich view).
+   */
+  carry(): CarriedContent;
+  takeOver(carried: CarriedContent): void;
+  /** Whether an input method is composing text: the focus must not move then. */
+  composing(): boolean;
+  /** Types a text at the caret, for a host that took an input before the browser inserted it. */
+  type(text: string): void;
+  /** Focuses the editable element at once, without waiting for `setFocus()`; `at` as there. */
+  focus(at?: 'start' | 'end'): void;
   /**
    * Gives the key handlers of the editor's plugins (`onKey()`) a key the host heard first, in the capture phase: `true` when one
    * took it (an open suggestion list takes Enter, Escape and the arrows), and the host stops the key then.
