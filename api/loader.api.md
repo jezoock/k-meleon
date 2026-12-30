@@ -60,7 +60,7 @@ export namespace Components {
         // @readonly
         "pendingUploads": number;
         // @experimental
-        "plugins": EditorPlugin[];
+        "plugins": readonly EditorPlugin[];
         "readonly": boolean;
         "redo": () => Promise<boolean>;
         "reportValidity": () => Promise<boolean>;
@@ -96,7 +96,7 @@ export namespace Components {
         "name": string;
         "placeholder": string;
         // @experimental
-        "plugins": EditorPlugin[];
+        "plugins": readonly EditorPlugin[];
         "print": (options?: PrintOptions) => Promise<boolean>;
         "printLayout": (options?: PrintOptions) => Promise<PrintPreview | null>;
         "readonly": boolean;
@@ -299,7 +299,7 @@ export interface EditorPlugin {
     // Warning: (ae-forgotten-export) The symbol "PluginContext" needs to be exported by the entry point index.d.ts
     // Warning: (ae-forgotten-export) The symbol "Dispose" needs to be exported by the entry point index.d.ts
     //
-    setup?(context: PluginContext): Dispose | void;
+    setup?(context: PluginContext): Dispose | void | PromiseLike<Dispose | void>;
 }
 
 // @experimental
@@ -337,7 +337,7 @@ export namespace JSX {
         // @readonly
         "pendingUploads"?: number;
         // @experimental
-        "plugins"?: EditorPlugin[];
+        "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;
         "upload"?: BlockUpload;
@@ -382,7 +382,7 @@ export namespace JSX {
         "onKmTypeChange"?: (event: KmEditorCustomEvent<TypeChangeDetail>) => void;
         "placeholder"?: string;
         // @experimental
-        "plugins"?: EditorPlugin[];
+        "plugins"?: readonly EditorPlugin[];
         "readonly"?: boolean;
         "required"?: boolean;
         "toolbar"?: boolean;

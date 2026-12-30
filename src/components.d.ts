@@ -80,7 +80,7 @@ export namespace Components {
           * @experimental 
           * @default []
          */
-        "plugins": EditorPlugin[];
+        "plugins": readonly EditorPlugin[];
         /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */
@@ -216,7 +216,7 @@ export namespace Components {
           * @experimental 
           * @default []
          */
-        "plugins": EditorPlugin[];
+        "plugins": readonly EditorPlugin[];
         /**
           * Prints the content as its text type lays it out (`screenplay`: pages of A4 or US Letter, `options.paper`), with the print dialog of the browser. The pages are put in the document, out of sight on screen, and taken out when the dialog closes; the content, the value and the history do not change. `false`, printing nothing, for a type that cannot be printed, or when the editor left the document or another `print()` replaced this one before the dialog opened.
          */
@@ -525,7 +525,7 @@ declare namespace LocalJSX {
           * @experimental 
           * @default []
          */
-        "plugins"?: EditorPlugin[];
+        "plugins"?: readonly EditorPlugin[];
         /**
           * The user can read the blocks, go through them, select and copy their text, but not change them: no toolbar, no "+", no drag, and read-only editors. The value is submitted with the form. Code keeps its power (`value`, `setDocument()`).
          */
@@ -640,7 +640,7 @@ declare namespace LocalJSX {
           * @experimental 
           * @default []
          */
-        "plugins"?: EditorPlugin[];
+        "plugins"?: readonly EditorPlugin[];
         /**
           * The user can read, select and copy the content, but not edit it. The editor stays in the Tab order, and its value is submitted with the form (`aria-readonly`, and, as a native read-only field, it is not validated). Code keeps its power over the content, as with a native read-only field: `value`, `setValue()`, `setDocument()`, `exec()`, `undo()` and `redo()` still change it.
          */

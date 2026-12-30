@@ -5,7 +5,10 @@ import type { CommandArgs, CommandId, EditOperation, StateQuery } from './comman
 import type { Attrs, KmDocument, Position } from './document';
 import type { EditorMode } from './editor';
 
-/** The selection, and what it is in. */
+/**
+ * The selection, and what it is in. The editor implements it: it may gain members in a minor release, so that a host implements
+ * it in its tests only.
+ */
 export interface SelectionInfo {
   /** Where the selection started (it does not move when the selection is extended). */
   anchor: Position;

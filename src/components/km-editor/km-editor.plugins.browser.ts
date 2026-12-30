@@ -243,6 +243,25 @@ describe('plugins: their context', () => {
     expect(editor.querySelector('.whole, .pin')).toBeNull();
   });
 
+  it('leave nodeName out of the attributes of a decoration, and say so: nothing is wrapped (ADR 0012)', async () => {
+    const errors = consoleErrors();
+    const editor = await editorOf('markdown', 'one two');
+    let context: PluginContext | undefined;
+    editor.plugins = [{ name: 'marker', setup: own => void (context = own) }];
+    context?.setDecorations([
+      { kind: 'inline', from: 5, to: 8, class: 'found', attrs: { 'nodeName': 'mark', 'data-x': '1' } },
+      { kind: 'block', at: 1, class: 'whole', attrs: { nodeName: 'section' } },
+    ]);
+    await nextFrame();
+    expect(content(editor).querySelector('mark, section, [nodename]')).toBeNull();
+    // The rest of the decorations applies.
+    expect(editor.querySelector('.found')?.textContent).toBe('two');
+    expect(editor.querySelector('.found')?.getAttribute('data-x')).toBe('1');
+    expect(content(editor).querySelector('p.whole')?.textContent).toBe('one two');
+    // Once for the call, with the name of the plugin.
+    expect(errors()).toEqual(['k-meleon: the plugin "marker" failed in setDecorations().']);
+  });
+
   it('give the rectangle of a position, and show elements in an overlay layer that nothing around the editor clips', async () => {
     await mount('<div style="overflow: hidden; height: 60px; transform: translateZ(0)"><km-editor type="markdown"></km-editor></div>');
     const editor = document.querySelector('km-editor') as Editor;

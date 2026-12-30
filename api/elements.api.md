@@ -19,7 +19,7 @@ name: string; // attribute: name, reflected
 // @readonly
 pendingUploads: number; // attribute: pending-uploads
 // @experimental
-plugins: EditorPlugin[]; // no attribute, default: []
+plugins: readonly EditorPlugin[]; // no attribute, default: []
 readonly: boolean; // attribute: readonly, reflected
 required: boolean; // attribute: required, reflected
 upload?: BlockUpload; // no attribute
@@ -83,7 +83,7 @@ mode: EditorMode; // attribute: mode, reflected, mutable, default: 'rich'
 name: string; // attribute: name, reflected
 placeholder: string; // attribute: placeholder
 // @experimental
-plugins: EditorPlugin[]; // no attribute, default: []
+plugins: readonly EditorPlugin[]; // no attribute, default: []
 readonly: boolean; // attribute: readonly, reflected
 required: boolean; // attribute: required, reflected
 toolbar: boolean; // attribute: toolbar, default: false

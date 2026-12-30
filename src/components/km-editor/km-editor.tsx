@@ -237,7 +237,7 @@ export class KmEditor {
    * console error). Experimental in 0.5.0.
    * @experimental
    */
-  @Prop() plugins: EditorPlugin[] = [];
+  @Prop() plugins: readonly EditorPlugin[] = [];
 
   /** The validity of the editor, as the `validity` of a native control (read-only; once the component is loaded). */
   @Prop() get validity(): ValidityState {
@@ -516,7 +516,7 @@ export class KmEditor {
   }
 
   /** The plugins of `plugins`: an array, else none. */
-  private pluginList(): EditorPlugin[] {
+  private pluginList(): readonly EditorPlugin[] {
     return Array.isArray(this.plugins) ? this.plugins : [];
   }
 

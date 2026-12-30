@@ -212,7 +212,7 @@ export class PluginRuntime {
     }
   }
 
-  /** Runs a setup. One that throws, or whose promise rejects (an `async` setup), is reported and stopped. */
+  /** Runs a setup. One that throws, or whose promise (any thenable) rejects (an `async` setup), is reported and stopped. */
   private setUp(owner: ActivePlugin, setup: NonNullable<EditorPlugin['setup']>) {
     let result: unknown;
     try {
@@ -227,8 +227,9 @@ export class PluginRuntime {
       owner.dispose = result as Dispose | void;
       return;
     }
-    // An `async` setup: its disposer comes later, and runs at once if the plugin stopped meanwhile.
-    result.then(
+    // An `async` setup: its disposer comes later, and runs at once if the plugin stopped meanwhile. A thenable of its own is taken
+    // as `await` takes it: one whose `then()` throws is a rejection, not an error of the editor.
+    Promise.resolve(result).then(
       dispose => {
         if (typeof dispose !== 'function') return;
         if (owner.alive) owner.dispose = dispose as Dispose;
@@ -349,10 +350,15 @@ export class PluginRuntime {
   private decorationsOf(owner: ActivePlugin, decorations: readonly Decoration[], doc: Node): PmDecoration[] {
     const size = doc.content.size;
     const inDoc = (position: unknown): position is number => typeof position === 'number' && Number.isInteger(position) && position >= 0 && position <= size;
-    const attrsOf = (decoration: { class?: string; attrs?: Readonly<Record<string, string>> }) => ({
-      ...(decoration.attrs ?? {}),
-      ...(decoration.class ? { class: decoration.attrs?.class ? `${decoration.attrs.class} ${decoration.class}` : decoration.class } : {}),
-    });
+    // The attributes of a decoration are those of the DOM: the engine takes `nodeName` as an element to wrap the range in, which
+    // is no part of the contract. Left out, and told once for a call, however many decorations have it.
+    let wraps = false;
+    const attrsOf = (decoration: { class?: string; attrs?: Readonly<Record<string, string>> }) => {
+      const { nodeName, ...attrs }: Record<string, string> = { ...(decoration.attrs ?? {}) };
+      if (nodeName !== undefined) wraps = true;
+      if (decoration.class) attrs.class = attrs.class ? `${attrs.class} ${decoration.class}` : decoration.class;
+      return attrs;
+    };
     const result: PmDecoration[] = [];
     for (const decoration of decorations ?? []) {
       const spec = { owner: owner.id };
@@ -380,6 +386,7 @@ export class PluginRuntime {
         result.push(PmDecoration.widget(decoration.at, toDOM, { ...spec, side: decoration.side === -1 ? -1 : 1 }));
       }
     }
+    if (wraps) report(owner.name, 'setDecorations()', new TypeError('"nodeName" is not an attribute of the DOM: left out'));
     return result;
   }
 

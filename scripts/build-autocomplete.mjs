@@ -7,7 +7,7 @@
 //
 // Run by `npm run build` after Stencil, which empties dist/.
 
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -47,61 +47,8 @@ await build({
 // An ES module, said to Node by a `package.json` of the folder, as for the text types.
 writeFileSync(join(outDir, 'package.json'), `${JSON.stringify({ type: 'module' }, null, 2)}\n`);
 
-writeFileSync(
-  join(outDir, 'index.d.ts'),
-  `import type { AutocompleteTrigger, CharacterNamesOptions, CreateAutocomplete, DataProvider, JsonSourceOptions, StaticSourceOptions, StaticSuggestion } from 'k-meleon';
-
-export type {
-  AutocompleteInsert,
-  AutocompleteMatch,
-  AutocompleteOptions,
-  AutocompleteTrigger,
-  CharacterNamesOptions,
-  DataProvider,
-  JsonSourceOptions,
-  SearchOptions,
-  StaticSourceOptions,
-  StaticSuggestion,
-  Suggestion,
-} from 'k-meleon';
-
-/**
- * Creates the autocompletion plugin, for \`<km-editor>.plugins\` or \`TextType.plugins\`: a list of suggestions while a trigger is
- * typed (\`@lé\`), and an entity (or text) in its place once one is chosen. Throws a \`TypeError\` for options it cannot run.
- * @experimental
- */
-export declare const createAutocomplete: CreateAutocomplete;
-
-/**
- * A provider over a list in memory: suggestions, or strings. Matching ignores case and accents: the start of a label first,
- * then the start of a word, then \`keywords\`.
- * @experimental
- */
-export declare const staticSource: (items: readonly (StaticSuggestion | string)[], options?: StaticSourceOptions) => DataProvider;
-
-/**
- * A provider over a JSON endpoint, or over a JSON file fetched once and filtered in the page (\`filter\`). Throws a
- * \`TypeError\` for options it cannot run.
- * @experimental
- */
-export declare const jsonSource: (options: JsonSourceOptions) => DataProvider;
-
-/**
- * A trigger for the character lines of a screenplay: the characters of the script (in a block builder, of every screenplay block
- * of the page) and \`names\`, inserted as text.
- * @experimental
- */
-export declare const characterNames: (options?: CharacterNamesOptions) => AutocompleteTrigger;
-
-/** The English texts of the list, by label key of the editor (\`labels\` of \`<km-editor>\` translates them). */
-export declare const AUTOCOMPLETE_LABELS: {
-  readonly autocompleteList: string;
-  readonly autocompleteLoading: string;
-  readonly autocompleteEmpty: string;
-  readonly autocompleteCountOne: string;
-  readonly autocompleteCount: string;
-};
-`,
-);
+// The declarations, written by hand and checked against the code (scripts/declarations/autocomplete.d.ts), without its header.
+const declarations = readFileSync(join(root, 'scripts/declarations/autocomplete.d.ts'), 'utf8');
+writeFileSync(join(outDir, 'index.d.ts'), declarations.slice(declarations.indexOf('import type')));
 
 console.log('Built the autocompletion in dist/autocomplete/: index.js');

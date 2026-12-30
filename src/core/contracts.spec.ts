@@ -137,4 +137,25 @@ describe('the contract types', () => {
     expectTypeOf(createAutocomplete).returns.toEqualTypeOf<EditorPlugin>();
     expectTypeOf(createAutocomplete).toExtend<CreateAutocomplete>();
   });
+
+  it('type the plugins of the components as a read-only list, that of a text type included (ADR 0012)', () => {
+    const plugin: EditorPlugin = { name: 'p' };
+    const list: readonly EditorPlugin[] = [plugin];
+    const type = {} as TextType;
+    const editor = {} as HTMLKmEditorElement;
+    const builder = {} as HTMLKmBlockBuilderElement;
+    editor.plugins = list;
+    editor.plugins = type.plugins!;
+    builder.plugins = list;
+    builder.plugins = type.plugins!;
+    // What is read back is read-only too: assign a new list (the editor never saw a push into the one it has).
+    // @ts-expect-error A read-only list has no push().
+    const push = () => editor.plugins.push(plugin);
+    // @ts-expect-error Nor that of the builder.
+    const pushInBuilder = () => builder.plugins.push(plugin);
+    expect([push, pushInBuilder]).toHaveLength(2);
+    // The contract of the editor has what the component has.
+    expectTypeOf<HTMLKmEditorElement['plugins']>().toEqualTypeOf<EditorApi['plugins']>();
+    expectTypeOf<HTMLKmEditorElement['getEntities']>().toEqualTypeOf<EditorApi['getEntities']>();
+  });
 });

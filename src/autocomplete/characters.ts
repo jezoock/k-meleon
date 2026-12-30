@@ -17,7 +17,7 @@
 import { fold } from '../core/fold';
 import { CHANGED_TEXTBLOCK, PAGE_BLOCKS_EVENT } from '../core/internal';
 import type { PageBlocks, PageBlocksDetail } from '../core/internal';
-import type { AutocompleteTrigger, CharacterNamesOptions, DataProvider, KmDocument, KmNode, PluginContext } from '../core';
+import type { AutocompleteTrigger, CharacterNamesOptions, DataProvider, KmDocument, KmNode, ProviderContext } from '../core';
 import { staticSource } from './static-source';
 
 /** The most characters a script is read for, and the longest name one has. */
@@ -99,7 +99,7 @@ export const mergeCharacters = (scripts: Iterable<ReadonlyMap<string, Character>
 };
 
 /** The page around an editor, in a block builder; `undefined` outside one. */
-const pageOf = (context: PluginContext): PageBlocks | undefined => {
+const pageOf = (context: ProviderContext): PageBlocks | undefined => {
   const detail: PageBlocksDetail = { textType: context.textType };
   context.host.dispatchEvent(new CustomEvent(PAGE_BLOCKS_EVENT, { bubbles: true, detail }));
   return detail.page;
@@ -152,7 +152,7 @@ const providerOf = (characters: Iterable<Character>, cast: readonly string[]): D
  * The provider of one editor: the names of its script, collected for the cue being written, and, in a block builder, those of
  * the other screenplay blocks, listed again when one of them changed.
  */
-const connected = (context: PluginContext, cast: readonly string[], pages: PageCache): DataProvider => {
+const connected = (context: ProviderContext, cast: readonly string[], pages: PageCache): DataProvider => {
   let cue: { start: number; block: string; characters: Map<string, Character> } | undefined;
   let listed: { cue: object; page: PageBlocks | undefined; source: DataProvider } | undefined;
   /** Where the textblock of the caret starts. */

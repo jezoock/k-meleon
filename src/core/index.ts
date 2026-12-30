@@ -25,6 +25,7 @@ export type {
   CharacterNamesOptions,
   CreateAutocomplete,
   DataProvider,
+  ProviderContext,
   JsonSourceOptions,
   SearchOptions,
   StaticSourceOptions,

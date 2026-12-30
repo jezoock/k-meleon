@@ -4,6 +4,8 @@
 import type { CommandArgs, CommandId, KeyChord, PromptFieldKind } from './commands';
 import type { SelectionInfo } from './context';
 import type { KmDocument } from './document';
+import type { Entity } from './entity';
+import type { EditorPlugin } from './plugin';
 import type { PrintLayout, PrintOptions } from './print';
 import type { LabelKey } from './schema';
 import type { TextTypeName, ToolbarItem } from './text-type';
@@ -62,6 +64,18 @@ export interface EditorProperties {
   toolbar: boolean;
   /** The texts of the editor, as an object or a JSON string; the English or browser's ones for what is missing. */
   labels?: EditorLabels | string;
+  /**
+   * The plugins of the host (`EditorPlugin`, docs/guides/plugins.md): behaviour in code, with commands, key bindings and input rules
+   * as data, and a `setup()` that runs while the plugin is active. A property only (no attribute): `editor.plugins = [mentions]`.
+   * They come before the plugins of the text type: their key handlers and bindings run first. A plugin is active while the rich
+   * view is shown: its setup runs when the editor connects, when its type changes and when this property is given other plugins,
+   * its disposer when the editor disconnects, the type changes, the plugins change or the source view opens. A new array of the
+   * same plugin objects, in the same order, changes nothing: they keep running. A name is unique among the active plugins: a
+   * second plugin with the name of one before it, or one whose data the editor cannot use (a chord that is none), is refused (a
+   * console error). Experimental in 0.5.0.
+   * @experimental
+   */
+  plugins: readonly EditorPlugin[];
   /** The validity, as the `validity` of a native control (read-only). */
   readonly validity: ValidityState;
   /** The message of an invalid editor, as the `validationMessage` of a native control (read-only). */
@@ -182,6 +196,14 @@ export interface EditorMethods {
   setValue(value: string, options?: SetContentOptions): Promise<void>;
   /** The document, as JSON. */
   getDocument(): Promise<KmDocument>;
+  /**
+   * The linked entities of the content (`entity` atoms: the mentions an autocompletion inserted), in the order of the text:
+   * `{ kind, id, label }`. In the source view, those of the typed source. While the text type loads, it is waited for: the
+   * answer is that of the value read in it, not of the plain text shown meanwhile. Experimental in 0.5.0; `readEntities()`
+   * of `k-meleon` reads them from a value without an editor (in Node too).
+   * @experimental
+   */
+  getEntities(): Promise<Entity[]>;
   /** Replaces the content with a document; nodes that the schema of the type does not allow are dropped (a `kmError`). */
   setDocument(document: KmDocument, options?: SetContentOptions): Promise<void>;
   /** What is selected, in the syntax of the active type, and an id to replace it later. */
