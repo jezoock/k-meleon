@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
+A follow-up to the autocompletion release, with no new public API. `jsonSource()` works in applications that are not served over HTTP (Capacitor, Tauri, Electron), the character names of a screenplay come from the whole page in the block builder, and keys typed right after Enter in the builder go to the new block. Plugins, entities and autocompletion stay experimental.
+
+### Changed
+
+- `jsonSource()` accepts a URL of the page's own origin (the scheme and authority of `document.baseURI`), relative or absolute, whatever its scheme: `capacitor://localhost/`, `tauri://localhost/`, an Electron app protocol. Any other URL must still be `http:` or `https:`, and `javascript:`, `data:` and `blob:` are always refused. A `file:` URL needs the host's `fetch`, and the error says so. No request is sent for a query with `/` or `\` in the path of a URL that is not `http:` or `https:`, also when a function URL changes the query ([Autocompletion](docs/guides/autocomplete.md), [ADR 0011](docs/adr/0011-autocomplete.md), KM-46).
+- `characterNames()` in a `<km-block-builder>` suggests the names of every text block of the editor's text type, in page order, blocks with no editor drawn included; outside a builder nothing changes (KM-46).
+- The block builder: keys typed right after Enter, Backspace or a choice in the "/" menu go to the new block. The editor where the key was pressed stands in for it until its own editor is ready, input method compositions and text without a key included; a toolbar button pressed meanwhile does not take the keys back, and Alt+F10 waits for the new block's toolbar (KM-47, [ADR 0008](docs/adr/0008-block-builder.md)).
+- The block builder: Backspace in an empty first block of a container at the top of the page removes the block and puts the caret at the start of the next one; where the container's `min` forbids the removal, only the caret moves (KM-47).
+- The website: the landing page presents the whole of 0.5 (the text types with a type picker in its editor, the block builder, the autocompletion, the guides) (KM-50).
+
+### Fixed
+
+- The block builder: a quote keeps its citation when Enter or Backspace takes the quote away from its empty only paragraph, in one undo step (KM-47, [ADR 0009](docs/adr/0009-base-blocks.md)).
+- The block builder: several lines pasted or dropped into a heading become one line, whatever the heading's text type (plain, Markdown, HTML, RTF) and the format the clipboard is read from; the rule is in the engine, for paste and drop (KM-47).
+- The integration guide no longer says that `plain` has no toolbar buttons: it has undo and redo (KM-50).
+
+### Documentation
+
+- The HTML type collapses a double space inserted by an autocompletion as it does typed text: the guide says that `insert: 'text'` follows the whitespace rule of the text type (KM-46).
+- The plugins guide says that a plugin should take Enter only while it shows something (KM-46).
+
 ## [0.5.0] - 2026-12-28
 
 Autocompletion from linked data.
@@ -301,7 +324,8 @@ First release. `<km-editor>` and `<km-toolbar>` are custom elements that edit pl
 - Long toolbar button labels no longer widen the page on narrow screens (KM-15).
 - The performance tests check how time grows with the input instead of budgets in milliseconds, which failed on slow CI machines (KM-15).
 
-[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/jezoock/k-meleon/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/jezoock/k-meleon/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/jezoock/k-meleon/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/jezoock/k-meleon/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jezoock/k-meleon/compare/v0.2.1...v0.3.0
