@@ -100,13 +100,16 @@ export class Search {
     const provider = this.providerOf(trigger);
     const controller = (this.controller = new AbortController());
     let answer: unknown;
+    let thenable: boolean;
     try {
       answer = trigger.provider.search(query, { signal: controller.signal, limit: trigger.limit });
+      // Inside the `try`: a `then` getter that throws is a failure of the provider.
+      thenable = isThenable(answer);
     } catch (error) {
       this.fail(token, trigger, query, error);
       return;
     }
-    if (!isThenable(answer)) {
+    if (!thenable) {
       provider.sync = true;
       this.answer(token, trigger, query, answer, false);
       return;

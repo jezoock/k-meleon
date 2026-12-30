@@ -215,15 +215,18 @@ export class PluginRuntime {
   /** Runs a setup. One that throws, or whose promise (any thenable) rejects (an `async` setup), is reported and stopped. */
   private setUp(owner: ActivePlugin, setup: NonNullable<EditorPlugin['setup']>) {
     let result: unknown;
+    let thenable: boolean;
     try {
       result = setup(this.contextOf(owner));
+      // Inside the `try`: a `then` getter that throws is an error of the setup.
+      thenable = isThenable(result);
     } catch (error) {
       report(owner.name, 'its setup', error);
       // What it registered before it threw goes.
       this.end(owner, false);
       return;
     }
-    if (!isThenable(result)) {
+    if (!thenable) {
       owner.dispose = result as Dispose | void;
       return;
     }

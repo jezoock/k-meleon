@@ -148,7 +148,8 @@ describe('the contract types', () => {
     editor.plugins = type.plugins!;
     builder.plugins = list;
     builder.plugins = type.plugins!;
-    // What is read back is read-only too: assign a new list (the editor never saw a push into the one it has).
+    // What is read back is read-only too: assign a new list (a push into the one it has was seen only by a later change of the
+    // text type, or a new block of a builder).
     // @ts-expect-error A read-only list has no push().
     const push = () => editor.plugins.push(plugin);
     // @ts-expect-error Nor that of the builder.
@@ -157,5 +158,6 @@ describe('the contract types', () => {
     // The contract of the editor has what the component has.
     expectTypeOf<HTMLKmEditorElement['plugins']>().toEqualTypeOf<EditorApi['plugins']>();
     expectTypeOf<HTMLKmEditorElement['getEntities']>().toEqualTypeOf<EditorApi['getEntities']>();
+    expectTypeOf<HTMLKmEditorElement>().toExtend<EditorApi>();
   });
 });
