@@ -66,7 +66,7 @@ A context belongs to one activation: once the plugin stopped, its `apply()` and 
 
 Each returns a `Dispose` (but `setDecorations()`, `coordsAt()`, `setAttributes()` and `canApply()`), to remove what it added earlier than the stop.
 
-**The attributes of a decoration** (`attrs` of an `inline` or `block` one) are attributes of the DOM: `class` is added to the classes of the element (with the decoration's own `class`), and the other keys are set as attributes. `nodeName` is no attribute: it is left out and reported on the console, once for a call, so that a decoration never wraps what it covers in another element.
+**The attributes of a decoration** (`attrs` of an `inline` or `block` one) are attributes of the DOM: `class` is added to the classes of the element (with the decoration's own `class`), and the other keys are set as attributes. `nodeName` is no attribute: it is left out and reported on the console, once for a call, so that a decoration never wraps what it covers in another element. A key the browser does not take as the name of an attribute (`'a b'`, `''`) is left out and reported the same way; the other attributes and the decoration stay. The browser decides (`setAttribute()`), as browsers do not all accept the same unusual names yet, so keep to names such as `data-…`.
 
 **Edits.** `apply(operations)` and `exec(command)` are the user's edits: one undo step, `kmInput` and `kmChange`, an update with origin `'user'`, and, in a block builder, an entry of its history. They run in a read-only editor too, as commands from code do: check `context.readOnly` before opening a list or editing.
 

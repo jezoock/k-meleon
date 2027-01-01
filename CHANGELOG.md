@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Deprecated
+
+Still working, removed or refused in 1.0.0; each use that the run time can see warns once on the console ([migration guide from 0.6 to 0.7](docs/migration/0.7.md), [ADR 0013](docs/adr/0013-public-api-for-1.0.md), KM-58a).
+
+- The `comment` block rule of a syntax (`CommentBlockRule`): read and write the format in a `codec`.
+- `EmbedContent`: read and write a document embedded in a block in a `codec`.
+- A text type named `source`: give the type another name.
+
+### Fixed
+
+- A key of the `attrs` of a decoration that is not the name of an attribute (`'a b'`) is left out and reported on the console, naming the plugin, instead of throwing an `InvalidCharacterError`; the other attributes and the decoration stay ([migration guide](docs/migration/0.7.md), KM-58a).
+
 ## [0.6.0] - 2026-12-31
 
 The plugins, the linked entities and the autocompletion leave their experimental status, after a last round of changes, and a [stability policy](docs/stability.md) says what a host can rely on until 1.0.0: in 0.x, nothing public is removed or changed incompatibly without a deprecation one minor release before (KM-53, KM-55, [ADR 0012](docs/adr/0012-stable-plugin-and-autocomplete-apis.md)). Three of the changes break, for uses with no known host: `nodeName` in the `attrs` of a decoration, the context of `DataProvider.connect()` and the type of `Suggestion.data`. Coming from 0.5: the [migration guide](docs/migration/0.6.md). The reports of the public API in `api/` are checked by CI (KM-51).

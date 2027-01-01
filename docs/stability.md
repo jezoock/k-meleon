@@ -14,7 +14,7 @@ What a host of k-meleon can rely on from 0.6.0 until 1.0.0. A change that breaks
 ## What is not public
 
 - **Internals**: every module, name and file that the list above does not cover.
-- **What is marked `@experimental`** (the reports of `api/` show the mark): it may change in any minor release, with a note in the [CHANGELOG](../CHANGELOG.md). In 0.6.0: the `comment` block rule (`CommentBlockRule`) and `EmbedContent` ([why](guides/custom-text-types.md#the-comment-rule-experimental)).
+- **What is marked `@experimental`** (the reports of `api/` show the mark): it may change in any minor release, with a note in the [CHANGELOG](../CHANGELOG.md). From 0.7.0 nothing is: the last experimental members are [deprecated](#deprecated-in-070).
 - **`@internal` names.**
 - **The DOM inside the components**: its elements, their nesting and their order, but for what the docs say of it.
 - **The `--ds-*` custom properties and the behaviour of dot-stash's elements** (`<ds-suggestions>`, `<ds-sortable>`, `<ds-icon>`): they follow the versions of [dot-stash](https://github.com/jezoock/dot-stash).
@@ -34,6 +34,13 @@ Its public part is `defineCustomElements()` ([Choosing an entry point](integrati
 - **Experimental APIs** may change in any minor release, with a note in the CHANGELOG.
 - **A security fix** may break at once, in any release, with a note in the CHANGELOG.
 - **A bug**: where the code does not do what is documented, the documented behaviour wins, and a fix is not a breaking change.
+
+## Deprecated in 0.7.0
+
+Still there and working in 0.7, removed or refused in 1.0.0. What to change is in the [migration guide from 0.6 to 0.7](migration/0.7.md) (coming from 0.5, read the [guide to 0.6](migration/0.6.md) first).
+
+- The `comment` block rule (`CommentBlockRule`) and `EmbedContent` ([the rule](guides/custom-text-types.md#the-comment-rule-deprecated)).
+- A text type named `source` ([why](migration/0.7.md#a-text-type-named-source)).
 
 ## Shapes that may grow
 

@@ -193,7 +193,7 @@ export interface CommandState {
 
 // Warning: (ae-forgotten-export) The symbol "RuleBase" needs to be exported by the entry point index.d.ts
 //
-// @experimental
+// @deprecated
 export interface CommentBlockRule extends RuleBase {
     block: string;
     inner?: 'markup' | {
@@ -583,7 +583,7 @@ export interface EditorUpdate {
     selectionChanged: boolean;
 }
 
-// @experimental
+// @deprecated
 export interface EmbedContent {
     documentAttr: string;
     typeAttr: string;

@@ -37,6 +37,8 @@ registerTextType(notes);
 
 `defineTextType()` checks the whole definition and returns a frozen copy of it, so that what was checked cannot change: every array and plain object is copied and frozen, those of `codec`, `plugins` and `highlight` included (a `push()` into the list of commands or a new chord in the keymap of a plugin throws a `TypeError`). Functions and instances of classes (a `Map`, an object of your own class) are kept as they are: state that changes belongs there, or in a closure, not in a property of a plain object. A definition with problems throws one [`TextTypeDefinitionError`](#validation-errors) that lists all of them. `registerTextType()` applies the same rules to an object that was not made by `defineTextType()`, so a type cannot skip them; in TypeScript, `defineTextType()` also makes a misspelled command, mark or block name a compile error.
 
+The name `source` is deprecated and refused in 1.0.0: `km-editor--source`, the class it would give an editor, is the class of the source view ([Migrating to 0.7](../migration/0.7.md#a-text-type-named-source)).
+
 This type has no toolbar buttons yet, so `<km-toolbar>` stays hidden.
 
 ## The schema
@@ -129,9 +131,9 @@ A `prefix` rule with a `container` (`bulletList` around `- `) may say how a list
 
 A `prefix` rule with block content may give its block a checkbox, as GFM's task list items do: `checkbox: { attr: 'checked', unchecked: '[ ]', checked: '[x]', alternatives: { checked: ['[X]'] } }` reads a marker and a space (or a line end) before the first paragraph into the boolean attribute `checked` of the block (declare it with `default: null`, which is a block without a checkbox), and writes it back. With `inputRule: true` the typed marker makes the checkbox. A `listItem` with that attribute gets the checkbox in the rich view; give the type a command to check it (`{ op: 'toggleAttr', block: 'listItem', attr: 'checked', on: true, off: false }`) and one to make a task (`on: false, off: null`, and `wrap: 'bulletList'` to make one of a plain paragraph).
 
-### The comment rule (experimental)
+### The comment rule (deprecated)
 
-The `comment` block rule (`CommentBlockRule`: block comment delimiters with JSON attributes) and `EmbedContent` (a block whose content is a document of another type) stay `@experimental` and may change in a minor release ([Stability](../stability.md)): the writer of the rule does not escape its closing delimiter in embedded text ([ADR 0012](../adr/0012-stable-plugin-and-autocomplete-apis.md#stay-experimental-after-060)).
+The `comment` block rule (`CommentBlockRule`: block comment delimiters with JSON attributes) and `EmbedContent` (a block whose content is a document of another type) are deprecated in 0.7.0 and removed in 1.0.0, with no replacement in the declarative syntax: keep such a format in a [`codec`](#when-rules-are-not-enough-codec). A syntax that has a `comment` rule still works in 0.7, and says once on the console that it is deprecated ([Migrating to 0.7](../migration/0.7.md#the-comment-rule-and-embedcontent)). One reason: the writer of the rule does not escape its closing delimiter in embedded text ([ADR 0013](../adr/0013-public-api-for-1.0.md#the-syntax)).
 
 ## Syntax: tags
 
