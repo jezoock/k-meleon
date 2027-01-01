@@ -34,6 +34,8 @@ export interface PluginHost {
   applyQuietly(tr: Transaction): void;
   /** The attributes the plugins set on the editable element changed (`attributes()`): the view takes them. */
   attributesChanged(): void;
+  /** A plugin mounted an element in the overlay layer. */
+  mounted?(element: HTMLElement): void;
 }
 
 /** A plugin to start, and whether the host gave it (else its text type). */
@@ -545,6 +547,7 @@ export class PluginRuntime {
         overlay.appendChild(element);
         owner.elements.add(element);
         this.raise();
+        host.mounted?.(element);
         return () => {
           if (!owner.elements.delete(element)) return;
           element.remove();

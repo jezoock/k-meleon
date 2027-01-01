@@ -16,14 +16,16 @@
 // registers the Markdown type lazily, is built with the Vite of the repository, served, and opened in Chromium (the one of
 // Playwright, PLAYWRIGHT_CHROMIUM_EXECUTABLE when it is set, as for the browser tests), where the editor must render, the
 // Markdown type must load and render a heading, an autocompletion (`k-meleon/autocomplete`) must show its list (`<ds-suggestions>`,
-// which `defineCustomElement()` of the editor defines) and insert a choice, and no request may fail. The same autocompletion is
+// whose code the editor loads when the list first opens, and not before) and insert a choice, and no request may fail. Keys
+// typed while that code loads must do what they do once it is there, and a project that defined `<ds-suggestions>` itself,
+// with the one of dot-stash, must keep its own, without the code of the editor's. The same autocompletion is
 // checked with the lazy build (`k-meleon/dist/k-meleon/k-meleon.esm.js`, the components of `k-meleon/loader`), served as it is
 // installed: the list is defined there by the loader, once, with the one runtime of the build. The package has no dependency of its own but
 // dot-stash, which npm installs from its release: @stencil/core (the optional peer dependency of the components) is linked
 // from the repository, as Vite, Sass, TypeScript and Playwright are. The temporary folders are deleted at the end. Exits
 // with code 1 when a check fails. CI runs it (.github/workflows/release.yml).
 
-/* global customElements, document, getComputedStyle -- used by the functions that Playwright runs in the page (checkViteBuild) */
+/* global customElements, document, getComputedStyle, window -- used by the functions that Playwright runs in the page (checkViteBuild) */
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -319,6 +321,28 @@ editor.value = '# Heading';
 ${AUTOCOMPLETE_SETUP}
 `;
 
+/** A project that defines `<ds-suggestions>` itself, from dot-stash, before the editor. */
+const HOST_LIST_MAIN = `import { defineCustomElement as defineList } from 'dot-stash/components/ds-suggestions.js';
+defineList();
+window.hostList = customElements.get('ds-suggestions');
+${VITE_MAIN}`;
+
+/** A text only the code of ds-suggestions has: which responses bring it. */
+const LIST_CODE = 'ds-suggestions__status';
+
+/** Collects the addresses of the JavaScript files a page loads that hold the code of ds-suggestions. */
+const watchListCode = page => {
+  const urls = [];
+  page.on('response', response => {
+    if (!new URL(response.url()).pathname.endsWith('.js')) return;
+    void response.text().then(
+      body => body.includes(LIST_CODE) && urls.push(response.url()),
+      () => {},
+    );
+  });
+  return urls;
+};
+
 /** The page of the lazy build of the installed package, served as it is (the components of `k-meleon/loader`, by a script). */
 const LAZY_PAGE = `<!doctype html>
 <html lang="en">
@@ -362,19 +386,13 @@ const serveFolder = folder =>
     });
   });
 
-/**
- * Builds a small Vite project that imports the components of the installed package one by one (the production build), then
- * opens it in Chromium: the editor must render its editable element, the toolbar its buttons, the Markdown type must load and
- * render the heading, every request must succeed and the page must log no error.
- */
-const checkViteBuild = async project => {
+/** Builds a Vite project of one page in the installed project (the production build); the folder of the build. */
+const buildApp = async (project, name, main) => {
   const { build } = await import('vite');
-  const { chromium } = await import('playwright');
-
-  const app = path.join(project, 'vite-app');
+  const app = path.join(project, name);
   fs.mkdirSync(app);
   fs.writeFileSync(path.join(app, 'index.html'), VITE_PAGE);
-  fs.writeFileSync(path.join(app, 'main.js'), VITE_MAIN);
+  fs.writeFileSync(path.join(app, 'main.js'), main);
   const warnings = [];
   const logger = {
     hasWarned: false,
@@ -405,7 +423,60 @@ const checkViteBuild = async project => {
     throw new Error(`the Vite build of the custom elements of the installed package:\n${warnings.join('\n')}`);
   }
 
-  const server = await serveFolder(path.join(app, 'build'));
+  return path.join(app, 'build');
+};
+
+/**
+ * The first list of a page of the custom elements, before the code of ds-suggestions is there (here it comes 1.5 s late):
+ * "@l" then Enter at once must insert the first person, as once it is loaded, and the list must then be there for the next
+ * one. What failed, if anything.
+ */
+const checkFirstList = async (browser, url) => {
+  const page = await browser.newPage();
+  const failures = [];
+  let served = false;
+  await page.route('**/*.js', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    if (body.includes(LIST_CODE)) {
+      await new Promise(done => setTimeout(done, 1500));
+      served = true;
+    }
+    await route.fulfill({ response, body });
+  });
+  page.on('pageerror', error => failures.push(`error: ${error.message}`));
+  page.on('console', message => message.type() === 'error' && failures.push(`console: ${message.text()}`));
+  await page.goto(url);
+  await page.waitForFunction(() => !!document.querySelector('#mentions [contenteditable="true"]') && document.querySelector('#mentions')?.dataset.ready === 'true', null, {
+    timeout: 15000,
+  });
+  await page.click('#mentions [contenteditable="true"]');
+  await page.keyboard.type('@l');
+  await page.keyboard.press('Enter');
+  const early = !served;
+  const value = await page.evaluate(() => document.querySelector('#mentions')?.value);
+  if (!early) failures.push('the code of ds-suggestions came before Enter: the first autocompletion was not checked');
+  if (value !== '@L\u00e9a ') failures.push(`"@l" and Enter in the first autocompletion give the value ${JSON.stringify(value)}`);
+  await page.keyboard.type('@l');
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('#mentions ds-suggestions.--placed .ds-suggestions__option').length === 2, null, { timeout: 15000 });
+  } catch {
+    failures.push('the list opened again, once its code came, does not show the two people');
+  }
+  await page.close();
+  return failures;
+};
+
+/**
+ * Builds a small Vite project that imports the components of the installed package one by one (the production build), then
+ * opens it in Chromium: the editor must render its editable element, the toolbar its buttons, the Markdown type must load and
+ * render the heading, every request must succeed and the page must log no error.
+ */
+const checkViteBuild = async project => {
+  const { chromium } = await import('playwright');
+  const built = await buildApp(project, 'vite-app', VITE_MAIN);
+
+  const server = await serveFolder(built);
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
@@ -415,6 +486,7 @@ const checkViteBuild = async project => {
     page.on('requestfailed', request => problems.push(`failed ${request.url()}`));
     page.on('pageerror', error => problems.push(`error: ${error.message}`));
     page.on('console', message => message.type() === 'error' && problems.push(`console: ${message.text()}`));
+    const listCode = watchListCode(page);
     await page.goto(server.url, { waitUntil: 'networkidle' });
     try {
       await page.waitForFunction(() => document.querySelector('km-editor')?.dataset.typeChanged === 'markdown' && !!document.querySelector('km-editor h1'), null, {
@@ -430,8 +502,11 @@ const checkViteBuild = async project => {
       heading: document.querySelector('km-editor h1')?.textContent ?? null,
       themed: getComputedStyle(document.querySelector('km-editor')).getPropertyValue('--km-editor-background').trim() !== '',
     }));
+    const before = { code: [...listCode], defined: await page.evaluate(() => !!customElements.get('ds-suggestions')) };
     const autocompletion = await checkAutocompletion(page);
     const failures = [
+      ...(before.code.length || before.defined ? [`the code of ds-suggestions is loaded before any list: ${JSON.stringify(before)}`] : []),
+      ...(listCode.length === 1 ? [] : [`the first list loads the code of ds-suggestions ${listCode.length} times`]),
       ...(state.editable ? [] : ['km-editor renders no editable element']),
       ...autocompletion,
       ...(state.toolbarButtons > 0 ? [] : ['km-toolbar renders no button']),
@@ -439,9 +514,39 @@ const checkViteBuild = async project => {
       ...(state.heading === 'Heading' ? [] : [`km-editor: the heading is ${JSON.stringify(state.heading)}, not "Heading"`]),
       ...(state.themed ? [] : ['the theme of the package sets no --km-editor-background on km-editor']),
       ...problems,
+      ...(await checkFirstList(browser, server.url)),
     ];
     if (failures.length) {
       throw new Error(`the production build of a Vite project that imports the custom elements of the installed package:\n${failures.join('\n')}`);
+    }
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+};
+
+/**
+ * A project that defined `<ds-suggestions>` itself before the editor: the autocompletion uses its list, the editor loads
+ * none of its own, and the page logs no error (a second definition would throw).
+ */
+const checkHostList = async project => {
+  const { chromium } = await import('playwright');
+  const server = await serveFolder(await buildApp(project, 'host-list-app', HOST_LIST_MAIN));
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+    const page = await browser.newPage();
+    const problems = [];
+    page.on('response', response => response.status() >= 400 && problems.push(`${response.status()} ${response.url()}`));
+    page.on('pageerror', error => problems.push(`error: ${error.message}`));
+    page.on('console', message => message.type() === 'error' && problems.push(`console: ${message.text()}`));
+    const listCode = watchListCode(page);
+    await page.goto(server.url, { waitUntil: 'networkidle' });
+    const failures = [...(await checkAutocompletion(page)), ...problems];
+    if (listCode.length !== 1) failures.push(`the code of ds-suggestions is loaded ${listCode.length} times, not once (that of the project)`);
+    if (!(await page.evaluate(() => customElements.get('ds-suggestions') === window.hostList))) failures.push('ds-suggestions is not the one of the project');
+    if (failures.length) {
+      throw new Error(`a project that defines ds-suggestions itself:\n${failures.join('\n')}`);
     }
   } finally {
     await browser?.close();
@@ -586,7 +691,10 @@ export const checkPackage = async archive => {
     console.log('Theme (SCSS engine of the installed dot-stash, Node importer): ok');
 
     await checkViteBuild(project);
-    console.log('Custom elements, lazy text type and autocompletion (Vite production build, Chromium): ok');
+    console.log('Custom elements, lazy text type and autocompletion, ds-suggestions loaded with its first list (Vite production build, Chromium): ok');
+
+    await checkHostList(project);
+    console.log('Autocompletion with the ds-suggestions the project defined (Vite production build, Chromium): ok');
 
     await checkLazyBuild(project);
     console.log('Autocompletion and the first lists before ds-suggestions loads, with the lazy build (k-meleon.esm.js, Chromium): ok');

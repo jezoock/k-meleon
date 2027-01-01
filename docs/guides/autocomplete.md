@@ -215,7 +215,9 @@ The [Autocomplete page of the site](https://jezoock.github.io/k-meleon/autocompl
 
 `k-meleon/autocomplete` is an entry point of its own, apart from `k-meleon`, so that an application without autocompletion loads none of it (minified, 29.5 kB, 11.0 kB compressed; 19.5 kB, 7.2 kB for an application that imports `createAutocomplete()` alone, which drops the ready-made sources). It is plain code on the plugin contract: it imports no component, so it works with the lazy build (`k-meleon/loader`, the script tag) and with the standalone custom elements (`k-meleon/components/km-editor.js`) alike. Its types (`AutocompleteTrigger`, `DataProvider`, `Suggestion`…) are those of `k-meleon`.
 
-`<ds-suggestions>` is defined by the editor in both builds: the lazy build loads its code when a list first opens; `defineCustomElement()` of `km-editor` defines it with the editor, with the one Stencil runtime of the application. Nothing to import or define for it.
+`<ds-suggestions>` is defined by the editor in both builds, which load its code when a list first opens, with the one Stencil runtime of the application: the lazy build with its other chunks; in the custom elements build (`k-meleon/components/km-editor.js`), by a dynamic `import()` when the plugin first mounts its list (`km-block-builder.js` defines it at once, for its "/" menu). Nothing to import or define for it. Until the code is there, Enter and Tab choose the first suggestion and Escape closes, as once it is. A page that defines `<ds-suggestions>` itself, from dot-stash, keeps its own.
+
+So in the custom elements build, `ds-suggestions` is not defined just because `km-editor` is. A plugin of yours that uses the element gets it defined when it gives it to `context.mount()` (the element, or one that holds it): set its properties and call its methods once `customElements.whenDefined('ds-suggestions')` resolves, as what is set before is lost. Markup of your own that uses the tag defines it itself (`dot-stash/components/ds-suggestions.js`).
 
 ## Options
 

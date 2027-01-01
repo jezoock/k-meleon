@@ -1,7 +1,7 @@
 // Builds the entry point of the autocompletion: src/autocomplete/index.ts → dist/autocomplete/index.js and index.d.ts
 // (`k-meleon/autocomplete`, package.json "exports"; docs/adr/0011-autocomplete.md). Apart from the main entry, so that an
 // application without autocompletion loads none of it. The plugin is plain code on the public plugin contract: it imports no
-// component and no runtime of Stencil (the editor defines `<ds-suggestions>`, src/components/km-editor/suggestion-list.ts). An
+// component and no runtime of Stencil (the editor loads and defines `<ds-suggestions>`, src/components/km-editor/suggestion-list.ts). An
 // import of the core's index stays an import of `k-meleon`; the few pure helpers it shares with the core (the checks of an
 // entity, the folding of text) are bundled in it, as in `k-meleon/blocks`. Its types are those of the core.
 //

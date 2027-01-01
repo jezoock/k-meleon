@@ -140,7 +140,7 @@ The content, the value and the history do not change, and there is no inline sty
 - **Keys**: a plugin's key handlers run before every key binding, and not while the editor is `readonly` or `disabled`. In a block of `<km-block-builder>`, they run before the builder's keys too.
 - **Attributes**: a plugin may make the editable element a combobox while it shows a list of suggestions (`role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`…, an allow-list); the editor's own role and attributes come back when it stops.
 - **Edits**: what a plugin applies is the user's edit (an undo step, `kmInput`).
-- **Autocompletion**: `createAutocomplete()` of `k-meleon/autocomplete` is such a plugin ([Autocompletion](../../../docs/guides/autocomplete.md)). Its list is `<ds-suggestions>` of dot-stash, which the editor defines in both builds (it is a dependency of `km-editor`, below), styled by the theme (`.km-autocomplete`).
+- **Autocompletion**: `createAutocomplete()` of `k-meleon/autocomplete` is such a plugin ([Autocompletion](../../../docs/guides/autocomplete.md)). Its list is `<ds-suggestions>` of dot-stash, which the editor defines in both builds and loads when a list first opens, styled by the theme (`.km-autocomplete`).
 - **The overlay layer**: `.km-editor__overlay`, inside the element, holds what plugins show next to the caret (a suggestion list). It is fixed over the viewport and, where the browser has popovers, in the top layer, raised again over a dialog or popover the page opens later; it lets the pointer through to the page, its children take it.
 - **Entities**: `getEntities()` lists the linked entities of the content (`{ kind, id, label }`, in the order of the text), which an autocompletion inserts; each type writes them in its syntax ([Markdown](../../../docs/types/markdown.md#linked-entities), [HTML](../../../docs/types/html.md#linked-entities)) or as their label.
 
@@ -592,14 +592,11 @@ Type: `Promise<boolean>`
 ### Depends on
 
 - [km-toolbar](../km-toolbar)
-- ds-suggestions
 
 ### Graph
 ```mermaid
 graph TD;
   km-editor --> km-toolbar
-  km-editor --> ds-suggestions
-  ds-suggestions --> ds-icon
   km-block-builder --> km-editor
   style km-editor fill:#f9f,stroke:#333,stroke-width:4px
 ```

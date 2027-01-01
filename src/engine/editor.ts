@@ -161,6 +161,8 @@ export interface EditorEngineOptions {
   plugins?: readonly EditorPlugin[];
   /** Called when the attributes the plugins set on the editable element changed (`pluginExpanded` may have). */
   onPluginAttributes?(): void;
+  /** Called with each element a plugin mounted in the overlay layer (`<km-editor>` loads the list of suggestions then). */
+  onPluginMount?(element: HTMLElement): void;
 }
 
 /** A collapsed or ranged selection as two positions of the document. */
@@ -493,6 +495,7 @@ export class EditorEngine {
         this.setViewProps({ attributes: () => this.viewAttributes() });
         options.onPluginAttributes?.();
       },
+      mounted: element => options.onPluginMount?.(element),
     });
     this.onChange = options.onChange;
     this.onSelectionChange = options.onSelectionChange;
