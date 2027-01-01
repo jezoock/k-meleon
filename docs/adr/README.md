@@ -16,6 +16,7 @@ Each record states one decision: its context, the decision, its consequences and
 | [0010](0010-custom-block-types.md)                  | Block types written outside k-meleon                                | Accepted                                                                                                                      |
 | [0011](0011-autocomplete.md)                        | Autocompletion: a plugin on ds-suggestions, its triggers and keys   | Accepted; stable by 0012 (0.6.0)                                                                                              |
 | [0012](0012-stable-plugin-and-autocomplete-apis.md) | The experimental APIs made stable in 0.6.0                          | Accepted, implemented in 0.6.0 by KM-53 and KM-55                                                                             |
+| [0013](0013-public-api-for-1.0.md)                  | The public API before 1.0: what 0.7 fixes, adds and deprecates      | Accepted; KM-58a to KM-58d in 0.7.0, KM-60 and KM-61 in 1.0.0                                                                 |
 
 ## The decisions of the roadmap
 
