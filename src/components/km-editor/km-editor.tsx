@@ -54,11 +54,12 @@ import {
 } from './form';
 import { PrintJob, renderPrint } from './print';
 import { PLUGIN_EXPANDED_EVENT } from './port';
-// ds-suggestions of dot-stash, the list of the autocompletion: a dependency of the editor in both builds (./suggestion-list.ts).
-// The collection is imported by its name, which Stencil takes away from the output once it knows its components: the import of
-// `dot-stash/components/ds-suggestions.js` would copy the component, with a runtime, into the chunk of the editor.
+// The collection of dot-stash, which `<ds-suggestions>` of the autocompletion is from: the editor loads it on demand in the
+// custom elements build (./suggestion-list.ts). The collection is imported by its name, which Stencil takes away from the output
+// once it knows its components: the import of `dot-stash/components/ds-suggestions.js` would copy the component, with a runtime,
+// into the chunk of the editor.
 import 'dot-stash';
-import './suggestion-list';
+import { loadSuggestionList } from './suggestion-list';
 import type { EditorPort } from './port';
 import { placePrompt, readPromptValues } from './prompt';
 import type { Box, Viewport } from './prompt';
@@ -428,6 +429,7 @@ export class KmEditor {
       hostHistory: this.isHostHistory,
       singleLine: this.isSingleLine,
       plugins: this.pluginList(),
+      onPluginMount: loadSuggestionList,
       onPluginAttributes: this.pluginAttributesHandler,
       onChange: this.changeHandler,
       onSelectionChange: this.selectionHandler,

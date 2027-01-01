@@ -3,7 +3,9 @@
 // before the caret (`textBefore()`), the updates, decorations for the query, key handlers, the overlay layer for the list,
 // the ARIA attributes of the combobox pattern on the editable element, and `apply()` for the choice: one undo step of its own,
 // in the history of the editor or of the block builder around it. The list is `<ds-suggestions>` of dot-stash, which the
-// editor defines in both builds (src/components/km-editor/suggestion-list.ts); docs/adr/0011-autocomplete.md.
+// editor defines in both builds, in the custom elements build when the plugin first mounts one
+// (src/components/km-editor/suggestion-list.ts): until it is defined, the list keeps what it is told and the keys are taken
+// here. docs/adr/0011-autocomplete.md.
 //
 // The list opens on typing only: an edit of the user before the caret, from the trigger on (a character typed or deleted, the
 // text of an input method or a dead key), that leaves a trigger with its query before the caret. A move of the caret keeps it
@@ -61,10 +63,14 @@ type SuggestionList = HTMLElement & {
   labels: unknown;
   readonly listId?: string;
   readonly handleKey?: (event: KeyboardEvent) => boolean;
-  first(): Promise<void>;
-  place(anchor: (() => Rect | null | undefined) | null, options?: { bottom?: () => number | undefined }): Promise<void>;
+  /** The methods are there once the element is defined. */
+  first?(): Promise<void>;
+  place?(anchor: (() => Rect | null | undefined) | null, options?: { bottom?: () => number | undefined }): Promise<void>;
   componentOnReady?(): Promise<unknown>;
 };
+
+/** What the plugin sets on the list, apart from what an element has anyway (`dir`, `hidden`). */
+type ListSettings = Partial<Pick<SuggestionList, 'label' | 'labels' | 'tabChooses' | 'showEmpty' | 'loading' | 'options' | 'open'>>;
 
 /** The ids of the elements of each editor's list: unique in the page. */
 let lists = 0;
@@ -119,6 +125,8 @@ class Autocompletion {
   /** How far back the triggers read. */
   private readonly window: number;
   private list: SuggestionList | undefined;
+  /** What the list was told: given again once it is defined, as its constructor then writes the defaults over it. */
+  private readonly settings: ListSettings = {};
   private unmount: Dispose | undefined;
   /** The trigger the list is open for. */
   private match: Found | undefined;
@@ -319,7 +327,6 @@ class Autocompletion {
   /** Opens the list for a trigger, or follows its query. */
   private show(found: Found): void {
     const list = this.listFor();
-    if (!list) return;
     const opening = !sameMatch(found, this.match);
     const changed = opening || found.query !== this.match?.query;
     this.match = found;
@@ -327,20 +334,24 @@ class Autocompletion {
     if (opening) {
       const { trigger } = found;
       const labels = autocompleteLabels(this.context.host);
-      list.label = trigger.label ?? labels.autocompleteList;
-      list.labels = { loading: labels.autocompleteLoading, empty: labels.autocompleteEmpty, count: { one: labels.autocompleteCountOne, other: labels.autocompleteCount } };
-      list.tabChooses = trigger.tabChooses;
-      list.showEmpty = false;
-      list.loading = false;
       list.dir = getComputedStyle(this.context.host).direction === 'rtl' ? 'rtl' : 'ltr';
-      this.options = list.options = [];
+      this.options = [];
       this.answered = false;
-      list.open = true;
+      this.tell({
+        label: trigger.label ?? labels.autocompleteList,
+        labels: { loading: labels.autocompleteLoading, empty: labels.autocompleteEmpty, count: { one: labels.autocompleteCountOne, other: labels.autocompleteCount } },
+        tabChooses: trigger.tabChooses,
+        showEmpty: false,
+        loading: false,
+        options: this.options,
+        open: true,
+      });
     }
     if (changed && !opening && this.options.length) {
       // Until the answer for the new query comes, the list keeps only the suggestions of the last one that hold it, so that Enter
       // never inserts one for another query (`@a`, then `@zzz`: not "alice"). A synchronous or cached answer replaces them at once.
-      this.options = list.options = stillMatching(this.options, found.query);
+      this.options = stillMatching(this.options, found.query);
+      this.tell({ options: this.options });
       this.answered = false;
     }
     if (changed) this.search.run(found.trigger, found.query, opening);
@@ -353,13 +364,12 @@ class Autocompletion {
     const match = this.match;
     if (!list || !match || state.trigger !== match.trigger || state.query !== match.query) return;
     if (state.options) {
-      this.options = list.options = state.options;
+      this.options = state.options;
       this.answered = true;
-      list.showEmpty = state.trigger.showEmpty;
-      list.loading = false;
+      this.tell({ options: this.options, showEmpty: state.trigger.showEmpty, loading: false });
       // The best match first, again, whatever was active before.
-      if (state.options.length) void list.first();
-    } else list.loading = state.loading;
+      if (state.options.length) void list.first?.();
+    } else this.tell({ loading: state.loading });
     this.syncAttributes();
   }
 
@@ -370,10 +380,7 @@ class Autocompletion {
     this.match = undefined;
     this.options = [];
     this.activeId = null;
-    if (this.list) {
-      this.list.open = false;
-      this.list.loading = false;
-    }
+    this.tell({ open: false, loading: false });
     this.context.setDecorations([]);
     this.syncAttributes();
   }
@@ -409,26 +416,49 @@ class Autocompletion {
     this.context.setAttributes(attributes);
   }
 
+  /** Sets properties of the list, which keeps them until it is defined. */
+  private tell(settings: ListSettings): void {
+    if (!this.list) return;
+    Object.assign(this.settings, settings);
+    Object.assign(this.list, settings);
+  }
+
   /** The list, created the first time one opens, in the overlay layer of the editor. */
-  private listFor(): SuggestionList | undefined {
+  private listFor(): SuggestionList {
     if (this.list) return this.list;
     const document = this.context.host.ownerDocument;
-    if (!document.defaultView?.customElements.get(LIST_TAG)) {
-      // The editor defines it (both builds): without it, an editor of another version, or a page that left it out.
-      this.reportOnce('undefined', `k-meleon: <${LIST_TAG}> is not defined: the autocompletion shows no list. Load <km-editor> (it defines it) before the plugin runs.`);
-      return undefined;
-    }
+    const registry = (document.defaultView ?? window).customElements;
+    const defined = !!registry.get(LIST_TAG);
     const list = document.createElement(LIST_TAG) as SuggestionList;
     list.classList.add(LIST_CLASS);
     list.addEventListener('optionSelected', this.selected);
     list.addEventListener('activeChange', this.activeChanged);
     list.addEventListener('suggestionsDismiss', this.dismissedByList);
+    // Not defined yet (the custom elements build loads it when it is mounted): it shows no box until then.
+    list.hidden = !defined;
     this.list = list;
     this.unmount = this.context.mount(list);
-    void list.place(() => this.anchor(), { bottom: () => dockedTop(document) });
+    if (defined) this.placeList(list);
+    else void registry.whenDefined(LIST_TAG).then(() => this.listDefined(registry, list));
+    return list;
+  }
+
+  /** The list is defined now: it gets what it was told, and its place. */
+  private listDefined(registry: CustomElementRegistry, list: SuggestionList): void {
+    if (this.stopped || this.list !== list) return;
+    // Out of the page (the editor left it), `define()` did not upgrade it.
+    registry.upgrade(list);
+    list.hidden = false;
+    this.placeList(list);
+    Object.assign(list, this.settings);
+    this.syncAttributes();
+  }
+
+  private placeList(list: SuggestionList): void {
+    const document = this.context.host.ownerDocument;
+    void list.place?.(() => this.anchor(), { bottom: () => dockedTop(document) });
     // The id of the listbox is known once the list is loaded (the lazy build loads it at its first opening).
     void list.componentOnReady?.().then(() => this.syncAttributes());
-    return list;
   }
 
   /** Where the list goes: under the start of the trigger (or above it, where there is more room). */
@@ -472,9 +502,9 @@ class Autocompletion {
   private key(event: KeyboardEvent): boolean {
     const list = this.list;
     if (!list || !this.shown) return false;
-    // The list takes them once it is loaded and placed (it takes none while it waits for its place, a frame after it opens).
-    if (list.handleKey && !list.classList.contains('--unplaced')) return list.handleKey(event);
-    // Not loaded yet (the lazy build loads its code at the first opening), or not placed yet: Enter (and Tab) choose the first
+    // The list takes them once it is loaded and placed (it takes none before it has its place, a frame after it opens).
+    if (list.handleKey && list.classList.contains('--placed')) return list.handleKey(event);
+    // Not loaded yet (both builds load its code at the first opening), or not placed yet: Enter (and Tab) choose the first
     // option, Escape closes, the arrows wait; nothing reaches the editor, which would split the paragraph or move the caret.
     if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return false;
     const first = this.options.find(option => !option.disabled);
