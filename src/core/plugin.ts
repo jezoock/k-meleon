@@ -31,7 +31,8 @@ export interface Rect {
  *
  * `attrs` are attributes of the DOM: `class` (the one of `attrs` and the one beside it) is added to the classes of the element,
  * and the other keys are set as attributes. `nodeName` is none: it is left out and reported on the console, so that a
- * decoration never wraps what it covers in an element of its own.
+ * decoration never wraps what it covers in an element of its own. So is a key the browser does not take as the name of an
+ * attribute (`'a b'`, `''`); the other attributes and the decoration stay.
  */
 export type Decoration =
   | { kind: 'inline'; from: Position; to: Position; class?: string; attrs?: Readonly<Record<string, string>> }

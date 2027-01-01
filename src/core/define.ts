@@ -4,6 +4,7 @@
 
 import type { CoreCommandId } from './commands';
 import type { TextType } from './text-type';
+import { warnOfDeprecatedName } from './text-type-name';
 import { assertTextType } from './validate';
 
 /** The types `defineTextType()` made: checked and frozen, the registry does not check them again. */
@@ -77,6 +78,7 @@ const freeze = <V>(value: V, copies: Map<unknown, unknown>): V => {
  */
 export const defineTextType = <const T extends TextType>(definition: T & CheckedReferences<T>): T => {
   assertTextType(definition);
+  warnOfDeprecatedName(definition.name);
   const copy = freeze(definition as TextType, new Map()) as unknown as T;
   defined.add(copy);
   return copy;

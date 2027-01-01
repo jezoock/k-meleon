@@ -249,7 +249,8 @@ export interface TemplateBlockRule extends RuleBase {
 /**
  * The content of a block that is a document of another text type (V3: a block of the block builder holds an editor of any
  * type): `typeAttr` names its text type, `documentAttr` (a `json` attribute) holds its document, written in that type.
- * @experimental
+ * @deprecated Removed in 1.0.0, with the `comment` rule that takes it: read and write a document embedded in a block in a
+ * `codec`.
  */
 export interface EmbedContent {
   typeAttr: string;
@@ -260,7 +261,8 @@ export interface EmbedContent {
  * Block comment delimiters with JSON attributes (V3, as WordPress Gutenberg): `<!-- km:heading {"level":2} -->…<!-- /km:heading -->`,
  * and `<!-- km:horizontalRule /-->` for a leaf. The attributes of the comment are the node's, all of them (they win over
  * the inner markup when reading).
- * @experimental
+ * @deprecated Removed in 1.0.0: keep the format in a `codec`. Embedded text is written without escaping the closing
+ * delimiter (`<!-- /km:text -->`).
  */
 export interface CommentBlockRule extends RuleBase {
   kind: 'comment';

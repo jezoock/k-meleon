@@ -2,6 +2,7 @@
 // can read back, valid regular expressions, rules it can combine) and builds what the readers and writers use. A definition
 // it cannot honour throws a `SyntaxDefinitionError` that names the type, the rule and the reason.
 
+import { deprecated } from '../deprecated';
 import type { AttrSpec, Attrs, JsonValue, TextType } from '../index';
 import type {
   AtomRule,
@@ -455,6 +456,7 @@ const compile = (type: TextType, syntax: SyntaxDefinition, report?: (error: Synt
     const fail = failer(name, where);
     const base = { where, priority: rule.priority ?? 0, index, attrs: rule.attrs ?? {}, readOnly: !!rule.readOnly };
     if (rule.kind === 'comment') {
+      deprecated('the `comment` rule of a syntax (CommentBlockRule, EmbedContent)', 'read and write the format in a `codec`');
       if (!rule.namespace || !/^[A-Za-z][\w-]*$/.test(rule.namespace)) fail('its namespace must be a word');
       const known = rule.block === '*' ? [] : blockAttrs(rule.block, where);
       let embed: CompiledCommentRule['embed'];

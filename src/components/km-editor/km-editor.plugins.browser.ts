@@ -262,6 +262,47 @@ describe('plugins: their context', () => {
     expect(errors()).toEqual(['k-meleon: the plugin "marker" failed in setDecorations().']);
   });
 
+  it('leave an attribute name the DOM does not take out of a decoration, and say so: the rest applies (ADR 0013)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    onTestFinished(() => errors.mockRestore());
+    const editor = await editorOf('markdown', 'one two');
+    let context: PluginContext | undefined;
+    editor.plugins = [{ name: 'marker', setup: own => void (context = own) }];
+    // Names the browsers do not all agree on since the DOM standard widened them: this browser's own answer holds.
+    const doubtful = ['1a', '@click', 'a<b', '-x', ':y'];
+    const refused = doubtful.filter(name => {
+      try {
+        document.createElement('span').setAttribute(name, '');
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    const bad = { 'a b': 'x', '': 'x', 'a=b': 'x', 'a>b': 'x' };
+    const more = Object.fromEntries(doubtful.map(name => [name, 'y']));
+    const decorate = () =>
+      context?.setDecorations([
+        { kind: 'inline', from: 5, to: 8, class: 'found', attrs: { ...bad, ...more, 'data-x': '1' } },
+        { kind: 'block', at: 1, class: 'whole', attrs: { 'a b': 'x', 'data-y': '2' } },
+      ]);
+    decorate();
+    await nextFrame();
+    const found = editor.querySelector('.found');
+    expect(found?.textContent).toBe('two');
+    expect(found?.getAttribute('data-x')).toBe('1');
+    for (const name of doubtful) expect(found?.hasAttribute(name), name).toBe(!refused.includes(name));
+    expect(content(editor).querySelector('p.whole')?.getAttribute('data-y')).toBe('2');
+    // Once for the call, with the name of the plugin and of each attribute left out.
+    const messages = () => errors.mock.calls.map(call => `${call[0]} ${(call[1] as Error).message}`);
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).toContain('k-meleon: the plugin "marker" failed in setDecorations().');
+    for (const name of ['a b', '', 'a=b', 'a>b', ...refused]) expect(messages()[0]).toContain(JSON.stringify(name));
+    // The answers kept from the first call are the same ones.
+    decorate();
+    expect(messages()).toHaveLength(2);
+    expect(messages()[1]).toBe(messages()[0]);
+  });
+
   it('give the rectangle of a position, and show elements in an overlay layer that nothing around the editor clips', async () => {
     await mount('<div style="overflow: hidden; height: 60px; transform: translateZ(0)"><km-editor type="markdown"></km-editor></div>');
     const editor = document.querySelector('km-editor') as Editor;

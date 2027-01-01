@@ -9,7 +9,10 @@ import type { Printer } from './print';
 import type { LabelKey, TextTypeSchema } from './schema';
 import type { SyntaxDefinition } from './syntax';
 
-/** The name of a text type: kebab-case, unique in a registry (`plain`, `markdown`, `screenplay`). */
+/**
+ * The name of a text type: kebab-case, unique in a registry (`plain`, `markdown`, `screenplay`). The name `source` is
+ * deprecated and refused in 1.0.0: `km-editor--source`, the class it would give an editor, is the class of the source view.
+ */
 export type TextTypeName = string;
 
 /**

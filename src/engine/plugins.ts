@@ -78,6 +78,28 @@ interface ActivePlugin {
 let ownerCount = 0;
 let keyCount = 0;
 
+// Whether a name is one of an attribute is the browser's to say, not a regular expression of ours: the DOM standard widened the
+// names in 2025, and the browsers do not all follow at once. So a name is set on an element that is in no document, as the view
+// would set it, and the answer is kept: decorations are made again at each change, with the same few names.
+const attributeNames = new Map<string, boolean>();
+/** Enough for any plugin; past it (names made up from data), the answers are asked again. */
+const MAX_ATTRIBUTE_NAMES = 500;
+
+const isAttributeName = (name: string): boolean => {
+  let valid = attributeNames.get(name);
+  if (valid === undefined) {
+    try {
+      document.createElement('span').setAttribute(name, '');
+      valid = true;
+    } catch {
+      valid = false;
+    }
+    if (attributeNames.size >= MAX_ATTRIBUTE_NAMES) attributeNames.clear();
+    attributeNames.set(name, valid);
+  }
+  return valid;
+};
+
 /** Reports an error of a plugin: on the console, as nothing above it can catch it. */
 const report = (name: string, where: string, error: unknown) => console.error(`k-meleon: the plugin "${name}" failed in ${where}.`, error);
 
@@ -354,11 +376,18 @@ export class PluginRuntime {
     const size = doc.content.size;
     const inDoc = (position: unknown): position is number => typeof position === 'number' && Number.isInteger(position) && position >= 0 && position <= size;
     // The attributes of a decoration are those of the DOM: the engine takes `nodeName` as an element to wrap the range in, which
-    // is no part of the contract. Left out, and told once for a call, however many decorations have it.
+    // is no part of the contract. Nor is a name the DOM does not take (`a b`), which would make the view throw. Both are left
+    // out, and told once for a call, however many decorations have them.
     let wraps = false;
+    const invalid = new Set<string>();
     const attrsOf = (decoration: { class?: string; attrs?: Readonly<Record<string, string>> }) => {
       const { nodeName, ...attrs }: Record<string, string> = { ...(decoration.attrs ?? {}) };
       if (nodeName !== undefined) wraps = true;
+      for (const name of Object.keys(attrs)) {
+        if (isAttributeName(name)) continue;
+        invalid.add(name);
+        delete attrs[name];
+      }
       if (decoration.class) attrs.class = attrs.class ? `${attrs.class} ${decoration.class}` : decoration.class;
       return attrs;
     };
@@ -390,6 +419,8 @@ export class PluginRuntime {
       }
     }
     if (wraps) report(owner.name, 'setDecorations()', new TypeError('"nodeName" is not an attribute of the DOM: left out'));
+    if (invalid.size)
+      report(owner.name, 'setDecorations()', new TypeError(`not a name of an attribute of the DOM, left out: ${[...invalid].map(name => JSON.stringify(name)).join(', ')}`));
     return result;
   }
 

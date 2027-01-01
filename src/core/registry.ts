@@ -4,7 +4,7 @@
 
 import { isDefinedTextType } from './define';
 import type { TextType, TextTypeName } from './text-type';
-import { TEXT_TYPE_NAME } from './text-type-name';
+import { TEXT_TYPE_NAME, warnOfDeprecatedName } from './text-type-name';
 import { assertTextType } from './validate';
 
 export { TEXT_TYPE_NAME };
@@ -22,7 +22,8 @@ export interface TextTypeRegistry {
    * checked as `defineTextType()` does (a `TextTypeDefinitionError` when it has problems), one given by a loader when loaded. Registering a name again
    * replaces it for the editors that use it from then on (an editor that already uses the old one keeps it until its `type`
    * is set again). The name is kebab-case (`TEXT_TYPE_NAME`), else it throws a `TypeError`; the built-in types (`plain`)
-   * cannot be replaced.
+   * cannot be replaced. The name `source` is deprecated: it is registered with a warning, and refused in 1.0.0, as
+   * `km-editor--source` is the class of the source view.
    */
   register(type: TextType): void;
   register(name: TextTypeName, loader: TextTypeLoader): void;
@@ -103,11 +104,13 @@ export const createTextTypeRegistry = (builtIns: readonly TextType[] = []): Text
     if (typeof first === 'string') {
       checkName(first);
       if (typeof loader !== 'function') throw new TypeError(`The loader of the text type "${first}" is not a function.`);
+      warnOfDeprecatedName(first);
       entries.set(first, { loader });
     } else {
       if (!isTextType(first)) throw new TypeError('A text type needs a name and a schema.');
       checkName(first.name);
       check(first);
+      warnOfDeprecatedName(first.name);
       entries.set(first.name, { type: first });
     }
   }
